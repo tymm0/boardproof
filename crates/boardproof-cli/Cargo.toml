@@ -1,0 +1,28 @@
+[package]
+name = "boardproof-cli"
+description = "Command-line interface for BoardProof deterministic KiCad verification"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "boardproof"
+path = "src/main.rs"
+
+[dependencies]
+boardproof-config.workspace = true
+boardproof-kicad.workspace = true
+boardproof-report.workspace = true
+boardproof-rules.workspace = true
+clap.workspace = true
+miette.workspace = true
+same-file.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,19 @@
+[package]
+name = "boardproof-rules"
+description = "Pure deterministic verification engine traits, diagnostics, and rule implementations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+boardproof-config.workspace = true
+boardproof-ir.workspace = true
+libm.workspace = true
+rayon.workspace = true
+serde.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

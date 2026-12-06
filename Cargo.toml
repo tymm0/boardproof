@@ -1,0 +1,63 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/boardproof-sexpr",
+    "crates/boardproof-ir",
+    "crates/boardproof-kicad",
+    "crates/boardproof-config",
+    "crates/boardproof-rules",
+    "crates/boardproof-report",
+    "crates/boardproof-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+repository = "https://github.com/tymm0/boardproof"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+
+[workspace.dependencies]
+# Internal workspace crates
+boardproof-sexpr = { path = "crates/boardproof-sexpr" }
+boardproof-ir = { path = "crates/boardproof-ir" }
+boardproof-kicad = { path = "crates/boardproof-kicad" }
+boardproof-config = { path = "crates/boardproof-config" }
+boardproof-rules = { path = "crates/boardproof-rules" }
+boardproof-report = { path = "crates/boardproof-report" }
+
+# Core dependencies (MSRV 1.85+ compatible)
+thiserror = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.8"
+schemars = "0.8"
+clap = { version = "4.5", features = ["derive"] }
+rstar = "0.12"
+i_overlay = "1.9"
+petgraph = "0.7"
+rayon = "1.10"
+libm = "=0.2.15"
+miette = { version = "7.5", features = ["fancy"] }
+serde-sarif = "0.8"
+same-file = "1.0"
+sha2 = "0.10"
+
+# Testing & property verification dependencies
+insta = { version = "1.42", features = ["json"] }
+proptest = "1.6"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

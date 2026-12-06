@@ -1,0 +1,21 @@
+[package]
+name = "boardproof-ir"
+description = "EDA-agnostic Cross-Domain Design Graph IR, integer geometry, and spatial indexing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+i_overlay.workspace = true
+libm.workspace = true
+petgraph.workspace = true
+rstar.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

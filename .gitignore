@@ -1,5 +1,6 @@
-# Local planning, specification, and roadmap docs (kept out of public repo)
+# Local-only documentation and agent config
 CONCEPT.md
+AGENTS.md
 docs/
 
 # Rust / Cargo

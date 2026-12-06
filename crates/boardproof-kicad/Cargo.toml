@@ -1,0 +1,18 @@
+[package]
+name = "boardproof-kicad"
+description = "KiCad 8, 9, and 10 schema decoders and schematic netlist reconstruction"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+boardproof-ir.workspace = true
+boardproof-sexpr.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

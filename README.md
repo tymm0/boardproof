@@ -21,7 +21,7 @@ BoardProof parses native KiCad `.kicad_pro`, `.kicad_sch` (including hierarchica
 
 ## License
 
-Apache License 2.0 (see `LICENSE` when source scaffolding lands).
+Apache License 2.0 (see [LICENSE](LICENSE)).
 
 ---
 

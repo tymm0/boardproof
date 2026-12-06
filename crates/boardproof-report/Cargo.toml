@@ -1,0 +1,22 @@
+[package]
+name = "boardproof-report"
+description = "Deterministic Terminal, JSON, SARIF 2.1.0, Markdown, and offline HTML/SVG report renderers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+boardproof-ir.workspace = true
+boardproof-rules.workspace = true
+serde.workspace = true
+serde-sarif.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+
+[lints]
+workspace = true
