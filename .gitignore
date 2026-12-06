@@ -1,0 +1,31 @@
+# Local planning, specification, and roadmap docs (kept out of public repo)
+CONCEPT.md
+docs/
+
+# Rust / Cargo
+/target/
+**/*.rs.bk
+*.pdb
+
+# Python (KiCad IPC plugin)
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# KiCad temporary / lock / backup files
+*-backups/
+*.lck
+~*.lck
+fp-info-cache
+
+# Editor & OS artifacts
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
