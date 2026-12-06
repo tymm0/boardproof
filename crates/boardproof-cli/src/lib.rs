@@ -28,7 +28,6 @@ pub mod exit_code {
     pub const IO_OR_PARSE: u8 = 3;
 
     /// Convert a numeric exit code constant to [`ExitCode`].
-    #[must_use]
     pub fn as_exit_code(code: u8) -> ExitCode {
         ExitCode::from(code)
     }
