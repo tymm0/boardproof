@@ -1,0 +1,510 @@
+---
+source: crates/boardproof-cli/tests/return_path.rs
+expression: summaries
+---
+{
+  "after": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "trace_cut",
+        "254bdfdef8e4e5ff",
+        {
+          "entry_ref_net": "GND",
+          "exit_ref_net": "GND",
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 2.0,
+          "gap_topology": "interior_crossing",
+          "net": "USB_DP",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "trace_cut"
+        }
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000005": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "back": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "board_slot",
+        "f335064caabc7fd6",
+        {
+          "entry_ref_net": "GND",
+          "exit_ref_net": "GND",
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 1.5,
+          "gap_topology": "interior_crossing",
+          "net": "USB_DP",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "board_slot"
+        }
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000002": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "before": {
+    "diagnostics": [
+      [
+        "RP-003",
+        "stale_fill_detected",
+        "951bee904ad7a7be",
+        {}
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000005": {
+        "B.Cu": "stale_fill_detected"
+      }
+    }
+  },
+  "boundaries": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "unpoured_void",
+        "770e2f04f787dcd6",
+        {
+          "entry_ref_net": null,
+          "exit_ref_net": null,
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 3.0,
+          "gap_topology": "wholly_unreferenced",
+          "net": "MOSI",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "unpoured_void"
+        }
+      ],
+      [
+        "RP-001",
+        "unpoured_void",
+        "d7b98c007eef3d9b",
+        {
+          "entry_ref_net": "GND",
+          "exit_ref_net": "GND",
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 2.0,
+          "gap_topology": "interior_crossing",
+          "net": "USB_DP",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "unpoured_void"
+        }
+      ],
+      [
+        "RP-001",
+        "unpoured_void",
+        "34a8804449ef466d",
+        {
+          "entry_ref_net": "GND",
+          "exit_ref_net": null,
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 2.0,
+          "gap_topology": "uncovered_end",
+          "net": "SCK",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "unpoured_void"
+        }
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000008": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "branch": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "unpoured_void",
+        "23152cf8a44a0cd6",
+        {
+          "entry_ref_net": null,
+          "exit_ref_net": null,
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 1.2,
+          "gap_topology": "wholly_unreferenced",
+          "net": "SCK",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "unpoured_void"
+        }
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000004": {
+        "B.Cu": "filled_empty"
+      }
+    }
+  },
+  "clean": {
+    "diagnostics": [],
+    "fill": {
+      "00000000-0000-4000-8000-000000000004": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "declared_only": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "disconnected_island",
+        "5139f8f294154490",
+        {
+          "entry_ref_net": "GND",
+          "exit_ref_net": "GND",
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 2.0,
+          "gap_topology": "interior_crossing",
+          "net": "USB_DP",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "disconnected_island"
+        }
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000003": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "disabled": {
+    "diagnostics": [
+      [
+        "RP-003",
+        "stale_fill_detected",
+        "c0b50656fb255503",
+        {}
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000004": {
+        "B.Cu": "stale_fill_detected"
+      }
+    }
+  },
+  "disconnected": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "disconnected_island",
+        "5139f8f294154490",
+        {
+          "entry_ref_net": "GND",
+          "exit_ref_net": "GND",
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 2.0,
+          "gap_topology": "interior_crossing",
+          "net": "USB_DP",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "disconnected_island"
+        }
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000006": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "domains": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "domain_split",
+        "787d3bcafbcaba98",
+        {
+          "entry_ref_net": "AGND",
+          "exit_ref_net": "DGND",
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 2.0,
+          "gap_topology": "interior_crossing",
+          "net": "USB_DP",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "domain_split"
+        }
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000006": {
+        "B.Cu": "unverified_cached_fill"
+      },
+      "00000000-0000-4000-8000-000000000007": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "empty": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "unpoured_void",
+        "098e4911bec4017e",
+        {
+          "entry_ref_net": null,
+          "exit_ref_net": null,
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 8.0,
+          "gap_topology": "wholly_unreferenced",
+          "net": "USB_DP",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "unpoured_void"
+        }
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000002": {
+        "B.Cu": "filled_empty"
+      }
+    }
+  },
+  "fillet": {
+    "diagnostics": [],
+    "fill": {
+      "00000000-0000-4000-8000-000000000004": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "marked10": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "floating_island",
+        "601a792973db062b",
+        {
+          "entry_ref_net": null,
+          "exit_ref_net": null,
+          "floating_overlap_mm": 8.0,
+          "gap_length_mm": 8.0,
+          "gap_topology": "wholly_unreferenced",
+          "net": "USB_DP",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "floating_island"
+        }
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000004": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "marked9": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "floating_island",
+        "601a792973db062b",
+        {
+          "entry_ref_net": null,
+          "exit_ref_net": null,
+          "floating_overlap_mm": 8.0,
+          "gap_length_mm": 8.0,
+          "gap_topology": "wholly_unreferenced",
+          "net": "USB_DP",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "floating_island"
+        }
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000004": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "native_fillet": {
+    "diagnostics": [],
+    "fill": {
+      "00000000-0000-4000-8000-000000000004": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "outside": {
+    "diagnostics": [
+      [
+        "RP-003",
+        "stale_fill_detected",
+        "c0b50656fb255503",
+        {}
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000004": {
+        "B.Cu": "stale_fill_detected"
+      }
+    }
+  },
+  "physical_ties": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "unpoured_void",
+        "d7b98c007eef3d9b",
+        {
+          "entry_ref_net": "GND",
+          "exit_ref_net": "GND",
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 2.0,
+          "gap_topology": "interior_crossing",
+          "net": "USB_DP",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "unpoured_void"
+        }
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000003": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "pth_terminal": {
+    "diagnostics": [],
+    "fill": {
+      "00000000-0000-4000-8000-000000000004": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "refilled": {
+    "diagnostics": [],
+    "fill": {
+      "00000000-0000-4000-8000-000000000005": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "split": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "trace_cut",
+        "254bdfdef8e4e5ff",
+        {
+          "entry_ref_net": "GND",
+          "exit_ref_net": "GND",
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 2.0,
+          "gap_topology": "interior_crossing",
+          "net": "USB_DP",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "trace_cut"
+        }
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000005": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "threshold": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "unpoured_void",
+        "f10623b30816286e",
+        {
+          "entry_ref_net": null,
+          "exit_ref_net": null,
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 0.900001,
+          "gap_topology": "wholly_unreferenced",
+          "net": "MOSI",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "unpoured_void"
+        }
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000006": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "unfilled": {
+    "diagnostics": [
+      [
+        "RP-003",
+        "unfilled",
+        "72d1695e55927348",
+        {}
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000002": {
+        "B.Cu": "unfilled"
+      }
+    }
+  },
+  "unknown": {
+    "diagnostics": [],
+    "fill": {
+      "00000000-0000-4000-8000-000000000004": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "via_only": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "floating_island",
+        "6774e7227b067a50",
+        {
+          "entry_ref_net": null,
+          "exit_ref_net": null,
+          "floating_overlap_mm": 0.6,
+          "gap_length_mm": 1.2,
+          "gap_topology": "wholly_unreferenced",
+          "net": "USB_DP",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "floating_island"
+        }
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000004": {
+        "B.Cu": "unverified_cached_fill"
+      },
+      "00000000-0000-4000-8000-000000000005": {
+        "F.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "via_to_terminal": {
+    "diagnostics": [],
+    "fill": {
+      "00000000-0000-4000-8000-000000000002": {
+        "B.Cu": "unverified_cached_fill"
+      }
+    }
+  }
+}

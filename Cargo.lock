@@ -161,6 +161,7 @@ dependencies = [
  "boardproof-report",
  "boardproof-rules",
  "clap",
+ "insta",
  "miette",
  "same-file",
  "serde_json",
@@ -196,6 +197,7 @@ version = "0.1.0"
 dependencies = [
  "boardproof-ir",
  "boardproof-sexpr",
+ "libm",
  "serde",
  "serde_json",
  "thiserror",

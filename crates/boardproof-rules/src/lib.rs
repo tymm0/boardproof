@@ -4,6 +4,8 @@
 //! filesystem, environment, network, or wall-clock access.
 
 pub mod diagnostic;
+mod return_path;
+pub use return_path::ReturnPathEngine;
 
 use boardproof_config::EffectiveConfig;
 use boardproof_ir::DesignGraph;
@@ -183,7 +185,7 @@ mod tests {
     #[test]
     fn parallel_runner_sorts_canonically() {
         let graph = DesignGraph::default();
-        let spatial = SpatialIndex::build(&graph);
+        let spatial = SpatialIndex::build(&graph).unwrap();
         let config = EffectiveConfig::default_v1();
         let run = RunMetadata::default();
         let ctx = AnalysisContext {

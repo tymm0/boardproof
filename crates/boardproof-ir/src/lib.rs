@@ -6,6 +6,12 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod copper;
+pub mod geometry;
+mod spatial;
+pub use copper::*;
+pub use spatial::*;
+
 /// Signed 64-bit integer coordinate or dimension in nanometers (`1 mm = 1_000_000 nm`).
 pub type CoordNm = i64;
 
@@ -57,6 +63,9 @@ pub struct ProjectMetadata {
     pub stale_zones: Vec<String>,
     /// True when cached zone fills are trusted without re-filling inside KiCad.
     pub zone_fills_cached_unverified: bool,
+    /// Saved fill state by zone identifier and copper layer.
+    #[serde(default)]
+    pub zone_fill_states: BTreeMap<String, BTreeMap<String, FillState>>,
 }
 
 impl Default for ProjectMetadata {
@@ -70,6 +79,7 @@ impl Default for ProjectMetadata {
             unfilled_zones: Vec::new(),
             stale_zones: Vec::new(),
             zone_fills_cached_unverified: false,
+            zone_fill_states: BTreeMap::new(),
         }
     }
 }
@@ -85,6 +95,23 @@ pub struct DesignGraph {
     /// Routed centerlines in board coordinates, in source order.
     #[serde(default)]
     pub tracks: Vec<TrackSegment>,
+    #[serde(default)]
+    pub pads: Vec<Pad>,
+    #[serde(default)]
+    pub vias: Vec<Via>,
+    #[serde(default)]
+    pub zones: Vec<CopperZone>,
+    #[serde(default)]
+    pub copper_graphics: Vec<CopperGraphic>,
+    #[serde(default)]
+    pub board_outline: BoardOutline,
+    #[serde(default)]
+    pub net_ties: Vec<Vec<usize>>,
+    #[serde(default)]
+    pub external_fillets: Option<bool>,
+    /// Project tolerance for saved zone arc tessellation, in nanometers.
+    #[serde(default)]
+    pub zone_arc_error_nm: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,20 +136,6 @@ pub struct TrackSegment {
     /// Straight segments have no midpoint.
     pub mid: Option<PointNm>,
     pub end: PointNm,
-}
-
-/// Per-layer spatial index built over [`DesignGraph`] primitives.
-///
-/// Backed by `rstar` R*-trees in Phase 2+.
-#[derive(Debug, Clone, Default)]
-pub struct SpatialIndex;
-
-impl SpatialIndex {
-    /// Build a [`SpatialIndex`] from a [`DesignGraph`].
-    #[must_use]
-    pub fn build(_graph: &DesignGraph) -> Self {
-        Self
-    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,227 @@
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    process::{Command, Output},
+};
+
+fn check(folder: &str, file: &str, threads: &str) -> Output {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures")
+        .join(folder);
+    Command::new(env!("CARGO_BIN_EXE_boardproof"))
+        .current_dir(dir)
+        .env("RAYON_NUM_THREADS", threads)
+        .args(["check", file, "--format", "json"])
+        .output()
+        .unwrap()
+}
+fn report(folder: &str, file: &str, code: i32) -> Value {
+    let first = check(folder, file, "1");
+    let second = check(folder, file, "8");
+    assert_eq!(
+        first.status.code(),
+        Some(code),
+        "{folder}/{file}: {}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    assert_eq!(first.status.code(), second.status.code());
+    assert_eq!(first.stdout, second.stdout, "{folder}/{file}");
+    serde_json::from_slice(&first.stdout).unwrap()
+}
+
+#[test]
+fn kicad_9_and_10_save_the_same_crossing() {
+    let folder = "compat/v01_same_board_kicad9_vs_10";
+    let mut a = report(&format!("{folder}/kicad9"), "board.kicad_pcb", 1);
+    let mut b = report(&format!("{folder}/kicad10"), "board.kicad_pcb", 1);
+    assert_eq!(a["project"]["kicad_version_detected"], "9");
+    assert_eq!(b["project"]["kicad_version_detected"], "10");
+    for r in [&mut a, &mut b] {
+        r["project"]
+            .as_object_mut()
+            .unwrap()
+            .remove("kicad_version_detected");
+    }
+    assert_eq!(a, b);
+    assert_eq!(a["diagnostics"][0]["metrics"]["gap_length_mm"], 2.0);
+    insta::assert_json_snapshot!("kicad_crossing", a["diagnostics"]);
+}
+
+#[test]
+fn return_path_fixtures() {
+    let cases = [
+        (
+            "rp001_boundary_interior_end_unref",
+            "branch",
+            1,
+            &["unpoured_void"][..],
+        ),
+        (
+            "rp001_external_fillet_not_stale",
+            "native_fillet",
+            0,
+            &[][..],
+        ),
+        ("rp001_stale_zone_pre_post", "refilled", 0, &[]),
+        ("rp001_external_fillet_not_stale", "unknown", 0, &[][..]),
+        (
+            "rp001_external_fillet_not_stale",
+            "disabled",
+            0,
+            &["stale_fill_detected"],
+        ),
+        (
+            "rp001_external_fillet_not_stale",
+            "outside",
+            0,
+            &["stale_fill_detected"],
+        ),
+        (
+            "rp001_agnd_dgnd_domain_split",
+            "physical_ties",
+            1,
+            &["unpoured_void"],
+        ),
+        (
+            "rp001_agnd_dgnd_domain_split",
+            "declared_only",
+            1,
+            &["disconnected_island"],
+        ),
+        ("rp001_floating_island_excluded", "pth_terminal", 0, &[]),
+        (
+            "rp001_usb_crosses_bcu_split",
+            "split",
+            1,
+            &["trace_cut"][..],
+        ),
+        ("rp001_usb_crosses_bcu_split", "clean", 0, &[]),
+        (
+            "rp001_boundary_interior_end_unref",
+            "boundaries",
+            1,
+            &["unpoured_void", "unpoured_void", "unpoured_void"],
+        ),
+        (
+            "rp001_boundary_interior_end_unref",
+            "threshold",
+            1,
+            &["unpoured_void"],
+        ),
+        (
+            "rp001_filled_empty_vs_unfilled",
+            "empty",
+            1,
+            &["unpoured_void"],
+        ),
+        (
+            "rp001_filled_empty_vs_unfilled",
+            "unfilled",
+            0,
+            &["unfilled"],
+        ),
+        (
+            "rp001_floating_island_excluded",
+            "marked9",
+            1,
+            &["floating_island"],
+        ),
+        (
+            "rp001_floating_island_excluded",
+            "marked10",
+            1,
+            &["floating_island"],
+        ),
+        (
+            "rp001_floating_island_excluded",
+            "via_only",
+            1,
+            &["floating_island"],
+        ),
+        ("rp001_floating_island_excluded", "via_to_terminal", 0, &[]),
+        ("rp001_external_fillet_not_stale", "fillet", 0, &[]),
+        ("rp001_bcu_fp_asymmetric_cutout", "back", 1, &["board_slot"]),
+        (
+            "rp001_stale_zone_pre_post",
+            "before",
+            0,
+            &["stale_fill_detected"],
+        ),
+        ("rp001_stale_zone_pre_post", "after", 1, &["trace_cut"]),
+        (
+            "rp001_agnd_dgnd_domain_split",
+            "domains",
+            1,
+            &["domain_split"],
+        ),
+        (
+            "rp001_agnd_dgnd_domain_split",
+            "disconnected",
+            1,
+            &["disconnected_island"],
+        ),
+    ];
+    let mut summaries = BTreeMap::new();
+    for (folder, file, exit, expected) in cases {
+        let r = report(&format!("rp/{folder}"), &format!("{file}.kicad_pcb"), exit);
+        let ds = r["diagnostics"].as_array().unwrap();
+        assert_eq!(
+            ds.iter()
+                .map(|d| d["subtype"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            expected,
+            "{file}"
+        );
+        if file == "via_only" {
+            assert_eq!(ds[0]["metrics"]["gap_length_mm"], 1.2);
+            assert_eq!(ds[0]["metrics"]["floating_overlap_mm"], 0.6);
+        }
+        summaries.insert(file,json!({
+            "fill":r["project"]["zone_fill_states"],
+            "diagnostics":ds.iter().map(|d|json!([d["rule_id"],d["subtype"],d["fingerprint"],d["metrics"]])).collect::<Vec<_>>()
+        }));
+    }
+    insta::assert_json_snapshot!("return_path_cases", summaries);
+}
+
+#[test]
+fn multilayer_board_without_stackup_explains_skip() {
+    let r = report("compat/v01_4l_no_stackup_skips_rp", "board.kicad_pcb", 0);
+    assert_eq!(r["diagnostics"], json!([]));
+    assert!(
+        r["project"]["return_path_skip_reason"]
+            .as_str()
+            .unwrap()
+            .contains("4-copper-layer")
+    );
+}
+
+#[test]
+fn lateral_margin_is_an_optional_warning_for_a_covered_centerline() {
+    use boardproof_rules::{
+        AnalysisContext, ReturnPathEngine, RunMetadata, Severity, SpatialIndex, VerificationEngine,
+    };
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/rp/rp001_boundary_interior_end_unref/edge.kicad_pcb");
+    let graph = boardproof_kicad::load_target(&file).unwrap();
+    let spatial = SpatialIndex::build(&graph).unwrap();
+    let run = RunMetadata::default();
+    let mut config = boardproof_config::EffectiveConfig::default_v1();
+    for margin in [0, 100_000] {
+        config.return_path.edge_proximity_margin_nm = margin;
+        let findings = ReturnPathEngine.run(&AnalysisContext {
+            graph: &graph,
+            spatial: &spatial,
+            config: &config,
+            run: &run,
+        });
+        if margin == 0 {
+            assert!(findings.is_empty());
+        } else {
+            assert_eq!(findings.len(), 1);
+            assert_eq!(findings[0].severity, Severity::Warning);
+            assert_eq!(findings[0].subtype, "pour_edge_proximity");
+        }
+    }
+}

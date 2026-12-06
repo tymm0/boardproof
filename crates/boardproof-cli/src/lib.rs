@@ -9,9 +9,7 @@ use boardproof_kicad::{KicadLoadError, load_target};
 use boardproof_report::{
     FailThreshold, ProjectSummary, RunStatus, build_report_v1, render_json, render_terminal_stub,
 };
-use boardproof_rules::{
-    AnalysisContext, RunMetadata, SpatialIndex, VerificationEngine, run_engines,
-};
+use boardproof_rules::{AnalysisContext, ReturnPathEngine, RunMetadata, SpatialIndex, run_engines};
 use clap::{Parser, Subcommand, ValueEnum};
 
 /// Strict CLI exit codes per BoardProof CLI specification.
@@ -132,22 +130,34 @@ fn run_check<WOut: Write, WErr: Write>(
     stdout: &mut WOut,
     stderr: &mut WErr,
 ) -> ExitCode {
-    let graph = match load_target(target) {
+    let mut graph = match load_target(target) {
         Ok(graph) => graph,
         Err(err) => {
             let _ = writeln!(stderr, "error: {err}");
             return match err {
-                KicadLoadError::UnsupportedTarget { .. } => {
+                KicadLoadError::UnsupportedTarget { .. } | KicadLoadError::Ambiguous { .. } => {
                     exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG)
                 }
                 KicadLoadError::TargetNotFound { .. }
+                | KicadLoadError::Project { .. }
                 | KicadLoadError::Io { .. }
                 | KicadLoadError::SExpr { .. } => exit_code::as_exit_code(exit_code::IO_OR_PARSE),
             };
         }
     };
 
-    let spatial = SpatialIndex::build(&graph);
+    let spatial = match SpatialIndex::build(&graph) {
+        Ok(index) => index,
+        Err(error) => {
+            let _ = writeln!(
+                stderr,
+                "error: failed to analyze geometry in {}: {error}",
+                target.display()
+            );
+            return exit_code::as_exit_code(exit_code::IO_OR_PARSE);
+        }
+    };
+    spatial.update_zone_metadata(&mut graph);
     let config = EffectiveConfig::default_v1();
     let run = RunMetadata::default();
     let ctx = AnalysisContext {
@@ -157,9 +167,7 @@ fn run_check<WOut: Write, WErr: Write>(
         run: &run,
     };
 
-    // Phase 2 registers the ReturnPath2LEngine (`RP-001`) here.
-    let engines: Vec<&dyn VerificationEngine> = Vec::new();
-    let diagnostics = run_engines(&engines, &ctx);
+    let diagnostics = run_engines(&[&ReturnPathEngine], &ctx);
 
     let project = ProjectSummary::from_metadata(&graph.metadata, config.fab_profiles.clone());
     let report = build_report_v1(project, diagnostics, fail_on);

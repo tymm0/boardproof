@@ -24,6 +24,33 @@ pub struct EffectiveConfig {
     pub fab_profiles: Vec<String>,
     /// Optional KiCad 10 Design Variant override.
     pub variant: Option<String>,
+    #[serde(default)]
+    pub return_path: ReturnPathConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
+pub struct ReturnPathConfig {
+    pub reference_nets: Vec<String>,
+    pub high_speed_nets: Vec<String>,
+    pub ignore_nets: Vec<String>,
+    pub auto_detect_nets: bool,
+    pub min_split_crossing_nm: i64,
+    pub pad_escape_margin_nm: i64,
+    pub edge_proximity_margin_nm: i64,
+}
+impl Default for ReturnPathConfig {
+    fn default() -> Self {
+        Self {
+            reference_nets: vec![],
+            high_speed_nets: vec![],
+            ignore_nets: vec![],
+            auto_detect_nets: true,
+            min_split_crossing_nm: 900_000,
+            pad_escape_margin_nm: 1_000_000,
+            edge_proximity_margin_nm: 0,
+        }
+    }
 }
 
 impl EffectiveConfig {
@@ -34,6 +61,7 @@ impl EffectiveConfig {
             schema_version: 1,
             fab_profiles: Vec::new(),
             variant: None,
+            return_path: ReturnPathConfig::default(),
         }
     }
 }

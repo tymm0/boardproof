@@ -1,0 +1,622 @@
+mod connectivity;
+use crate::*;
+use boardproof_ir::{Feature, FillState, PointNm as P, geometry::*, nm_to_mm};
+use connectivity::References;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub struct ReturnPathEngine;
+
+static RULES: [RuleDescriptor; 2] = [
+    RuleDescriptor {
+        id: "RP-001",
+        engine: "rp",
+        default_severity: Severity::Error,
+        summary: "High-speed trace crosses a gap in its ground reference",
+        description: "Project the signal centerline onto terminal-connected opposite-layer ground copper.",
+    },
+    RuleDescriptor {
+        id: "RP-003",
+        engine: "rp",
+        default_severity: Severity::Warning,
+        summary: "Ground zone fill needs attention",
+        description: "Check the saved reference zone fill before analyzing return paths.",
+    },
+];
+
+fn ground(net: &str, ctx: &AnalysisContext<'_>) -> bool {
+    ctx.config
+        .return_path
+        .reference_nets
+        .iter()
+        .any(|n| n == net)
+        || matches!(
+            net.rsplit('/')
+                .next()
+                .unwrap_or(net)
+                .to_ascii_uppercase()
+                .as_str(),
+            "GND" | "AGND" | "DGND" | "PGND" | "VSS" | "0V"
+        )
+}
+fn signal(net: &str, ctx: &AnalysisContext<'_>) -> bool {
+    let cfg = &ctx.config.return_path;
+    if cfg.ignore_nets.iter().any(|n| n == net) || ground(net, ctx) {
+        return false;
+    }
+    if cfg.high_speed_nets.iter().any(|n| n == net) {
+        return true;
+    }
+    let name = net.rsplit('/').next().unwrap_or(net).to_ascii_uppercase();
+    cfg.auto_detect_nets
+        && (matches!(
+            name.as_str(),
+            "USB_D+"
+                | "USB_D-"
+                | "USB_DP"
+                | "USB_DM"
+                | "D+"
+                | "D-"
+                | "DP"
+                | "DM"
+                | "USBDM"
+                | "USBDP"
+                | "SWDIO"
+                | "CANH"
+                | "CANL"
+                | "MDIO"
+                | "MDC"
+        ) || ["CLK", "SCK", "XTAL", "OSC", "HSE"]
+            .iter()
+            .any(|w| name.contains(w))
+            || ["SPI_", "QSPI_", "SDIO_", "MOSI", "MISO", "RMII_"]
+                .iter()
+                .any(|w| name.starts_with(w)))
+}
+
+struct Route<'a> {
+    net: &'a str,
+    layer: &'a str,
+    tracks: Vec<(usize, bool)>,
+}
+/// Walk through degree-two vertices and straight through a branch when
+/// exactly one collinear continuation exists on each side.
+fn routes<'a>(ctx: &AnalysisContext<'a>) -> Vec<Route<'a>> {
+    let mut groups = BTreeMap::<(&str, &str), Vec<usize>>::new();
+    for (i, t) in ctx.graph.tracks.iter().enumerate() {
+        if let Some(net) = t.net.as_deref().filter(|n| signal(n, ctx)) {
+            if matches!(t.layer.as_str(), "F.Cu" | "B.Cu") {
+                groups.entry((net, &t.layer)).or_default().push(i);
+            }
+        }
+    }
+    let mut routes = vec![];
+    for ((net, layer), ids) in groups {
+        let mut ends = BTreeMap::<P, Vec<usize>>::new();
+        for &id in &ids {
+            let t = &ctx.graph.tracks[id];
+            ends.entry(t.start).or_default().push(id);
+            ends.entry(t.end).or_default().push(id);
+        }
+        let mut visited = BTreeSet::new();
+        let mut continuation = BTreeMap::new();
+        for (&p, incident) in &ends {
+            let mut connect = |i, j| {
+                continuation.insert((p, i), j);
+                continuation.insert((p, j), i);
+            };
+            if let [i, j] = incident.as_slice() {
+                connect(*i, *j);
+                continue;
+            }
+            if incident.len() < 3 {
+                continue;
+            }
+            let direction = |i: usize| {
+                let line = &ctx.spatial.centerlines[i];
+                let q = if line.first() == Some(&p) {
+                    line.iter().find(|&&v| v != p)
+                } else {
+                    line.iter().rev().find(|&&v| v != p)
+                }?;
+                let (x, y) = (
+                    i128::from(q.x) - i128::from(p.x),
+                    i128::from(q.y) - i128::from(p.y),
+                );
+                let (mut a, mut b) = (x.abs(), y.abs());
+                while b != 0 {
+                    (a, b) = (b, a % b);
+                }
+                Some((x / a, y / a))
+            };
+            let mut directions = BTreeMap::<_, Vec<_>>::new();
+            for &id in incident {
+                if let Some(d) = direction(id) {
+                    directions.entry(d).or_default().push(id);
+                }
+            }
+            for (&(x, y), ids) in &directions {
+                if let ([i], Some([j])) =
+                    (ids.as_slice(), directions.get(&(-x, -y)).map(Vec::as_slice))
+                {
+                    connect(*i, *j);
+                }
+            }
+        }
+        let starts = ends
+            .iter()
+            .flat_map(|(&p, ids)| ids.iter().map(move |&i| (p, i)))
+            .filter(|end| !continuation.contains_key(end))
+            .chain(
+                ids.iter()
+                    .map(|&i| (ctx.graph.tracks[i].start.min(ctx.graph.tracks[i].end), i)),
+            );
+        for (mut point, mut id) in starts {
+            let mut tracks = vec![];
+            while visited.insert(id) {
+                let track = &ctx.graph.tracks[id];
+                let reverse = point != track.start;
+                tracks.push((id, reverse));
+                point = if reverse { track.start } else { track.end };
+                let Some(&next) = continuation.get(&(point, id)) else {
+                    break;
+                };
+                id = next;
+            }
+            if !tracks.is_empty() {
+                routes.push(Route { net, layer, tracks });
+            }
+        }
+    }
+    routes
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Under {
+    Reference(usize),
+    Slot,
+    Trace,
+    Floating,
+}
+
+struct Piece {
+    a: P,
+    b: P,
+    length: f64,
+    track: usize,
+    reference: Option<usize>,
+    slot: bool,
+    trace: bool,
+    floating: bool,
+}
+
+fn chord(
+    ctx: &AnalysisContext<'_>,
+    refs: &References,
+    layer: &str,
+    a: P,
+    b: P,
+    id: usize,
+    out: &mut Vec<Piece>,
+) {
+    if a == b {
+        return;
+    }
+    let mut events = vec![];
+    for i in ctx.spatial.query(layer, [a, b].into_iter()) {
+        let s = &ctx.spatial.surfaces[i];
+        let is_ground = s.net.as_deref().is_some_and(|n| ground(n, ctx));
+        let role = match s.feature {
+            Feature::Island if is_ground && refs.grounded.contains(&refs.component[i]) => {
+                Under::Reference(i)
+            }
+            Feature::Floating | Feature::Island if is_ground => Under::Floating,
+            Feature::Track(_) if !is_ground => Under::Trace,
+            Feature::Slot => Under::Slot,
+            _ => continue,
+        };
+        for (lo, hi) in s.intervals(a, b) {
+            events.push((lo, role, 1_i32));
+            events.push((hi, role, -1));
+        }
+    }
+    events.sort_by(|l, r| l.0.total_cmp(&r.0));
+    let mut active = BTreeMap::<Under, i32>::new();
+    let mut lo = 0.0;
+    let length = distance(a, b);
+    for (hi, role, delta) in events.into_iter().chain([(1.0, Under::Slot, 0)]) {
+        if hi > lo {
+            let reference = match active.first_key_value() {
+                Some((Under::Reference(i), _)) => Some(*i),
+                _ => None,
+            };
+            out.push(Piece {
+                a: interpolate(a, b, lo),
+                b: interpolate(a, b, hi),
+                length: (hi - lo) * length,
+                track: id,
+                reference,
+                slot: active.contains_key(&Under::Slot),
+                trace: active.contains_key(&Under::Trace),
+                floating: active.contains_key(&Under::Floating),
+            });
+        }
+        let count = active.entry(role).or_default();
+        *count += delta;
+        if *count == 0 {
+            active.remove(&role);
+        }
+        lo = hi;
+    }
+}
+fn terminal(ctx: &AnalysisContext<'_>, route: &Route<'_>, p: P) -> bool {
+    ctx.spatial
+        .query(route.layer, [p].into_iter())
+        .into_iter()
+        .any(|i| {
+            let s = &ctx.spatial.surfaces[i];
+            if let Feature::Pad(id) = s.feature {
+                s.net.as_deref() == Some(route.net)
+                    && (ctx.graph.pads[id].center == p || contains(&s.region, p))
+            } else {
+                false
+            }
+        })
+}
+fn trim(pieces: &mut [Piece], margin: f64, from_end: bool) {
+    let mut left = margin;
+    for offset in 0..pieces.len() {
+        if left <= 0.0 {
+            break;
+        }
+        let idx = if from_end {
+            pieces.len() - 1 - offset
+        } else {
+            offset
+        };
+        let p = &mut pieces[idx];
+        if p.length <= left {
+            left -= p.length;
+            p.length = 0.0;
+        } else {
+            let t = left / p.length;
+            if from_end {
+                p.b = interpolate(p.b, p.a, t);
+            } else {
+                p.a = interpolate(p.a, p.b, t);
+            }
+            p.length -= left;
+            break;
+        }
+    }
+}
+fn diagnostic(
+    ctx: &AnalysisContext<'_>,
+    rule: &RuleDescriptor,
+    subtype: &str,
+    layer: &str,
+    net: &str,
+    point: Option<P>,
+    keys: Vec<String>,
+) -> Diagnostic {
+    let nets = vec![net.to_owned()];
+    let x_nm = point.map(|p| p.x);
+    let y_nm = point.map(|p| p.y);
+    let fingerprint = compute_fingerprint(&FingerprintInput {
+        rule_id: rule.id,
+        subtype,
+        refs: &[],
+        nets: &nets,
+        item_keys: &keys,
+        scope: layer,
+        x_nm,
+        y_nm,
+    });
+    Diagnostic {
+        fingerprint,
+        rule_id: rule.id.into(),
+        subtype: subtype.into(),
+        engine: "rp".into(),
+        severity: rule.default_severity,
+        confidence: Confidence::Exact,
+        title: rule.summary.into(),
+        message: String::new(),
+        remediation: String::new(),
+        location: Location::from_nm(&ctx.graph.metadata.entry, None, layer, x_nm, y_nm),
+        related_locations: vec![],
+        overlay_geometry: vec![],
+        kicad_uuids: keys,
+        metrics: BTreeMap::new(),
+        refs: vec![],
+        nets,
+        waiver: None,
+    }
+}
+
+fn gap(
+    ctx: &AnalysisContext<'_>,
+    refs: &References,
+    route: &Route<'_>,
+    layer: &str,
+    parts: &[Piece],
+    entry: Option<usize>,
+    exit: Option<usize>,
+) -> Option<Diagnostic> {
+    let length = libm::round(parts.iter().map(|p| p.length).sum()) as i64;
+    let topology = match (entry, exit) {
+        (Some(_), Some(_)) => "interior_crossing",
+        (None, None) => "wholly_unreferenced",
+        _ => "uncovered_end",
+    };
+    if length <= 0
+        || (length <= ctx.config.return_path.min_split_crossing_nm
+            && (entry.is_none() || exit.is_none() || entry == exit))
+    {
+        return None;
+    }
+    let surfaces = &ctx.spatial.surfaces;
+    let name = |i: usize| surfaces[i].net.as_deref().unwrap_or("");
+    let floating = libm::round(parts.iter().filter(|p| p.floating).map(|p| p.length).sum()) as i64;
+    let cause = match entry.zip(exit) {
+        Some((a, b)) if name(a) != name(b) => "domain_split",
+        Some((a, b)) if refs.component[a] != refs.component[b] => "disconnected_island",
+        _ if parts.iter().any(|p| p.slot) => "board_slot",
+        _ if parts.iter().any(|p| p.trace) => "trace_cut",
+        _ if floating > 0 => "floating_island",
+        _ => "unpoured_void",
+    };
+    let keys = parts
+        .iter()
+        .filter_map(|p| ctx.graph.tracks[p.track].uuid.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let mut d = diagnostic(
+        ctx,
+        &RULES[0],
+        cause,
+        route.layer,
+        route.net,
+        Some(parts[0].a),
+        keys,
+    );
+    d.message = format!(
+        "{} lacks connected ground on {} for {:.3} mm.",
+        route.net,
+        layer,
+        nm_to_mm(length)
+    );
+    d.remediation =
+        "Route this section over a continuous ground pour or restore ground continuity beneath it."
+            .into();
+    let text = |s: &str| MetricValue::Text(s.into());
+    for (k, v) in [
+        ("net", text(route.net)),
+        ("signal_layer", text(route.layer)),
+        ("reference_layer", text(layer)),
+        ("gap_length_mm", MetricValue::Float(nm_to_mm(length))),
+        (
+            "floating_overlap_mm",
+            MetricValue::Float(nm_to_mm(floating)),
+        ),
+        (
+            "entry_ref_net",
+            entry.map_or(MetricValue::Null, |i| text(name(i))),
+        ),
+        (
+            "exit_ref_net",
+            exit.map_or(MetricValue::Null, |i| text(name(i))),
+        ),
+        ("gap_topology", text(topology)),
+        ("split_type", text(cause)),
+    ] {
+        d.metrics.insert(k.into(), v);
+    }
+    let mut path = vec![parts[0].a];
+    path.extend(parts.iter().map(|p| p.b));
+    path.dedup();
+    let mm = |p: &P| (nm_to_mm(p.x), nm_to_mm(p.y));
+    let width = ctx.graph.tracks[parts[0].track].width_nm;
+    d.overlay_geometry.push(OverlayPrimitive::Polyline {
+        points_mm: path.iter().map(mm).collect(),
+        width_mm: nm_to_mm(width),
+        dashed: false,
+        style: OverlayStyle::Error,
+    });
+    if let Ok(rings) = stroke(&path, width) {
+        for r in rings {
+            d.overlay_geometry.push(OverlayPrimitive::Polygon {
+                ring_mm: r.iter().map(mm).collect(),
+                style: OverlayStyle::Error,
+            });
+        }
+    }
+    Some(d)
+}
+
+/// Optional lateral edge warning for an otherwise covered centerline.
+fn near_edge(
+    ctx: &AnalysisContext<'_>,
+    refs: &References,
+    route: &Route<'_>,
+    layer: &str,
+    parts: &[Piece],
+) -> Option<Diagnostic> {
+    let margin = ctx.config.return_path.edge_proximity_margin_nm;
+    if margin <= 0 || parts.is_empty() || parts.iter().any(|p| p.reference.is_none()) {
+        return None;
+    }
+    for p in parts {
+        let corridor = vec![capsule(p.a, p.b, margin as f64)];
+        let copper = ctx
+            .spatial
+            .query(layer, corridor.iter().flatten().copied())
+            .into_iter()
+            .filter(|&i| {
+                let s = &ctx.spatial.surfaces[i];
+                s.feature == Feature::Island
+                    && s.net.as_deref().is_some_and(|n| ground(n, ctx))
+                    && refs.grounded.contains(&refs.component[i])
+            })
+            .flat_map(|i| ctx.spatial.surfaces[i].region.iter().cloned())
+            .collect::<Region>();
+        if !boolean(&corridor, &copper, Boolean::Difference)
+            .ok()?
+            .is_empty()
+        {
+            let ids = ctx.graph.tracks[p.track].uuid.iter().cloned().collect();
+            let mut d = diagnostic(
+                ctx,
+                &RULES[0],
+                "pour_edge_proximity",
+                route.layer,
+                route.net,
+                Some(p.a),
+                ids,
+            );
+            d.severity = Severity::Warning;
+            d.title = "High-speed trace runs near a ground-pour edge".into();
+            d.message = format!(
+                "The configured lateral margin around {} extends beyond connected ground on {}.",
+                route.net, layer
+            );
+            d.remediation = "Move the trace farther inside the reference pour.".into();
+            d.metrics.insert(
+                "edge_proximity_margin_mm".into(),
+                MetricValue::Float(nm_to_mm(margin)),
+            );
+            return Some(d);
+        }
+    }
+    None
+}
+
+impl VerificationEngine for ReturnPathEngine {
+    fn id(&self) -> &'static str {
+        "rp"
+    }
+    fn display_name(&self) -> &'static str {
+        "Two-layer return path"
+    }
+    fn rule_descriptors(&self) -> &[RuleDescriptor] {
+        &RULES
+    }
+    fn run(&self, ctx: &AnalysisContext<'_>) -> Vec<Diagnostic> {
+        if ctx.graph.metadata.copper_layers != 2
+            || !["F.Cu", "B.Cu"]
+                .iter()
+                .all(|l| ctx.graph.stackup.copper.contains_key(*l))
+        {
+            return vec![];
+        }
+        let mut out = vec![];
+        let mut skipped = BTreeSet::new();
+        let mut notices = BTreeSet::new();
+        for (z, &state) in ctx.graph.zones.iter().zip(&ctx.spatial.zone_states) {
+            let Some(net) = z.net.as_deref().filter(|n| ground(n, ctx)) else {
+                continue;
+            };
+            let reason = match state {
+                FillState::Unfilled => {
+                    skipped.insert(z.layer.as_str());
+                    "unfilled"
+                }
+                FillState::StaleFillDetected => "stale_fill_detected",
+                _ => continue,
+            };
+            if notices.insert((&z.layer, reason)) {
+                let mut d = diagnostic(
+                    ctx,
+                    &RULES[1],
+                    reason,
+                    &z.layer,
+                    net,
+                    z.outline.first().and_then(|r| r.first()).copied(),
+                    vec![z.id.clone()],
+                );
+                d.message = if state == FillState::Unfilled {
+                    format!("Ground zone on {} has no saved fill.", z.layer)
+                } else {
+                    format!(
+                        "Cached ground fill on {} conflicts with the current board geometry.",
+                        z.layer
+                    )
+                };
+                d.remediation =
+                    "Press B in KiCad to refill zones, save the board, and run the check again."
+                        .into();
+                out.push(d);
+            }
+        }
+        let refs = References::build(ctx);
+        for route in routes(ctx) {
+            let layer = if route.layer == "F.Cu" {
+                "B.Cu"
+            } else {
+                "F.Cu"
+            };
+            if skipped.contains(layer) {
+                continue;
+            }
+            let mut parts = vec![];
+            for &(i, reverse) in &route.tracks {
+                let line = &ctx.spatial.centerlines[i];
+                if reverse {
+                    for p in line.windows(2).rev() {
+                        chord(ctx, &refs, layer, p[1], p[0], i, &mut parts);
+                    }
+                } else {
+                    for p in line.windows(2) {
+                        chord(ctx, &refs, layer, p[0], p[1], i, &mut parts);
+                    }
+                }
+            }
+            if parts.is_empty() {
+                continue;
+            }
+            let closed = parts.first().map(|p| p.a) == parts.last().map(|p| p.b);
+            let margin = ctx.config.return_path.pad_escape_margin_nm as f64;
+            if terminal(ctx, &route, parts[0].a) {
+                trim(&mut parts, margin, false);
+            }
+            if terminal(ctx, &route, parts.last().unwrap().b) {
+                trim(&mut parts, margin, true);
+            }
+            parts.retain(|p| p.length > 0.0);
+            if closed && parts.first().map(|p| p.a) == parts.last().map(|p| p.b) {
+                if let Some(anchor) = parts.iter().position(|p| p.reference.is_some()) {
+                    parts.rotate_left(anchor);
+                }
+            }
+            if let Some(d) = near_edge(ctx, &refs, &route, layer, &parts) {
+                out.push(d);
+            }
+            let mut start = 0;
+            while start < parts.len() {
+                if parts[start].reference.is_some() {
+                    start += 1;
+                    continue;
+                }
+                let mut end = start + 1;
+                while end < parts.len() && parts[end].reference.is_none() {
+                    end += 1;
+                }
+                let entry = start.checked_sub(1).and_then(|i| parts[i].reference);
+                let exit = parts
+                    .get(end)
+                    .or_else(|| {
+                        if closed && parts.first()?.a == parts.last()?.b {
+                            parts.first()
+                        } else {
+                            None
+                        }
+                    })
+                    .and_then(|p| p.reference);
+                if let Some(d) = gap(ctx, &refs, &route, layer, &parts[start..end], entry, exit) {
+                    out.push(d);
+                }
+                start = end;
+            }
+        }
+        out
+    }
+}

@@ -1,0 +1,124 @@
+---
+source: crates/boardproof-cli/tests/return_path.rs
+expression: "a[\"diagnostics\"]"
+---
+[
+  {
+    "confidence": "exact",
+    "engine": "rp",
+    "fingerprint": "254bdfdef8e4e5ff",
+    "kicad_uuids": [
+      "00000000-0000-4000-8000-000000000001"
+    ],
+    "location": {
+      "file": "board.kicad_pcb",
+      "line": null,
+      "scope": "F.Cu",
+      "x_mm": 4.0,
+      "y_mm": 0.0
+    },
+    "message": "USB_DP lacks connected ground on B.Cu for 2.000 mm.",
+    "metrics": {
+      "entry_ref_net": "GND",
+      "exit_ref_net": "GND",
+      "floating_overlap_mm": 0.0,
+      "gap_length_mm": 2.0,
+      "gap_topology": "interior_crossing",
+      "net": "USB_DP",
+      "reference_layer": "B.Cu",
+      "signal_layer": "F.Cu",
+      "split_type": "trace_cut"
+    },
+    "nets": [
+      "USB_DP"
+    ],
+    "overlay_geometry": [
+      {
+        "dashed": false,
+        "kind": "polyline",
+        "points_mm": [
+          [
+            4.0,
+            0.0
+          ],
+          [
+            4.85,
+            0.0
+          ],
+          [
+            5.15,
+            0.0
+          ],
+          [
+            6.0,
+            0.0
+          ]
+        ],
+        "style": "error",
+        "width_mm": 0.2
+      },
+      {
+        "kind": "polygon",
+        "ring_mm": [
+          [
+            3.904894,
+            -0.030902
+          ],
+          [
+            3.904894,
+            0.030902
+          ],
+          [
+            3.941221,
+            0.080902
+          ],
+          [
+            4.0,
+            0.1
+          ],
+          [
+            6.0,
+            0.1
+          ],
+          [
+            6.058779,
+            0.080902
+          ],
+          [
+            6.095106,
+            0.030902
+          ],
+          [
+            6.095106,
+            -0.030902
+          ],
+          [
+            6.058779,
+            -0.080902
+          ],
+          [
+            6.0,
+            -0.1
+          ],
+          [
+            4.0,
+            -0.1
+          ],
+          [
+            3.941221,
+            -0.080902
+          ]
+        ],
+        "style": "error"
+      }
+    ],
+    "refs": [],
+    "related_locations": [],
+    "remediation": "Route this section over a continuous ground pour or restore ground continuity beneath it.",
+    "rule_id": "RP-001",
+    "severity": "error",
+    "subtype": "trace_cut",
+    "title": "High-speed trace crosses a gap in its ground reference",
+    "waiver": null
+  }
+]

@@ -82,6 +82,10 @@ pub struct ProjectSummary {
     pub stale_zones: Vec<String>,
     /// True when cached zone fills could not be independently re-filled.
     pub zone_fills_cached_unverified: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub zone_fill_states: BTreeMap<String, BTreeMap<String, boardproof_ir::FillState>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub return_path_skip_reason: Option<String>,
 }
 
 impl ProjectSummary {
@@ -98,6 +102,13 @@ impl ProjectSummary {
             unfilled_zones: meta.unfilled_zones.clone(),
             stale_zones: meta.stale_zones.clone(),
             zone_fills_cached_unverified: meta.zone_fills_cached_unverified,
+            zone_fill_states: meta.zone_fill_states.clone(),
+            return_path_skip_reason: (meta.copper_layers > 2).then(|| {
+                format!(
+                    "Two-layer return-path analysis skipped on a {}-copper-layer board.",
+                    meta.copper_layers
+                )
+            }),
         }
     }
 }
@@ -270,6 +281,9 @@ pub fn render_terminal_stub(report: &ReportV1) -> String {
         report.project.copper_layers
     );
 
+    if let Some(reason) = &report.project.return_path_skip_reason {
+        let _ = writeln!(out, "{reason}");
+    }
     for diag in &report.diagnostics {
         let level = match diag.severity {
             Severity::Error => "error",

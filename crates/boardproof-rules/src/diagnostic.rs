@@ -160,6 +160,7 @@ pub enum OverlayPrimitive {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum MetricValue {
+    Null,
     /// Floating-point SI measurement (mm, °C, mV, Ω, A).
     Float(f64),
     /// Exact integer count or nanometer value.

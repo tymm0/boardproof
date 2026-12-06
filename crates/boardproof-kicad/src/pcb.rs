@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use boardproof_ir::{CopperLayer, DesignGraph, PointNm, ProjectMetadata, Stackup, TrackSegment};
 use boardproof_sexpr::{Node, ParseError, SExpr, Span, parse, parse_mm_to_nm};
+mod copper;
 
 fn child<'d, 'a>(node: Node<'d, 'a>, name: &str) -> Option<Node<'d, 'a>> {
     node.children().find(|n| n.is_list(name))
@@ -195,7 +196,7 @@ pub(super) fn decode(source: &str, entry: String) -> Result<DesignGraph, ParseEr
         .filter(|n| n.is_list("segment") || n.is_list("arc"))
         .map(|n| track(n, &nets))
         .collect::<Result<_, _>>()?;
-    Ok(DesignGraph {
+    let mut graph = DesignGraph {
         metadata: ProjectMetadata {
             entry,
             kicad_version_detected: major.to_owned(),
@@ -205,12 +206,36 @@ pub(super) fn decode(source: &str, entry: String) -> Result<DesignGraph, ParseEr
         },
         stackup,
         tracks,
-    })
+        ..DesignGraph::default()
+    };
+    copper::decode(board, &nets, &mut graph)?;
+    Ok(graph)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn offset_copper_rotates_once_around_the_fixed_drill() {
+        let src = r#"(kicad_pcb (version 20260206) (layers (0 "F.Cu" signal) (2 "B.Cu" signal))
+            (footprint "offset" (layer "B.Cu") (at 9 1 180)
+                (pad "1" thru_hole rect (at 1 0 210) (size 0.4 0.4)
+                    (drill 0.1 (offset 1 0)) (layers "*.Cu") (net "GND"))))"#;
+        let g = decode(src, String::new()).unwrap();
+        let p = &g.pads[0];
+        assert!(boardproof_ir::geometry::contains(
+            &p.hole,
+            PointNm::new(8_000_000, 1_000_000)
+        ));
+        assert!(boardproof_ir::geometry::contains(
+            &p.copper,
+            PointNm::new(7_133_975, 1_500_000)
+        ));
+        assert!(!boardproof_ir::geometry::contains(
+            &p.copper,
+            PointNm::new(8_866_025, 500_000)
+        ));
+    }
 
     #[test]
     fn equivalent_numbered_and_named_tracks_have_identical_geometry_and_nets() {
