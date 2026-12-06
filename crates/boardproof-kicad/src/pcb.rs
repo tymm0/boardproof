@@ -1,0 +1,289 @@
+use std::collections::BTreeMap;
+
+use boardproof_ir::{CopperLayer, DesignGraph, PointNm, ProjectMetadata, Stackup, TrackSegment};
+use boardproof_sexpr::{Node, ParseError, SExpr, Span, parse, parse_mm_to_nm};
+
+fn child<'d, 'a>(node: Node<'d, 'a>, name: &str) -> Option<Node<'d, 'a>> {
+    node.children().find(|n| n.is_list(name))
+}
+
+fn required<'d, 'a>(node: Node<'d, 'a>, name: &str) -> Result<Node<'d, 'a>, ParseError> {
+    child(node, name).ok_or_else(|| ParseError::at(node.span(), format!("missing ({name} ...)")))
+}
+
+fn argument<'d, 'a>(node: Node<'d, 'a>, index: usize) -> Result<Node<'d, 'a>, ParseError> {
+    node.children()
+        .nth(index + 1)
+        .filter(|n| n.text().is_some())
+        .ok_or_else(|| {
+            ParseError::at(
+                node.span(),
+                format!("expected value for argument {}", index + 1),
+            )
+        })
+}
+
+fn text_arg<'d>(node: Node<'d, '_>, index: usize) -> Result<&'d str, ParseError> {
+    Ok(argument(node, index)?.text().expect("argument is a scalar"))
+}
+
+fn length(node: Node<'_, '_>, index: usize) -> Result<i64, ParseError> {
+    let arg = argument(node, index)?;
+    parse_mm_to_nm(arg.text().expect("argument is a scalar"))
+        .map_err(|e| ParseError::at(arg.span(), e.to_string()))
+}
+
+fn point(node: Node<'_, '_>) -> Result<PointNm, ParseError> {
+    Ok(PointNm::new(length(node, 0)?, length(node, 1)?))
+}
+
+fn default_copper_thickness(name: &str) -> Option<i64> {
+    if matches!(name, "F.Cu" | "B.Cu") {
+        return Some(35_000);
+    }
+    let index = name.strip_prefix("In")?.strip_suffix(".Cu")?;
+    if index.starts_with('0') || !index.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    (1..=30)
+        .contains(&index.parse::<u8>().ok()?)
+        .then_some(17_500)
+}
+
+fn stackup(board: Node<'_, '_>) -> Result<Stackup, ParseError> {
+    let mut result = Stackup::default();
+    if let Some(layers) = child(board, "layers") {
+        for row in layers.children().skip(1) {
+            // Future non-layer attributes do not declare copper.
+            let Some(id) = row.children().next().and_then(Node::text) else {
+                continue;
+            };
+            if id.parse::<u32>().is_err() {
+                continue;
+            }
+            let name = text_arg(row, 0)?;
+            if let Some(thickness_nm) = default_copper_thickness(name) {
+                if matches!(text_arg(row, 1)?, "signal" | "power" | "mixed" | "jumper") {
+                    let layer = CopperLayer {
+                        thickness_nm,
+                        inferred: true,
+                    };
+                    if result.copper.insert(name.to_owned(), layer).is_some() {
+                        return Err(ParseError::at(
+                            row.span(),
+                            format!("duplicate copper layer {name}"),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(stack) = child(board, "setup").and_then(|n| child(n, "stackup")) {
+        for row in stack.children().filter(|n| n.is_list("layer")) {
+            if let Some(layer) = result.copper.get_mut(text_arg(row, 0)?) {
+                if let Some(thickness) = child(row, "thickness") {
+                    layer.thickness_nm = length(thickness, 0)?;
+                    if layer.thickness_nm <= 0 {
+                        return Err(ParseError::at(
+                            thickness.span(),
+                            "copper thickness must be positive",
+                        ));
+                    }
+                    layer.inferred = false;
+                }
+            }
+        }
+    }
+    Ok(result)
+}
+
+type NetTable<'a> = BTreeMap<u32, &'a str>;
+
+fn net_id(node: Node<'_, '_>) -> Result<u32, ParseError> {
+    text_arg(node, 0)?
+        .parse()
+        .map_err(|_| ParseError::at(node.span(), "expected numeric net ID"))
+}
+
+fn track_net(net: Node<'_, '_>, table: &NetTable<'_>) -> Result<Option<String>, ParseError> {
+    let value = argument(net, 0)?;
+    let name = match value.kind() {
+        SExpr::String(name) => name.as_ref(),
+        _ => {
+            let id = net_id(net)?;
+            if id == 0 {
+                return Ok(None);
+            }
+            table
+                .get(&id)
+                .ok_or_else(|| ParseError::at(value.span(), format!("unknown net ID {id}")))?
+        }
+    };
+    Ok((!name.is_empty()).then(|| name.to_owned()))
+}
+
+fn track(node: Node<'_, '_>, nets: &NetTable<'_>) -> Result<TrackSegment, ParseError> {
+    let width = required(node, "width")?;
+    let width_nm = length(width, 0)?;
+    if width_nm <= 0 {
+        return Err(ParseError::at(width.span(), "track width must be positive"));
+    }
+    Ok(TrackSegment {
+        uuid: child(node, "uuid")
+            .or_else(|| child(node, "tstamp"))
+            .map(|n| text_arg(n, 0).map(str::to_owned))
+            .transpose()?,
+        net: child(node, "net")
+            .or_else(|| child(node, "net_name"))
+            .map(|n| track_net(n, nets))
+            .transpose()?
+            .flatten(),
+        layer: text_arg(required(node, "layer")?, 0)?.to_owned(),
+        width_nm,
+        start: point(required(node, "start")?)?,
+        mid: if node.is_list("arc") {
+            Some(point(required(node, "mid")?)?)
+        } else {
+            None
+        },
+        end: point(required(node, "end")?)?,
+    })
+}
+
+pub(super) fn decode(source: &str, entry: String) -> Result<DesignGraph, ParseError> {
+    let document = parse(source)?;
+    let mut roots = document.roots();
+    let board = roots
+        .next()
+        .ok_or_else(|| ParseError::at(Span::new(1, 1, 0), "expected (kicad_pcb ...)"))?;
+    if !board.is_list("kicad_pcb") {
+        return Err(ParseError::at(board.span(), "expected (kicad_pcb ...)"));
+    }
+    if let Some(extra) = roots.next() {
+        return Err(ParseError::at(
+            extra.span(),
+            "unexpected expression after board",
+        ));
+    }
+    let version = required(board, "version")?;
+    let version_number = text_arg(version, 0)?
+        .parse::<u32>()
+        .map_err(|_| ParseError::at(version.span(), "invalid board format version"))?;
+    let major = match version_number {
+        0..20221018 => {
+            return Err(ParseError::at(
+                version.span(),
+                "unsupported legacy PCB format",
+            ));
+        }
+        20221018..20240108 => "7",
+        20240108 => "8",
+        20240109..=20241229 => "9",
+        20241230..=20260206 => "10",
+        _ => "unknown",
+    };
+    let stackup = stackup(board)?;
+    let mut nets = NetTable::new();
+    for net in board.children().filter(|n| n.is_list("net")) {
+        let id = net_id(net)?;
+        if nets.insert(id, text_arg(net, 1)?).is_some() {
+            return Err(ParseError::at(net.span(), format!("duplicate net ID {id}")));
+        }
+    }
+    let tracks = board
+        .children()
+        .filter(|n| n.is_list("segment") || n.is_list("arc"))
+        .map(|n| track(n, &nets))
+        .collect::<Result<_, _>>()?;
+    Ok(DesignGraph {
+        metadata: ProjectMetadata {
+            entry,
+            kicad_version_detected: major.to_owned(),
+            copper_layers: stackup.copper.len() as u8,
+            stackup_inferred: stackup.copper.values().any(|layer| layer.inferred),
+            ..ProjectMetadata::default()
+        },
+        stackup,
+        tracks,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn equivalent_numbered_and_named_tracks_have_identical_geometry_and_nets() {
+        let source = r#"(kicad_pcb (version VERSION)
+            (arc (start -0.000001 0) (mid 0 1.200001) (end 1 0)
+                 (width .127) (layer "B.Cu") (net NET) (uuid "arc1"))
+            (future (segment invalid))
+            (segment (start 1 0) (end 2 0) (width 0.25) (layer "F.Cu") (net UNCONNECTED))
+            HEADERS)"#;
+        let legacy = source
+            .replace("VERSION", "20241229")
+            .replace("NET", "42")
+            .replace("UNCONNECTED", "0")
+            .replace("HEADERS", r#"(net 42 "007")"#);
+        let modern = source
+            .replace("VERSION", "20260206")
+            .replace("NET", r#""007""#)
+            .replace("UNCONNECTED", r#""""#)
+            .replace("HEADERS", "");
+        let a = decode(&legacy, String::new()).unwrap();
+        let b = decode(&modern, String::new()).unwrap();
+        assert_eq!(a.metadata.kicad_version_detected, "9");
+        assert_eq!(b.metadata.kicad_version_detected, "10");
+        assert_eq!(a.tracks, b.tracks);
+        assert_eq!(a.tracks.len(), 2);
+        let arc = &a.tracks[0];
+        assert_eq!(arc.net.as_deref(), Some("007"));
+        assert_eq!(arc.start, PointNm::new(-1, 0));
+        assert_eq!(arc.mid, Some(PointNm::new(0, 1_200_001)));
+        assert_eq!(arc.width_nm, 127_000);
+        assert_eq!(a.tracks[1].net, None);
+        assert_eq!(a.tracks[1].mid, None);
+    }
+
+    #[test]
+    fn stackup_supplies_thickness_only_for_enabled_copper() {
+        let board = r#"(kicad_pcb (version 20240108)
+            (layers (0 "F.Cu" signal) (1 "In1.Cu" power) (2 "In2.Cu" mixed)
+                    (31 "B.Cu" jumper) (99 "In31.Cu" signal) (10 "Mask" user))
+            (setup (stackup (layer "F.Cu" (thickness 0.070))
+                            (layer "In2.Cu" (thickness 0.018125))
+                            (layer "In3.Cu" (thickness 0.03)))))"#;
+        let g = decode(board, String::new()).unwrap();
+        assert_eq!(g.metadata.copper_layers, 4);
+        assert!(g.metadata.stackup_inferred);
+        let copper = g.stackup.copper;
+        assert_eq!(copper["F.Cu"].thickness_nm, 70_000);
+        assert_eq!(copper["In2.Cu"].thickness_nm, 18_125);
+        assert!(!copper["F.Cu"].inferred);
+        assert_eq!(copper["In1.Cu"].thickness_nm, 17_500);
+        assert_eq!(copper["B.Cu"].thickness_nm, 35_000);
+        assert!(copper["In1.Cu"].inferred);
+    }
+
+    #[test]
+    fn rejects_extra_roots_unknown_net_numbers_and_invalid_coordinates() {
+        let base = "(kicad_pcb (version 20241229) (segment (start 0 0) (end 1 1) (width 1) (layer F.Cu) (net 8)))";
+        for (board, message) in [
+            (base.to_owned(), "unknown net ID 8"),
+            (
+                base.replace("(start 0 0)", "(start 0.0000001 0)")
+                    .replace("(net 8)", "(net 0)"),
+                "exact number of nanometers",
+            ),
+            (format!("{base} ()"), "expression after board"),
+            ("(kicad_sch)".to_owned(), "expected (kicad_pcb"),
+        ] {
+            assert!(
+                decode(&board, String::new())
+                    .unwrap_err()
+                    .to_string()
+                    .contains(message)
+            );
+        }
+    }
+}

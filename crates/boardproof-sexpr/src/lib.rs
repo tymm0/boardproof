@@ -1,80 +1,143 @@
-//! Span-preserving, lossless S-expression parser for KiCad files.
-//!
-//! This crate intentionally contains zero EDA domain logic.
+//! Source-preserving S-expressions. Nodes are stored in preorder so parsing,
+//! skipping a subtree, and dropping the document do not recurse.
+
+mod decimal;
+mod parser;
 
 use std::borrow::Cow;
 use thiserror::Error;
 
-/// Source location within an S-expression input buffer (1-based line and column).
+pub use decimal::parse_mm_to_nm;
+pub use parser::parse;
+
+/// One-based source line and Unicode column, with a zero-based byte offset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Span {
-    /// 1-based line number.
-    pub line: u32,
-    /// 1-based column number.
-    pub col: u32,
-    /// 0-based byte offset from start of input.
+    pub line: usize,
+    pub col: usize,
     pub offset: usize,
 }
 
 impl Span {
-    /// Create a new [`Span`].
-    #[must_use]
-    pub const fn new(line: u32, col: u32, offset: usize) -> Self {
+    pub const fn new(line: usize, col: usize, offset: usize) -> Self {
         Self { line, col, offset }
     }
 }
 
-/// Errors returned while tokenizing or parsing S-expression inputs.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ParseError {
-    /// Placeholder error prior to Phase 2 parser implementation.
-    #[error("S-expression parser is not yet implemented")]
-    NotImplemented,
-    /// Unexpected token or syntax error at a source span.
     #[error("syntax error at line {}, column {}: {message}", span.line, span.col)]
-    Syntax {
-        /// Location where the syntax error occurred.
-        span: Span,
-        /// Human-readable error message.
-        message: String,
-    },
+    Syntax { span: Span, message: String },
+    #[error("invalid decimal millimeter value")]
+    InvalidDecimal,
+    #[error("length is not an exact number of nanometers")]
+    SubNanometer,
+    #[error("length exceeds the signed 64-bit nanometer range")]
+    Overflow,
 }
 
-/// A parsed S-expression node preserving its starting source [`Span`].
+impl ParseError {
+    pub fn at(span: Span, message: impl Into<String>) -> Self {
+        Self::Syntax {
+            span,
+            message: message.into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SExpr<'a> {
-    /// An unquoted symbol/number or unescaped quoted string atom.
-    Atom {
-        /// Atom text (zero-copy when unescaped).
-        value: Cow<'a, str>,
-        /// Starting source span.
-        span: Span,
-    },
-    /// A parenthesized list of child S-expressions.
-    List {
-        /// Child nodes in source order.
-        items: Vec<SExpr<'a>>,
-        /// Starting source span of the opening `(`.
-        span: Span,
-    },
+    Atom(Cow<'a, str>),
+    String(Cow<'a, str>),
+    List,
 }
 
-/// Parse an S-expression document into a list of top-level [`SExpr`] nodes.
-///
-/// Full iterative explicit-stack parsing and exact decimal nanometer parsing
-/// are implemented in Phase 2.
-pub fn parse(_input: &str) -> Result<Vec<SExpr<'_>>, ParseError> {
-    Err(ParseError::NotImplemented)
+#[derive(Debug)]
+struct Entry<'a> {
+    kind: SExpr<'a>,
+    span: Span,
+    byte_end: usize,
+    /// Index of the first node following this entire expression.
+    next: usize,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[derive(Debug)]
+pub struct Document<'a> {
+    source: &'a str,
+    entries: Vec<Entry<'a>>,
+}
 
-    #[test]
-    fn span_ordering_is_deterministic() {
-        let a = Span::new(1, 1, 0);
-        let b = Span::new(2, 4, 15);
-        assert!(a < b);
+impl<'a> Document<'a> {
+    pub fn roots(&self) -> Nodes<'_, 'a> {
+        Nodes {
+            document: self,
+            index: 0,
+            end: self.entries.len(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Node<'d, 'a> {
+    document: &'d Document<'a>,
+    index: usize,
+}
+
+impl<'d, 'a> Node<'d, 'a> {
+    pub fn kind(self) -> &'d SExpr<'a> {
+        &self.document.entries[self.index].kind
+    }
+
+    pub fn text(self) -> Option<&'d str> {
+        match self.kind() {
+            SExpr::Atom(value) | SExpr::String(value) => Some(value),
+            SExpr::List => None,
+        }
+    }
+
+    pub fn span(self) -> Span {
+        self.document.entries[self.index].span
+    }
+
+    /// Original spelling including delimiters, escapes and interior whitespace.
+    pub fn raw(self) -> &'a str {
+        let entry = &self.document.entries[self.index];
+        &self.document.source[entry.span.offset..entry.byte_end]
+    }
+
+    pub fn children(self) -> Nodes<'d, 'a> {
+        Nodes {
+            document: self.document,
+            index: self.index + 1,
+            end: self.document.entries[self.index].next,
+        }
+    }
+
+    /// Match a list headed by an unquoted symbol.
+    pub fn is_list(self, head: &str) -> bool {
+        matches!(self.children().next().map(Node::kind), Some(SExpr::Atom(name)) if name == head)
+    }
+}
+
+#[derive(Clone)]
+pub struct Nodes<'d, 'a> {
+    document: &'d Document<'a>,
+    index: usize,
+    end: usize,
+}
+
+impl<'d, 'a> Iterator for Nodes<'d, 'a> {
+    type Item = Node<'d, 'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.index >= self.end {
+            return None;
+        }
+        let node = Node {
+            document: self.document,
+            index: self.index,
+        };
+        self.index = self.document.entries[self.index].next;
+        Some(node)
     }
 }

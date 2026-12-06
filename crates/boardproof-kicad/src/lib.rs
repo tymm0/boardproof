@@ -2,6 +2,8 @@
 //!
 //! All design files are opened strictly read-only.
 
+mod pcb;
+
 use std::path::{Path, PathBuf};
 
 use boardproof_ir::{DesignGraph, ProjectMetadata};
@@ -49,9 +51,6 @@ pub fn normalize_posix_path(path: &Path) -> String {
 }
 
 /// Load a KiCad project directory or individual KiCad file into a [`DesignGraph`].
-///
-/// Phase 1 validates target existence and read-only accessibility and returns a minimal
-/// [`DesignGraph`] shell so CLI/JSON reporting can be wired immediately in Phase 2.
 pub fn load_target(target: &Path) -> Result<DesignGraph, KicadLoadError> {
     if !target.exists() {
         return Err(KicadLoadError::TargetNotFound {
@@ -70,7 +69,20 @@ pub fn load_target(target: &Path) -> Result<DesignGraph, KicadLoadError> {
             .and_then(|e| e.to_str())
             .map(|e| e.to_ascii_lowercase());
         match ext.as_deref() {
-            Some("kicad_pro" | "kicad_pcb" | "kicad_sch") => {}
+            Some("kicad_pcb") => {
+                let source =
+                    std::fs::read_to_string(target).map_err(|source| KicadLoadError::Io {
+                        path: target.to_owned(),
+                        source,
+                    })?;
+                return pcb::decode(&source, normalize_posix_path(target)).map_err(|source| {
+                    KicadLoadError::SExpr {
+                        path: target.to_owned(),
+                        source,
+                    }
+                });
+            }
+            Some("kicad_pro" | "kicad_sch") => {}
             _ => {
                 return Err(KicadLoadError::UnsupportedTarget {
                     path: target.to_path_buf(),
@@ -84,6 +96,7 @@ pub fn load_target(target: &Path) -> Result<DesignGraph, KicadLoadError> {
             entry: normalize_posix_path(target),
             ..ProjectMetadata::default()
         },
+        ..DesignGraph::default()
     })
 }
 

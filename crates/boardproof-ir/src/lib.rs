@@ -4,6 +4,7 @@
 //! where `1 mm = 1_000_000 nm`.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Signed 64-bit integer coordinate or dimension in nanometers (`1 mm = 1_000_000 nm`).
 pub type CoordNm = i64;
@@ -78,6 +79,36 @@ impl Default for ProjectMetadata {
 pub struct DesignGraph {
     /// Project-level ingestion metadata.
     pub metadata: ProjectMetadata,
+    /// Enabled copper layers and their physical thickness.
+    #[serde(default)]
+    pub stackup: Stackup,
+    /// Routed centerlines in board coordinates, in source order.
+    #[serde(default)]
+    pub tracks: Vec<TrackSegment>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stackup {
+    pub copper: BTreeMap<String, CopperLayer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopperLayer {
+    pub thickness_nm: CoordNm,
+    pub inferred: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackSegment {
+    pub uuid: Option<String>,
+    pub net: Option<String>,
+    pub layer: String,
+    pub width_nm: CoordNm,
+    pub start: PointNm,
+    /// A point on the circular arc, in order from start to end.
+    /// Straight segments have no midpoint.
+    pub mid: Option<PointNm>,
+    pub end: PointNm,
 }
 
 /// Per-layer spatial index built over [`DesignGraph`] primitives.

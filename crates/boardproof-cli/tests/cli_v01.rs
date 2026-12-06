@@ -8,17 +8,16 @@ fn boardproof_bin() -> Command {
 
 #[test]
 fn check_json_succeeds_deterministically_on_existing_kicad_pcb() {
-    let temp_dir = std::env::temp_dir().join("boardproof_phase1_cli_test");
-    std::fs::create_dir_all(&temp_dir).expect("create temp test dir");
-    let pcb_path = temp_dir.join("minimal.kicad_pcb");
-    std::fs::write(&pcb_path, "(kicad_pcb (version 20241229))\n").expect("write dummy pcb");
+    let pcb_path = "../../tests/fixtures/compat/v01_4l_no_stackup_skips_rp/board.kicad_pcb";
 
     let run1 = boardproof_bin()
-        .args(["check", pcb_path.to_str().unwrap(), "--format", "json"])
+        .env("RAYON_NUM_THREADS", "1")
+        .args(["check", pcb_path, "--format", "json"])
         .output()
         .expect("run boardproof 1");
     let run2 = boardproof_bin()
-        .args(["check", pcb_path.to_str().unwrap(), "--format", "json"])
+        .env("RAYON_NUM_THREADS", "8")
+        .args(["check", pcb_path, "--format", "json"])
         .output()
         .expect("run boardproof 2");
 
@@ -33,8 +32,29 @@ fn check_json_succeeds_deterministically_on_existing_kicad_pcb() {
     assert_eq!(parsed["tool"]["license"], "Apache-2.0");
     assert_eq!(parsed["summary"]["status"], "pass");
     assert_eq!(parsed["diagnostics"], serde_json::json!([]));
+    assert_eq!(parsed["project"]["copper_layers"], 4);
+    assert_eq!(parsed["project"]["kicad_version_detected"], "9");
+    assert_eq!(parsed["project"]["stackup_inferred"], true);
+}
 
-    let _ = std::fs::remove_dir_all(&temp_dir);
+#[test]
+fn malformed_pcb_returns_parse_exit_and_location() {
+    let out = boardproof_bin()
+        .args([
+            "check",
+            "../../tests/fixtures/compat/malformed_pcb/unclosed.kicad_pcb",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(3));
+    assert!(out.stdout.is_empty());
+    assert!(
+        String::from_utf8(out.stderr)
+            .unwrap()
+            .contains("line 1, column 1: unclosed '('")
+    );
 }
 
 #[test]
