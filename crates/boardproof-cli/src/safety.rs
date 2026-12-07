@@ -77,18 +77,26 @@ pub struct OutputRequest<'a> {
 /// Returns `true` if `path` has a protected KiCad design-file extension or BoardProof config filename.
 #[must_use]
 pub fn is_protected_design_or_config_path(path: &Path) -> bool {
-    if let Some(ext) = path.extension().and_then(|e| e.to_str())
-        && PROTECTED_KICAD_EXTENSIONS
-            .iter()
-            .any(|protected| ext.eq_ignore_ascii_case(protected))
+    if path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| {
+            PROTECTED_KICAD_EXTENSIONS
+                .iter()
+                .any(|protected| ext.eq_ignore_ascii_case(protected))
+        })
     {
         return true;
     }
 
-    if let Some(name) = path.file_name().and_then(|n| n.to_str())
-        && PROTECTED_CONFIG_FILENAMES
-            .iter()
-            .any(|protected| name.eq_ignore_ascii_case(protected))
+    if path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|name| {
+            PROTECTED_CONFIG_FILENAMES
+                .iter()
+                .any(|protected| name.eq_ignore_ascii_case(protected))
+        })
     {
         return true;
     }
@@ -179,12 +187,12 @@ pub fn collect_protected_inputs(target: &Path, config_path: Option<&Path>) -> Ve
         }
     }
 
-    if let Some(dir) = if target.is_dir() {
+    let dir_opt = if target.is_dir() {
         Some(target)
     } else {
         target.parent()
-    } && let Ok(entries) = std::fs::read_dir(dir)
-    {
+    };
+    if let Some(Ok(entries)) = dir_opt.map(std::fs::read_dir) {
         for entry in entries.flatten() {
             let p = entry.path();
             if p.is_file() && is_protected_design_or_config_path(&p) {
@@ -284,9 +292,7 @@ pub fn validate_output_paths(
 
             // Also scan the destination's own parent directory for any KiCad design/config files
             // that share OS file identity (catches hard links in an unrelated directory).
-            if let Some(parent) = canonical_dest.parent()
-                && let Ok(entries) = std::fs::read_dir(parent)
-            {
+            if let Some(Ok(entries)) = canonical_dest.parent().map(std::fs::read_dir) {
                 for entry in entries.flatten() {
                     let candidate = entry.path();
                     if candidate.is_file()

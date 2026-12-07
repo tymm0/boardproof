@@ -84,8 +84,9 @@ pub fn resolve_project_entry(config_path: Option<&Path>, entry: &str) -> PathBuf
     if entry_path.is_absolute() {
         return entry_path.to_path_buf();
     }
-    if let Some(cfg_dir) = config_path.and_then(Path::parent)
-        && !cfg_dir.as_os_str().is_empty()
+    if let Some(cfg_dir) = config_path
+        .and_then(Path::parent)
+        .filter(|dir| !dir.as_os_str().is_empty())
     {
         return cfg_dir.join(entry_path);
     }

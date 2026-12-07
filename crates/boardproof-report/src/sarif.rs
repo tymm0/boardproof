@@ -179,10 +179,10 @@ pub fn render_sarif(
         .iter()
         .chain(report.waived_diagnostics.iter())
     {
-        if !rules_by_id.contains_key(&diag.rule_id)
-            && let Some(desc) = find_rule_descriptor(&diag.rule_id)
-        {
-            rules_by_id.insert(desc.id.to_owned(), desc);
+        if !rules_by_id.contains_key(&diag.rule_id) {
+            if let Some(desc) = find_rule_descriptor(&diag.rule_id) {
+                rules_by_id.insert(desc.id.to_owned(), desc);
+            }
         }
     }
 

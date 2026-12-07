@@ -205,10 +205,10 @@ fn locate_span(
         }
 
         // Array-of-tables header `[[...]]`
-        if let Some(rest) = trimmed.strip_prefix("[[")
-            && let Some(end_idx) = rest.find("]]")
+        if let Some(header_text) = trimmed
+            .strip_prefix("[[")
+            .and_then(|rest| rest.find("]]").map(|end_idx| &rest[..end_idx]))
         {
-            let header_text = &rest[..end_idx];
             let path = parse_dotted_keys(header_text);
             let count = current_array_counts.entry(path.clone()).or_insert(0);
             let this_idx = *count;
@@ -236,10 +236,10 @@ fn locate_span(
         }
 
         // Standard table header `[...]`
-        if let Some(rest) = trimmed.strip_prefix('[')
-            && let Some(end_idx) = rest.find(']')
+        if let Some(header_text) = trimmed
+            .strip_prefix('[')
+            .and_then(|rest| rest.find(']').map(|end_idx| &rest[..end_idx]))
         {
-            let header_text = &rest[..end_idx];
             current_section = parse_dotted_keys(header_text);
             current_array_idx = None;
 
@@ -272,23 +272,22 @@ fn locate_span(
             None => true,
         };
 
-        if section_matches
-            && idx_matches
-            && let Some(eq_idx) = trimmed.find('=')
-        {
-            let lhs = trimmed[..eq_idx].trim();
-            let lhs_parts = parse_dotted_keys(lhs);
-            if lhs_parts.len() == 1 && lhs_parts[0] == key {
-                if want_value {
-                    let rhs_raw = &trimmed[eq_idx + 1..];
-                    let rhs_ws = rhs_raw.len() - rhs_raw.trim_start().len();
-                    let val_start = line_start + eq_idx + 1 + rhs_ws;
-                    let val_trimmed = rhs_raw.trim();
-                    let val_no_comment = strip_inline_comment(val_trimmed).trim_end();
-                    let val_len = val_no_comment.len().max(1);
-                    return val_start..(val_start + val_len);
+        if section_matches && idx_matches {
+            if let Some(eq_idx) = trimmed.find('=') {
+                let lhs = trimmed[..eq_idx].trim();
+                let lhs_parts = parse_dotted_keys(lhs);
+                if lhs_parts.len() == 1 && lhs_parts[0] == key {
+                    if want_value {
+                        let rhs_raw = &trimmed[eq_idx + 1..];
+                        let rhs_ws = rhs_raw.len() - rhs_raw.trim_start().len();
+                        let val_start = line_start + eq_idx + 1 + rhs_ws;
+                        let val_trimmed = rhs_raw.trim();
+                        let val_no_comment = strip_inline_comment(val_trimmed).trim_end();
+                        let val_len = val_no_comment.len().max(1);
+                        return val_start..(val_start + val_len);
+                    }
+                    return line_start..(line_start + lhs.len());
                 }
-                return line_start..(line_start + lhs.len());
             }
         }
 
@@ -296,10 +295,11 @@ fn locate_span(
     }
 
     // Fallback: locate the section header if key wasn't found directly.
-    if let Some(last) = section_path.last()
-        && let Some(pos) = source.find(last)
+    if let Some((pos, len)) = section_path
+        .last()
+        .and_then(|last| source.find(last).map(|pos| (pos, last.len())))
     {
-        return pos..(pos + last.len());
+        return pos..(pos + len);
     }
     0..0
 }
@@ -1084,9 +1084,7 @@ fn validate_semantics(
             ));
         }
 
-        if let Some(expires) = waiver.expires.as_deref()
-            && let Err(err_msg) = IsoDate::parse(expires)
-        {
+        if let Some(Err(err_msg)) = waiver.expires.as_deref().map(IsoDate::parse) {
             let span = locate_span(source, &["waivers"], Some(idx), "expires", true);
             let (line, col) = byte_offset_to_line_col(source, span.start);
             return Err(make_diag(

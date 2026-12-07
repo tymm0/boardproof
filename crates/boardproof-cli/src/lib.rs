@@ -44,7 +44,6 @@ pub mod exit_code {
     pub const IO_OR_PARSE: u8 = 3;
 
     /// Convert a numeric exit code constant to [`ExitCode`].
-    #[must_use]
     pub fn as_exit_code(code: u8) -> ExitCode {
         ExitCode::from(code)
     }
@@ -360,9 +359,9 @@ fn render_config_error<WErr: Write>(err: &ConfigError, stderr: &mut WErr) {
 }
 
 fn write_output_file(path: &Path, content: &str) -> Result<(), std::io::Error> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-        && !parent.exists()
+    if let Some(parent) = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty() && !p.exists())
     {
         std::fs::create_dir_all(parent)?;
     }

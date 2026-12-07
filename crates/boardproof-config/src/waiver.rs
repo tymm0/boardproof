@@ -283,22 +283,28 @@ pub fn waiver_matches(waiver: &WaiverRule, input: &WaiverMatchInput<'_>) -> bool
     }
 
     // `fingerprint`: exact match.
-    if let Some(fp) = waiver.fingerprint.as_deref()
-        && fp != input.fingerprint
+    if waiver
+        .fingerprint
+        .as_deref()
+        .is_some_and(|fp| fp != input.fingerprint)
     {
         return false;
     }
 
     // `layer`: exact match against location.scope.
-    if let Some(layer) = waiver.layer.as_deref()
-        && layer != input.scope
+    if waiver
+        .layer
+        .as_deref()
+        .is_some_and(|layer| layer != input.scope)
     {
         return false;
     }
 
     // `variants`: if specified, active variant must appear in waiver.variants.
-    if let Some(variants) = waiver.variants.as_deref()
-        && !variants.iter().any(|v| v == input.variant)
+    if waiver
+        .variants
+        .as_deref()
+        .is_some_and(|variants| !variants.iter().any(|v| v == input.variant))
     {
         return false;
     }
