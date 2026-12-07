@@ -175,6 +175,7 @@ dependencies = [
  "miette",
  "schemars",
  "serde",
+ "serde_json",
  "thiserror",
  "toml",
 ]

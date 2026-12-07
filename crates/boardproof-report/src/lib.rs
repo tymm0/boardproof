@@ -3,12 +3,22 @@
 //! Wall-clock timestamps and execution durations are strictly excluded from all report formats
 //! to guarantee bit-for-bit reproducibility across platforms and thread counts.
 
+pub mod html;
+pub mod markdown;
+pub mod sarif;
+pub mod terminal;
+
 use std::collections::BTreeMap;
 
-use boardproof_ir::ProjectMetadata;
+use boardproof_ir::{DesignGraph, ProjectMetadata};
 use boardproof_rules::{Diagnostic, Severity, sort_diagnostics};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+pub use html::render_html_stub;
+pub use markdown::render_markdown;
+pub use sarif::render_sarif;
+pub use terminal::{TerminalOptions, render_terminal};
 
 /// Version identifier for the machine-readable JSON report schema.
 pub const REPORT_SCHEMA_V1: &str = "boardproof.report.v1";
@@ -18,6 +28,38 @@ pub const ENGINEERING_DISCLAIMER: &str = "BoardProof is a deterministic engineer
 
 /// Core engine identifiers tracked in [`SummaryCounts::by_engine`].
 pub const CORE_ENGINE_IDS: [&str; 4] = ["dfm", "ee", "rp", "thm"];
+
+/// Parsed board item counts displayed in human-readable terminal summaries.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BoardStats {
+    /// Count of distinct footprint identifiers (approximated from pads/components).
+    pub footprints: usize,
+    /// Count of copper track segments.
+    pub tracks: usize,
+    /// Count of vias.
+    pub vias: usize,
+    /// Count of copper zones.
+    pub zones: usize,
+}
+
+impl BoardStats {
+    /// Extract deterministic summary counts from a [`DesignGraph`].
+    #[must_use]
+    pub fn from_graph(graph: &DesignGraph) -> Self {
+        let footprint_count = graph
+            .pads
+            .iter()
+            .map(|p| p.footprint)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+        Self {
+            footprints: footprint_count,
+            tracks: graph.tracks.len(),
+            vias: graph.vias.len(),
+            zones: graph.zones.len(),
+        }
+    }
+}
 
 /// Errors returned while serializing reports.
 #[derive(Debug, Error)]
@@ -267,69 +309,176 @@ pub fn render_json(report: &ReportV1) -> Result<String, ReportError> {
     Ok(out)
 }
 
-/// Render a minimal deterministic terminal summary (expanded in Phase 3).
+/// Render a deterministic monochrome terminal summary using default options.
 #[must_use]
 pub fn render_terminal_stub(report: &ReportV1) -> String {
-    let mut out = String::new();
-    use std::fmt::Write as _;
-    let _ = writeln!(
-        out,
-        "BoardProof v{} — {} (KiCad {} | {}L)",
-        report.tool.version,
-        report.project.entry,
-        report.project.kicad_version_detected,
-        report.project.copper_layers
-    );
-
-    if let Some(reason) = &report.project.return_path_skip_reason {
-        let _ = writeln!(out, "{reason}");
-    }
-    for diag in &report.diagnostics {
-        let level = match diag.severity {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
-            Severity::Info => "info",
-        };
-        let _ = writeln!(out, "{level}[{}]: {}", diag.rule_id, diag.title);
-    }
-
-    let _ = writeln!(
-        out,
-        "Summary: {} errors, {} warnings, {} info ({} waived)",
-        report.summary.errors, report.summary.warnings, report.summary.info, report.summary.waived
-    );
-    let _ = writeln!(
-        out,
-        "Note: Engineering verification aid; does not replace qualified review or certified lab testing."
-    );
-    out
+    render_terminal(report, &TerminalOptions::default())
 }
 
 #[cfg(test)]
 mod tests {
+    use boardproof_rules::{
+        AppliedWaiver, Confidence, Location, MetricValue, WaiverSource, find_rule_descriptor,
+    };
+
     use super::*;
 
-    #[test]
-    fn json_report_is_deterministic_and_matches_schema_v1() {
+    fn sample_report() -> ReportV1 {
         let meta = ProjectMetadata {
-            entry: "hardware/sample.kicad_pcb".to_owned(),
+            entry: "hardware/controller.kicad_pcb".to_owned(),
             kicad_version_detected: "9".to_owned(),
             variant: "default".to_owned(),
             copper_layers: 2,
             ..ProjectMetadata::default()
         };
-        let project = ProjectSummary::from_metadata(&meta, Vec::new());
-        let report = build_report_v1(project, Vec::new(), FailThreshold::Error);
+        let project = ProjectSummary::from_metadata(&meta, vec!["jlcpcb-2l-1oz".to_owned()]);
 
+        let mut metrics = BTreeMap::new();
+        metrics.insert("gap_length_mm".to_owned(), MetricValue::Float(2.0));
+
+        let active = Diagnostic {
+            fingerprint: "254bdfdef8e4e5ff".to_owned(),
+            rule_id: "RP-001".to_owned(),
+            subtype: "trace_cut".to_owned(),
+            engine: "rp".to_owned(),
+            severity: Severity::Error,
+            confidence: Confidence::Exact,
+            title: "High-speed trace crosses a gap in its ground reference".to_owned(),
+            message: "USB_DP lacks connected ground on B.Cu for 2.000 mm.".to_owned(),
+            remediation: "Bridge B.Cu ground pour under the crossing.".to_owned(),
+            location: Location::from_nm(
+                "hardware/controller.kicad_pcb",
+                None,
+                "F.Cu",
+                Some(4_000_000),
+                Some(12_500_000),
+            ),
+            related_locations: Vec::new(),
+            overlay_geometry: Vec::new(),
+            kicad_uuids: Vec::new(),
+            metrics,
+            refs: vec!["U1".to_owned()],
+            nets: vec!["USB_DP".to_owned()],
+            waiver: None,
+        };
+
+        let waived = Diagnostic {
+            fingerprint: "abcdef0123456789".to_owned(),
+            rule_id: "DFM-011".to_owned(),
+            subtype: "via_in_pad".to_owned(),
+            engine: "dfm".to_owned(),
+            severity: Severity::Warning,
+            confidence: Confidence::Exact,
+            title: "Unfilled via-in-pad on standard profile".to_owned(),
+            message: "Via overlaps U1 pad 1.".to_owned(),
+            remediation: "Offset via outside SMD pad.".to_owned(),
+            location: Location::from_nm(
+                "hardware/controller.kicad_pcb",
+                Some(412),
+                "F.Cu",
+                Some(10_000_000),
+                Some(20_000_000),
+            ),
+            related_locations: Vec::new(),
+            overlay_geometry: Vec::new(),
+            kicad_uuids: Vec::new(),
+            metrics: BTreeMap::new(),
+            refs: vec!["U1".to_owned()],
+            nets: vec!["GND".to_owned()],
+            waiver: Some(AppliedWaiver {
+                source: WaiverSource::ConfigFile,
+                reason: "Intentional thermal pad via under QFN-32.".to_owned(),
+                author: Some("tfull".to_owned()),
+                expires: Some("2027-12-31".to_owned()),
+            }),
+        };
+
+        build_report_v1(project, vec![active, waived], FailThreshold::Error)
+    }
+
+    #[test]
+    fn json_report_is_deterministic_and_matches_schema_v1() {
+        let report = sample_report();
         let json_a = render_json(&report).expect("serialize report a");
         let json_b = render_json(&report).expect("serialize report b");
         assert_eq!(json_a, json_b);
 
         let parsed: serde_json::Value = serde_json::from_str(&json_a).expect("valid json");
         assert_eq!(parsed["schema"], REPORT_SCHEMA_V1);
-        assert_eq!(parsed["summary"]["status"], "pass");
-        assert_eq!(parsed["project"]["entry"], "hardware/sample.kicad_pcb");
+        assert_eq!(parsed["summary"]["status"], "fail");
+        assert_eq!(parsed["summary"]["errors"], 1);
+        assert_eq!(parsed["summary"]["waived"], 1);
         assert!(parsed.get("timestamp").is_none());
         assert!(parsed.get("duration_ms").is_none());
+    }
+
+    #[test]
+    fn sarif_handles_present_and_absent_line_numbers_and_suppressions() {
+        let report = sample_report();
+        let rules = vec![find_rule_descriptor("RP-001").unwrap()];
+        let sarif_a = render_sarif(&report, &rules).expect("render sarif a");
+        let sarif_b = render_sarif(&report, &rules).expect("render sarif b");
+        assert_eq!(sarif_a, sarif_b);
+
+        let parsed: serde_json::Value = serde_json::from_str(&sarif_a).expect("valid sarif json");
+        assert_eq!(parsed["version"], "2.1.0");
+        let results = parsed["runs"][0]["results"].as_array().unwrap();
+        assert_eq!(results.len(), 2);
+
+        // First result has location.line == None -> `region` must be cleanly omitted!
+        assert!(
+            results[0]["locations"][0]["physicalLocation"]
+                .get("region")
+                .is_none()
+        );
+        assert_eq!(
+            results[0]["partialFingerprints"]["primaryLocationLineHash"],
+            "254bdfdef8e4e5ff"
+        );
+        assert!(results[0].get("suppressions").is_none());
+
+        // Second result has location.line == Some(412) and external waiver suppression.
+        assert_eq!(
+            results[1]["locations"][0]["physicalLocation"]["region"]["startLine"],
+            412
+        );
+        assert_eq!(results[1]["suppressions"][0]["kind"], "external");
+        assert_eq!(
+            results[1]["suppressions"][0]["justification"],
+            "Intentional thermal pad via under QFN-32."
+        );
+    }
+
+    #[test]
+    fn terminal_markdown_and_html_are_deterministic_and_offline() {
+        let report = sample_report();
+        let term = render_terminal(
+            &report,
+            &TerminalOptions {
+                color: false,
+                quiet: false,
+                stats: Some(BoardStats {
+                    footprints: 12,
+                    tracks: 44,
+                    vias: 6,
+                    zones: 2,
+                }),
+                copper_oz: Some("1oz".to_owned()),
+            },
+        );
+        assert!(term.contains("error[RP-001]"));
+        assert!(term.contains("hardware/controller.kicad_pcb  (Layer: F.Cu @ 4.00 mm, 12.50 mm)"));
+        assert!(term.contains("Summary: 1 error, 0 warnings, 0 info (1 waived)"));
+        assert!(!term.contains('\x1b'));
+
+        let md = render_markdown(&report);
+        assert!(md.contains("BoardProof Verification Report — **FAIL**"));
+        assert!(md.contains("Waived Findings Audit (1)"));
+        assert!(md.contains("Intentional thermal pad via under QFN-32."));
+
+        let html = render_html_stub(&report);
+        assert!(html.contains("<!DOCTYPE html>"));
+        assert!(!html.contains("http://"));
+        assert!(!html.contains("https://"));
     }
 }

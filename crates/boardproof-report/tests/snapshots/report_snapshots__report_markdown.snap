@@ -1,0 +1,47 @@
+---
+source: crates/boardproof-report/tests/report_snapshots.rs
+expression: md
+---
+## BoardProof Verification Report — **FAIL**
+
+| Property | Value |
+| :--- | :--- |
+| **Project** | `hardware/controller.kicad_pcb` |
+| **KiCad Version** | `9` |
+| **Copper Layers** | `2` |
+| **Variant** | `default` |
+| **Fab Profiles** | `jlcpcb-2l-1oz` |
+| **BoardProof** | `v0.1.0` (`Apache-2.0`) |
+
+### Summary
+
+| Errors | Warnings | Info | Waived |
+| :---: | :---: | :---: | :---: |
+| 1 | 0 | 0 | 1 |
+
+### Breakdown by Engine
+
+| Engine | Errors | Warnings | Info |
+| :--- | :---: | :---: | :---: |
+| Multi-Fab DFM (`dfm`) | 0 | 0 | 0 |
+| Semantic EE (`ee`) | 0 | 0 | 0 |
+| 2L Return Path (`rp`) | 1 | 0 | 0 |
+| Thermal (`thm`) | 0 | 0 | 0 |
+
+### Findings
+
+| Severity | Rule | Location | Refs / Nets | Summary | Fix |
+| :---: | :---: | :--- | :--- | :--- | :--- |
+| **ERROR** | `RP-001` | `hardware/controller.kicad_pcb` (F.Cu @ 42.30, 18.75 mm) | U1 / USB_D+ | High-speed trace crosses split in opposite-side ground pour: USB_D+ lacks connected ground on B.Cu for 1.850 mm. | Reroute B.Cu crossing trace or bridge ground pour beneath USB_D+. |
+
+<details>
+<summary>Waived Findings Audit (1)</summary>
+
+| Rule | Refs / Nets | Source | Author | Expires | Reason |
+| :---: | :--- | :---: | :--- | :---: | :--- |
+| `DFM-011` | U1 / GND | `boardproof.toml` | tfull | 2027-12-31 | Thermal pad GND vias intentionally placed under QFN-32 center pad. |
+
+</details>
+
+---
+*BoardProof is a deterministic engineering verification aid. It helps surface common electrical, thermal, return-path, and manufacturing hazards early, but does not guarantee regulatory compliance or replace qualified engineering review and accredited lab testing (UL, IEC, FCC, CE).*

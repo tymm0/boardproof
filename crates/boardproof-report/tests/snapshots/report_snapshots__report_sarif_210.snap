@@ -1,0 +1,132 @@
+---
+source: crates/boardproof-report/tests/report_snapshots.rs
+expression: sarif
+---
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "results": [
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "hardware/controller.kicad_pcb"
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "High-speed trace crosses split in opposite-side ground pour: USB_D+ lacks connected ground on B.Cu for 1.850 mm. Fix: Reroute B.Cu crossing trace or bridge ground pour beneath USB_D+."
+          },
+          "partialFingerprints": {
+            "primaryLocationLineHash": "254bdfdef8e4e5ff"
+          },
+          "properties": {
+            "confidence": "exact",
+            "engine": "rp",
+            "metrics": {
+              "gap_length_mm": 1.85,
+              "split_type": "trace_cut"
+            },
+            "nets": [
+              "USB_D+"
+            ],
+            "refs": [
+              "U1"
+            ],
+            "remediation": "Reroute B.Cu crossing trace or bridge ground pour beneath USB_D+.",
+            "scope": "F.Cu",
+            "subtype": "trace_cut",
+            "x_mm": 42.3,
+            "y_mm": 18.75
+          },
+          "ruleId": "RP-001"
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "hardware/controller.kicad_pcb"
+                },
+                "region": {
+                  "startLine": 8814
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Unfilled via-in-pad on standard non-VIPPO fab profile: Via overlaps U1 pad 1 on F.Cu. Fix: Offset via outside SMD pad using a dog-bone trace."
+          },
+          "partialFingerprints": {
+            "primaryLocationLineHash": "a1b2c3d4e5f60708"
+          },
+          "properties": {
+            "confidence": "exact",
+            "engine": "dfm",
+            "metrics": {},
+            "nets": [
+              "GND"
+            ],
+            "refs": [
+              "U1"
+            ],
+            "remediation": "Offset via outside SMD pad using a dog-bone trace.",
+            "scope": "F.Cu",
+            "subtype": "via_in_pad",
+            "x_mm": 12.0,
+            "y_mm": 24.0
+          },
+          "ruleId": "DFM-011",
+          "suppressions": [
+            {
+              "justification": "Thermal pad GND vias intentionally placed under QFN-32 center pad.",
+              "kind": "external",
+              "status": "accepted"
+            }
+          ]
+        }
+      ],
+      "tool": {
+        "driver": {
+          "informationUri": "https://github.com/tymm0/boardproof",
+          "name": "BoardProof",
+          "rules": [
+            {
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "fullDescription": {
+                "text": "Open vias inside standard SMD pads wick molten solder away into the barrel during reflow, causing starved or open solder joints unless costly plugged/plated VIPPO is ordered."
+              },
+              "helpUri": "https://boardproof.dev/rules/DFM-011",
+              "id": "DFM-011",
+              "shortDescription": {
+                "text": "Unfilled via-in-pad on standard non-VIPPO fab profile"
+              }
+            },
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "fullDescription": {
+                "text": "High-frequency signal return currents flow directly beneath the signal trace on the opposite copper layer. Crossing a cut, slot, domain split, or floating copper void forces return current into a wide radiating loop, causing EMI failures and signal ringing."
+              },
+              "helpUri": "https://boardproof.dev/rules/RP-001",
+              "id": "RP-001",
+              "shortDescription": {
+                "text": "High-speed trace crosses a split or void in opposite-side ground pour"
+              }
+            }
+          ],
+          "semanticVersion": "0.1.0"
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

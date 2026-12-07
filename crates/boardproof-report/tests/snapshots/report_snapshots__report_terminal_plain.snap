@@ -1,0 +1,15 @@
+---
+source: crates/boardproof-report/tests/report_snapshots.rs
+expression: term
+---
+BoardProof v0.1.0 — hardware/controller.kicad_pcb (KiCad 9 | 2L | 1oz | Fab: jlcpcb-2l-1oz)
+Parsed 84 footprints, 612 tracks, 74 vias, 2 zones
+
+error[RP-001]: High-speed trace crosses split in opposite-side ground pour
+  --> hardware/controller.kicad_pcb  (Layer: F.Cu @ 42.30 mm, 18.75 mm)
+   | Ref: U1 | Net: USB_D+
+   | Detail: USB_D+ lacks connected ground on B.Cu for 1.850 mm.
+   | Fix: Reroute B.Cu crossing trace or bridge ground pour beneath USB_D+.
+
+Summary: 1 error, 0 warnings, 0 info (1 waived)
+Note: Engineering verification aid; does not replace qualified review or certified lab testing.

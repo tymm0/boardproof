@@ -1,0 +1,528 @@
+//! Phase 3 end-to-end CLI integration tests: subcommands, config/waivers, determinism,
+//! exit codes, and read-only output path safety (including symlinks & hard links).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(prefix: &str) -> Self {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "boardproof_cli_p3_{prefix}_{}_{id}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp dir");
+        Self(dir)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn boardproof_bin() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_boardproof"))
+}
+
+fn fixture_path(rel: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures")
+        .join(rel)
+}
+
+#[test]
+fn version_list_rules_explain_fab_profiles_and_schema_subcommands() {
+    // --version
+    let ver = boardproof_bin().arg("--version").output().unwrap();
+    assert_eq!(ver.status.code(), Some(0));
+    let ver_stdout = String::from_utf8(ver.stdout).unwrap();
+    assert!(ver_stdout.contains("boardproof "));
+    assert!(ver_stdout.contains("KiCad 8-10"));
+
+    // list-rules --json
+    let rules = boardproof_bin()
+        .args(["list-rules", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(rules.status.code(), Some(0));
+    let parsed_rules: serde_json::Value = serde_json::from_slice(&rules.stdout).unwrap();
+    assert_eq!(parsed_rules.as_array().unwrap().len(), 33);
+
+    // list-rules --engine rp
+    let rp_rules = boardproof_bin()
+        .args(["list-rules", "--engine", "rp", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(rp_rules.status.code(), Some(0));
+    let parsed_rp: serde_json::Value = serde_json::from_slice(&rp_rules.stdout).unwrap();
+    assert_eq!(parsed_rp.as_array().unwrap().len(), 4);
+
+    // explain THM-001
+    let explain = boardproof_bin()
+        .args(["explain", "THM-001"])
+        .output()
+        .unwrap();
+    assert_eq!(explain.status.code(), Some(0));
+    let explain_out = String::from_utf8(explain.stdout).unwrap();
+    assert!(explain_out.contains("THM-001"));
+    assert!(explain_out.contains("delta_T"));
+    assert!(explain_out.contains("k_ext = 0.048"));
+
+    // explain unknown rule -> Exit Code 2 with suggestion
+    let bad_explain = boardproof_bin()
+        .args(["explain", "RP-009"])
+        .output()
+        .unwrap();
+    assert_eq!(bad_explain.status.code(), Some(2));
+    let bad_err = String::from_utf8(bad_explain.stderr).unwrap();
+    assert!(bad_err.contains("Did you mean \"RP-001\"?"));
+
+    // fab-profiles
+    let fabs = boardproof_bin()
+        .args(["fab-profiles", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(fabs.status.code(), Some(0));
+    let parsed_fabs: serde_json::Value = serde_json::from_slice(&fabs.stdout).unwrap();
+    assert_eq!(parsed_fabs.as_array().unwrap().len(), 5);
+
+    // schema (Draft 2020-12 & deterministic)
+    let s1 = boardproof_bin().arg("schema").output().unwrap();
+    let s2 = boardproof_bin().arg("schema").output().unwrap();
+    assert_eq!(s1.status.code(), Some(0));
+    assert_eq!(s1.stdout, s2.stdout);
+    let schema_json: serde_json::Value = serde_json::from_slice(&s1.stdout).unwrap();
+    assert_eq!(
+        schema_json["$schema"],
+        "https://json-schema.org/draft/2020-12/schema"
+    );
+}
+
+#[test]
+fn init_scaffolds_valid_config_and_refuses_overwrite_without_force() {
+    let tmp = TempDir::new("init");
+    let src_board = fixture_path("rp/rp001_usb_crosses_bcu_split/split.kicad_pcb");
+    let dst_board = tmp.path().join("split.kicad_pcb");
+    fs::copy(&src_board, &dst_board).unwrap();
+
+    let first = boardproof_bin()
+        .args(["init", tmp.path().to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(first.status.code(), Some(0));
+
+    let generated = tmp.path().join("boardproof.toml");
+    assert!(generated.is_file());
+    let content = fs::read_to_string(&generated).unwrap();
+    // Must parse cleanly under strict validation!
+    boardproof_config::load_config_from_str("boardproof.toml", &content)
+        .expect("scaffolded boardproof.toml must be strictly valid");
+
+    // Second run without --force -> Exit Code 2
+    let second = boardproof_bin()
+        .args(["init", tmp.path().to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(second.status.code(), Some(2));
+
+    // With --force -> Exit Code 0
+    let third = boardproof_bin()
+        .args(["init", tmp.path().to_str().unwrap(), "--force"])
+        .output()
+        .unwrap();
+    assert_eq!(third.status.code(), Some(0));
+}
+
+#[test]
+fn all_four_formats_and_out_files_are_byte_identical_and_verbose_stays_on_stderr() {
+    let tmp = TempDir::new("formats");
+    let board = fixture_path("rp/rp001_usb_crosses_bcu_split/split.kicad_pcb");
+
+    for format in ["terminal", "json", "sarif", "markdown"] {
+        let a = boardproof_bin()
+            .env("RAYON_NUM_THREADS", "1")
+            .args([
+                "check",
+                board.to_str().unwrap(),
+                "--format",
+                format,
+                "--color",
+                "never",
+            ])
+            .output()
+            .unwrap();
+        let b = boardproof_bin()
+            .env("RAYON_NUM_THREADS", "8")
+            .args([
+                "check",
+                board.to_str().unwrap(),
+                "--format",
+                format,
+                "--color",
+                "never",
+                "--verbose",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(a.status.code(), Some(1), "format={format}");
+        assert_eq!(b.status.code(), Some(1), "format={format}");
+        // Even with `--verbose`, stdout MUST remain byte-identical!
+        assert_eq!(a.stdout, b.stdout, "stdout diverged for format={format}");
+        assert!(a.stderr.is_empty());
+        assert!(String::from_utf8_lossy(&b.stderr).contains("[verbose]"));
+    }
+
+    // Write all four `--*-out` artifacts simultaneously.
+    let json_out = tmp.path().join("out/report.json");
+    let sarif_out = tmp.path().join("out/report.sarif");
+    let html_out = tmp.path().join("out/report.html");
+    let md_out = tmp.path().join("out/report.md");
+
+    let run = boardproof_bin()
+        .args([
+            "check",
+            board.to_str().unwrap(),
+            "--fail-on",
+            "none",
+            "--json-out",
+            json_out.to_str().unwrap(),
+            "--sarif-out",
+            sarif_out.to_str().unwrap(),
+            "--html-out",
+            html_out.to_str().unwrap(),
+            "--markdown-out",
+            md_out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(0));
+
+    let sarif_val: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&sarif_out).unwrap()).unwrap();
+    assert_eq!(sarif_val["version"], "2.1.0");
+    let first_result = &sarif_val["runs"][0]["results"][0];
+    assert_eq!(first_result["ruleId"], "RP-001");
+    // v0.1 PCB entities have location.line == None -> `region` cleanly omitted in SARIF.
+    assert!(
+        first_result["locations"][0]["physicalLocation"]
+            .get("region")
+            .is_none()
+    );
+    assert!(
+        fs::read_to_string(&html_out)
+            .unwrap()
+            .contains("<!DOCTYPE html>")
+    );
+    assert!(
+        fs::read_to_string(&md_out)
+            .unwrap()
+            .contains("BoardProof Verification Report")
+    );
+    assert!(
+        fs::read_to_string(&json_out)
+            .unwrap()
+            .contains("boardproof.report.v1")
+    );
+}
+
+#[test]
+fn waivers_as_of_expiry_and_strict_waivers_behave_deterministically() {
+    let tmp = TempDir::new("waivers");
+    let board = fixture_path("rp/rp001_usb_crosses_bcu_split/split.kicad_pcb");
+    let cfg_path = tmp.path().join("boardproof.toml");
+
+    fs::write(
+        &cfg_path,
+        r#"
+schema_version = 1
+
+[[waivers]]
+rule = "RP-001"
+nets = ["USB_DP"]
+reason = "Prototype rev A accepted after bench EMI check."
+author = "tfull"
+expires = "2026-12-31"
+
+[[waivers]]
+rule = "DFM-011"
+reason = "Unused waiver to verify --strict-waivers warning."
+"#,
+    )
+    .unwrap();
+
+    // Before expiry (`--as-of 2026-12-06`): RP-001 is waived -> Exit Code 0!
+    let before = boardproof_bin()
+        .args([
+            "check",
+            board.to_str().unwrap(),
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "--as-of",
+            "2026-12-06",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(before.status.code(), Some(0));
+    let before_json: serde_json::Value = serde_json::from_slice(&before.stdout).unwrap();
+    assert_eq!(before_json["summary"]["errors"], 0);
+    assert_eq!(before_json["summary"]["waived"], 1);
+    assert_eq!(before_json["waived_diagnostics"][0]["rule_id"], "RP-001");
+
+    // Before expiry + `--strict-waivers` + `--fail-on warning`: unused DFM-011 waiver triggers Exit Code 1!
+    let strict = boardproof_bin()
+        .args([
+            "check",
+            board.to_str().unwrap(),
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "--as-of",
+            "2026-12-06",
+            "--strict-waivers",
+            "--fail-on",
+            "warning",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(strict.status.code(), Some(1));
+    let strict_json: serde_json::Value = serde_json::from_slice(&strict.stdout).unwrap();
+    assert_eq!(strict_json["summary"]["warnings"], 1);
+    assert_eq!(strict_json["diagnostics"][0]["rule_id"], "WAIVER-UNUSED");
+
+    // After expiry (`--as-of 2027-01-01`): RP-001 is NOT waived (error) AND WAIVER-EXPIRED warning emitted -> Exit Code 1!
+    let after = boardproof_bin()
+        .args([
+            "check",
+            board.to_str().unwrap(),
+            "--config",
+            cfg_path.to_str().unwrap(),
+            "--as-of",
+            "2027-01-01",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(after.status.code(), Some(1));
+    let after_json: serde_json::Value = serde_json::from_slice(&after.stdout).unwrap();
+    assert_eq!(after_json["summary"]["errors"], 1);
+    assert_eq!(after_json["summary"]["warnings"], 1);
+    assert_eq!(after_json["summary"]["waived"], 0);
+    assert_eq!(after_json["diagnostics"][0]["rule_id"], "RP-001");
+    assert_eq!(after_json["diagnostics"][1]["rule_id"], "WAIVER-EXPIRED");
+}
+
+#[test]
+fn project_entry_resolves_multi_project_dir_and_explicit_file_overrides_entry() {
+    let tmp = TempDir::new("entry_override");
+    let clean_src = fixture_path("rp/rp001_usb_crosses_bcu_split/clean.kicad_pcb");
+    let split_src = fixture_path("rp/rp001_usb_crosses_bcu_split/split.kicad_pcb");
+
+    let clean_dst = tmp.path().join("clean.kicad_pcb");
+    let split_dst = tmp.path().join("split.kicad_pcb");
+    fs::copy(&clean_src, &clean_dst).unwrap();
+    fs::copy(&split_src, &split_dst).unwrap();
+
+    // Without config, directory with 2 .kicad_pcb files is ambiguous -> Exit Code 2!
+    let ambig = boardproof_bin()
+        .args(["check", tmp.path().to_str().unwrap(), "--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(ambig.status.code(), Some(2));
+
+    // With `[project].entry = "clean.kicad_pcb"`, directory check succeeds with Exit Code 0!
+    fs::write(
+        tmp.path().join("boardproof.toml"),
+        "schema_version = 1\n[project]\nentry = \"clean.kicad_pcb\"\n",
+    )
+    .unwrap();
+
+    let via_entry = boardproof_bin()
+        .args(["check", tmp.path().to_str().unwrap(), "--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(via_entry.status.code(), Some(0));
+
+    // Explicit CLI file target (`split.kicad_pcb`) overrides `[project].entry` -> Exit Code 1!
+    let explicit = boardproof_bin()
+        .args([
+            "check",
+            split_dst.to_str().unwrap(),
+            "--format",
+            "json",
+            "--verbose",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(explicit.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&explicit.stderr).contains("overrides [project].entry"));
+}
+
+#[test]
+fn bad_config_and_rule_filters_enforce_strict_exit_codes() {
+    let tmp = TempDir::new("bad_cfg");
+    let board = fixture_path("rp/rp001_usb_crosses_bcu_split/split.kicad_pcb");
+    let bad_cfg = tmp.path().join("boardproof.toml");
+    fs::write(&bad_cfg, "[thermal]\nmax_temp_rise_cc = 20.0\n").unwrap();
+
+    let out = boardproof_bin()
+        .args([
+            "check",
+            board.to_str().unwrap(),
+            "--config",
+            bad_cfg.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.contains("Did you mean \"max_temp_rise_c\"?"));
+
+    // `--disable-rule RP-001` silences the finding -> Exit Code 0!
+    let disabled = boardproof_bin()
+        .args([
+            "check",
+            board.to_str().unwrap(),
+            "--disable-rule",
+            "RP-001",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(disabled.status.code(), Some(0));
+
+    // Conflicting `--pcb-only --sch-only` -> Exit Code 2!
+    let conflict = boardproof_bin()
+        .args(["check", board.to_str().unwrap(), "--pcb-only", "--sch-only"])
+        .output()
+        .unwrap();
+    assert_eq!(conflict.status.code(), Some(2));
+
+    // Invalid `--as-of` -> Exit Code 2!
+    let bad_date = boardproof_bin()
+        .args(["check", board.to_str().unwrap(), "--as-of", "2026-02-30"])
+        .output()
+        .unwrap();
+    assert_eq!(bad_date.status.code(), Some(2));
+}
+
+#[test]
+fn output_path_safety_blocks_design_files_configs_duplicates_and_hardlinks() {
+    let tmp = TempDir::new("safety");
+    let src_board = fixture_path("rp/rp001_usb_crosses_bcu_split/clean.kicad_pcb");
+    let board_copy = tmp.path().join("board.kicad_pcb");
+    fs::copy(&src_board, &board_copy).unwrap();
+    let original_bytes = fs::read(&board_copy).unwrap();
+
+    // 1. Unconditional KiCad design-file extension guard (even on non-existent other file and in --pcb-only mode).
+    for ext in [
+        "kicad_pro",
+        "kicad_pcb",
+        "kicad_sch",
+        "kicad_dru",
+        "kicad_sym",
+        "kicad_mod",
+        "kicad_prl",
+        "KICAD_PCB",
+    ] {
+        let bad_out = tmp.path().join(format!("other.{ext}"));
+        let res = boardproof_bin()
+            .args([
+                "check",
+                board_copy.to_str().unwrap(),
+                "--pcb-only",
+                "--json-out",
+                bad_out.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(res.status.code(), Some(2), "ext={ext} must be rejected");
+        assert!(!bad_out.exists(), "ext={ext} must not be created");
+    }
+
+    // 2. BoardProof config filename guard (`boardproof.toml` and `.boardproof.toml`).
+    for name in ["boardproof.toml", ".boardproof.toml", "BoardProof.TOML"] {
+        let bad_out = tmp.path().join(name);
+        let res = boardproof_bin()
+            .args([
+                "check",
+                board_copy.to_str().unwrap(),
+                "--markdown-out",
+                bad_out.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(res.status.code(), Some(2), "name={name} must be rejected");
+        assert!(!bad_out.exists(), "name={name} must not be created");
+    }
+
+    // 3. Duplicate `--*-out` destination guard (lexical/relative equivalence).
+    let out_a = tmp.path().join("dup.json");
+    let out_b = tmp.path().join(".").join("dup.json");
+    let dup = boardproof_bin()
+        .args([
+            "check",
+            board_copy.to_str().unwrap(),
+            "--json-out",
+            out_a.to_str().unwrap(),
+            "--sarif-out",
+            out_b.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(dup.status.code(), Some(2));
+    assert!(!out_a.exists());
+
+    // 4. Hard-link alias collision guard (`same-file`): hard link a `.json` file to `board.kicad_pcb`.
+    let hardlink_alias = tmp.path().join("disguised_report.json");
+    if fs::hard_link(&board_copy, &hardlink_alias).is_ok() {
+        let hl_res = boardproof_bin()
+            .args([
+                "check",
+                board_copy.to_str().unwrap(),
+                "--json-out",
+                hardlink_alias.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(hl_res.status.code(), Some(2));
+        // Original board file MUST remain completely untouched!
+        assert_eq!(fs::read(&board_copy).unwrap(), original_bytes);
+    }
+
+    // 5. Symlink collision guard (when OS permissions allow symlink creation).
+    let symlink_alias = tmp.path().join("symlink_report.json");
+    #[cfg(unix)]
+    let symlink_created = std::os::unix::fs::symlink(&board_copy, &symlink_alias).is_ok();
+    #[cfg(windows)]
+    let symlink_created = std::os::windows::fs::symlink_file(&board_copy, &symlink_alias).is_ok();
+    if symlink_created {
+        let sl_res = boardproof_bin()
+            .args([
+                "check",
+                board_copy.to_str().unwrap(),
+                "--json-out",
+                symlink_alias.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(sl_res.status.code(), Some(2));
+        assert_eq!(fs::read(&board_copy).unwrap(), original_bytes);
+    }
+}

@@ -1,0 +1,224 @@
+//! OASIS SARIF `2.1.0` deterministic report renderer via `serde-sarif`.
+
+use std::collections::BTreeMap;
+
+use boardproof_rules::{
+    Diagnostic, MetricValue, RuleDescriptor, Severity, WaiverSource, find_rule_descriptor,
+};
+use serde_json::{Map, Value};
+use serde_sarif::sarif::{
+    ArtifactLocation, Location as SarifLocation, Message, MultiformatMessageString,
+    PhysicalLocation, PropertyBag, Region, ReportingConfiguration, ReportingDescriptor,
+    Result as SarifResult, ResultLevel, Run, Sarif, Suppression, Tool, ToolComponent,
+};
+
+use crate::{ReportError, ReportV1};
+
+const SARIF_SCHEMA_URI: &str = "https://json.schemastore.org/sarif-2.1.0.json";
+const SARIF_VERSION: &str = "2.1.0";
+const TOOL_INFO_URI: &str = "https://github.com/tymm0/boardproof";
+
+fn severity_to_sarif_level(severity: Severity) -> ResultLevel {
+    match severity {
+        Severity::Error => ResultLevel::Error,
+        Severity::Warning => ResultLevel::Warning,
+        Severity::Info => ResultLevel::Note,
+    }
+}
+
+fn severity_to_config_level(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Info => "note",
+    }
+}
+
+fn metric_to_json(val: &MetricValue) -> Value {
+    match val {
+        MetricValue::Null => Value::Null,
+        MetricValue::Float(f) => serde_json::json!(f),
+        MetricValue::Int(i) => serde_json::json!(i),
+        MetricValue::Bool(b) => serde_json::json!(b),
+        MetricValue::Text(s) => Value::String(s.clone()),
+    }
+}
+
+fn build_reporting_descriptor(desc: &RuleDescriptor) -> ReportingDescriptor {
+    ReportingDescriptor::builder()
+        .id(desc.id.to_owned())
+        .short_description(
+            MultiformatMessageString::builder()
+                .text(desc.summary.to_owned())
+                .build(),
+        )
+        .full_description(
+            MultiformatMessageString::builder()
+                .text(desc.description.to_owned())
+                .build(),
+        )
+        .help_uri(format!("https://boardproof.dev/rules/{}", desc.id))
+        .default_configuration(
+            ReportingConfiguration::builder()
+                .level(severity_to_config_level(desc.default_severity))
+                .build(),
+        )
+        .build()
+}
+
+fn build_sarif_result(diag: &Diagnostic) -> SarifResult {
+    let artifact = ArtifactLocation::builder()
+        .uri(diag.location.file.clone())
+        .build();
+
+    // Only attach `region` when `location.line` is `Some(line)`. Omit cleanly when `None`.
+    let physical_location = match diag.location.line {
+        Some(line) => PhysicalLocation::builder()
+            .artifact_location(artifact)
+            .region(Region::builder().start_line(i64::from(line)).build())
+            .build(),
+        None => PhysicalLocation::builder()
+            .artifact_location(artifact)
+            .build(),
+    };
+
+    let location = SarifLocation::builder()
+        .physical_location(physical_location)
+        .build();
+
+    let mut partial_fingerprints = BTreeMap::new();
+    partial_fingerprints.insert(
+        "primaryLocationLineHash".to_owned(),
+        diag.fingerprint.clone(),
+    );
+
+    let mut props = BTreeMap::new();
+    props.insert("engine".to_owned(), Value::String(diag.engine.clone()));
+    props.insert("subtype".to_owned(), Value::String(diag.subtype.clone()));
+    props.insert(
+        "confidence".to_owned(),
+        serde_json::to_value(diag.confidence).unwrap_or(Value::Null),
+    );
+    props.insert(
+        "scope".to_owned(),
+        Value::String(diag.location.scope.clone()),
+    );
+    if let Some(x) = diag.location.x_mm {
+        props.insert("x_mm".to_owned(), serde_json::json!(x));
+    }
+    if let Some(y) = diag.location.y_mm {
+        props.insert("y_mm".to_owned(), serde_json::json!(y));
+    }
+    props.insert("refs".to_owned(), serde_json::json!(diag.refs));
+    props.insert("nets".to_owned(), serde_json::json!(diag.nets));
+
+    let mut metrics_map = Map::new();
+    for (k, v) in &diag.metrics {
+        metrics_map.insert(k.clone(), metric_to_json(v));
+    }
+    props.insert("metrics".to_owned(), Value::Object(metrics_map));
+
+    if !diag.remediation.is_empty() {
+        props.insert(
+            "remediation".to_owned(),
+            Value::String(diag.remediation.clone()),
+        );
+    }
+
+    let message_text = if diag.message.is_empty() {
+        diag.title.clone()
+    } else if diag.remediation.is_empty() {
+        format!("{}: {}", diag.title, diag.message)
+    } else {
+        format!("{}: {} Fix: {}", diag.title, diag.message, diag.remediation)
+    };
+
+    let suppressions = diag.waiver.as_ref().map(|waiver| {
+        let kind = match waiver.source {
+            WaiverSource::InlineProperty => "inSource",
+            WaiverSource::ConfigFile => "external",
+        };
+        vec![
+            Suppression::builder()
+                .kind(kind)
+                .status("accepted")
+                .justification(waiver.reason.clone())
+                .build(),
+        ]
+    });
+
+    let base = SarifResult::builder()
+        .rule_id(diag.rule_id.clone())
+        .level(severity_to_sarif_level(diag.severity))
+        .message(Message::builder().text(message_text).build())
+        .locations(vec![location])
+        .partial_fingerprints(partial_fingerprints)
+        .properties(PropertyBag::builder().additional_properties(props).build());
+
+    match suppressions {
+        Some(supps) => base.suppressions(supps).build(),
+        None => base.build(),
+    }
+}
+
+/// Render a [`ReportV1`] as a deterministic OASIS SARIF `2.1.0` JSON document.
+///
+/// `executed_rules` lists the rule descriptors executed in this run; any additional rule IDs
+/// present in emitted diagnostics (such as `WAIVER-EXPIRED` or `WAIVER-UNUSED`) are also included
+/// deterministically in `runs[0].tool.driver.rules`.
+pub fn render_sarif(
+    report: &ReportV1,
+    executed_rules: &[RuleDescriptor],
+) -> Result<String, ReportError> {
+    let mut rules_by_id: BTreeMap<String, RuleDescriptor> = BTreeMap::new();
+    for desc in executed_rules {
+        rules_by_id.insert(desc.id.to_owned(), desc.clone());
+    }
+    for diag in report
+        .diagnostics
+        .iter()
+        .chain(report.waived_diagnostics.iter())
+    {
+        if !rules_by_id.contains_key(&diag.rule_id)
+            && let Some(desc) = find_rule_descriptor(&diag.rule_id)
+        {
+            rules_by_id.insert(desc.id.to_owned(), desc);
+        }
+    }
+
+    let rules: Vec<ReportingDescriptor> = rules_by_id
+        .values()
+        .map(build_reporting_descriptor)
+        .collect();
+
+    let driver = ToolComponent::builder()
+        .name("BoardProof".to_owned())
+        .semantic_version(report.tool.version.clone())
+        .information_uri(TOOL_INFO_URI.to_owned())
+        .rules(rules)
+        .build();
+
+    let tool = Tool::builder().driver(driver).build();
+
+    let results: Vec<SarifResult> = report
+        .diagnostics
+        .iter()
+        .chain(report.waived_diagnostics.iter())
+        .map(build_sarif_result)
+        .collect();
+
+    let run = Run::builder().tool(tool).results(results).build();
+
+    let sarif = Sarif::builder()
+        .schema(SARIF_SCHEMA_URI.to_owned())
+        .version(SARIF_VERSION.to_owned())
+        .runs(vec![run])
+        .build();
+
+    // Serialize through `serde_json::Value` (backed by `BTreeMap`) to guarantee
+    // bit-for-bit identical JSON key ordering across platforms and runs.
+    let value = serde_json::to_value(&sarif)?;
+    let mut out = serde_json::to_string_pretty(&value)?;
+    out.push('\n');
+    Ok(out)
+}

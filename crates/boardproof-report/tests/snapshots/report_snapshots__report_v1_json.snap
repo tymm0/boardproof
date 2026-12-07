@@ -1,0 +1,128 @@
+---
+source: crates/boardproof-report/tests/report_snapshots.rs
+expression: json
+---
+{
+  "schema": "boardproof.report.v1",
+  "tool": {
+    "name": "boardproof",
+    "version": "0.1.0",
+    "edition": "free-foss",
+    "license": "Apache-2.0"
+  },
+  "project": {
+    "entry": "hardware/controller.kicad_pcb",
+    "kicad_version_detected": "9",
+    "variant": "default",
+    "copper_layers": 2,
+    "fab_profiles": [
+      "jlcpcb-2l-1oz"
+    ],
+    "stackup_inferred": false,
+    "unfilled_zones": [],
+    "stale_zones": [],
+    "zone_fills_cached_unverified": true
+  },
+  "summary": {
+    "status": "fail",
+    "errors": 1,
+    "warnings": 0,
+    "info": 0,
+    "waived": 1,
+    "by_engine": {
+      "dfm": {
+        "errors": 0,
+        "warnings": 0,
+        "info": 0
+      },
+      "ee": {
+        "errors": 0,
+        "warnings": 0,
+        "info": 0
+      },
+      "rp": {
+        "errors": 1,
+        "warnings": 0,
+        "info": 0
+      },
+      "thm": {
+        "errors": 0,
+        "warnings": 0,
+        "info": 0
+      }
+    }
+  },
+  "diagnostics": [
+    {
+      "fingerprint": "254bdfdef8e4e5ff",
+      "rule_id": "RP-001",
+      "subtype": "trace_cut",
+      "engine": "rp",
+      "severity": "error",
+      "confidence": "exact",
+      "title": "High-speed trace crosses split in opposite-side ground pour",
+      "message": "USB_D+ lacks connected ground on B.Cu for 1.850 mm.",
+      "remediation": "Reroute B.Cu crossing trace or bridge ground pour beneath USB_D+.",
+      "location": {
+        "file": "hardware/controller.kicad_pcb",
+        "line": null,
+        "scope": "F.Cu",
+        "x_mm": 42.3,
+        "y_mm": 18.75
+      },
+      "related_locations": [],
+      "overlay_geometry": [],
+      "kicad_uuids": [
+        "00000000-0000-4000-8000-000000000001"
+      ],
+      "metrics": {
+        "gap_length_mm": 1.85,
+        "split_type": "trace_cut"
+      },
+      "refs": [
+        "U1"
+      ],
+      "nets": [
+        "USB_D+"
+      ],
+      "waiver": null
+    }
+  ],
+  "waived_diagnostics": [
+    {
+      "fingerprint": "a1b2c3d4e5f60708",
+      "rule_id": "DFM-011",
+      "subtype": "via_in_pad",
+      "engine": "dfm",
+      "severity": "warning",
+      "confidence": "exact",
+      "title": "Unfilled via-in-pad on standard non-VIPPO fab profile",
+      "message": "Via overlaps U1 pad 1 on F.Cu.",
+      "remediation": "Offset via outside SMD pad using a dog-bone trace.",
+      "location": {
+        "file": "hardware/controller.kicad_pcb",
+        "line": 8814,
+        "scope": "F.Cu",
+        "x_mm": 12.0,
+        "y_mm": 24.0
+      },
+      "related_locations": [],
+      "overlay_geometry": [],
+      "kicad_uuids": [],
+      "metrics": {},
+      "refs": [
+        "U1"
+      ],
+      "nets": [
+        "GND"
+      ],
+      "waiver": {
+        "source": "config_file",
+        "reason": "Thermal pad GND vias intentionally placed under QFN-32 center pad.",
+        "author": "tfull",
+        "expires": "2027-12-31"
+      }
+    }
+  ],
+  "disclaimer": "BoardProof is a deterministic engineering verification aid. It helps surface common electrical, thermal, return-path, and manufacturing hazards early, but does not guarantee regulatory compliance or replace qualified engineering review and accredited lab testing (UL, IEC, FCC, CE)."
+}

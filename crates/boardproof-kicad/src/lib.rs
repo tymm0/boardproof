@@ -6,7 +6,8 @@ mod pcb;
 
 use std::path::{Path, PathBuf};
 
-use boardproof_ir::{DesignGraph, ProjectMetadata};
+pub use boardproof_ir::DesignGraph;
+use boardproof_ir::ProjectMetadata;
 use thiserror::Error;
 
 /// Errors returned when discovering or parsing KiCad design files.
@@ -55,6 +56,22 @@ pub enum KicadLoadError {
 #[must_use]
 pub fn normalize_posix_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
+}
+
+/// Load a KiCad target in `--sch-only` mode (skipping `.kicad_pcb` ingestion).
+pub fn load_sch_only_target(target: &Path) -> Result<DesignGraph, KicadLoadError> {
+    if !target.exists() {
+        return Err(KicadLoadError::TargetNotFound {
+            path: target.to_path_buf(),
+        });
+    }
+    Ok(DesignGraph {
+        metadata: ProjectMetadata {
+            entry: normalize_posix_path(target),
+            ..ProjectMetadata::default()
+        },
+        ..DesignGraph::default()
+    })
 }
 
 /// Load a KiCad project directory or individual KiCad file into a [`DesignGraph`].
