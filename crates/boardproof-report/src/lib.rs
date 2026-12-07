@@ -46,14 +46,8 @@ impl BoardStats {
     /// Extract deterministic summary counts from a [`DesignGraph`].
     #[must_use]
     pub fn from_graph(graph: &DesignGraph) -> Self {
-        let footprint_count = graph
-            .pads
-            .iter()
-            .map(|p| p.footprint)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len();
         Self {
-            footprints: footprint_count,
+            footprints: graph.footprints.len(),
             tracks: graph.tracks.len(),
             vias: graph.vias.len(),
             zones: graph.zones.len(),
@@ -128,6 +122,8 @@ pub struct ProjectSummary {
     pub zone_fill_states: BTreeMap<String, BTreeMap<String, boardproof_ir::FillState>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub return_path_skip_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skipped_rules: BTreeMap<String, String>,
 }
 
 impl ProjectSummary {
@@ -145,6 +141,7 @@ impl ProjectSummary {
             stale_zones: meta.stale_zones.clone(),
             zone_fills_cached_unverified: meta.zone_fills_cached_unverified,
             zone_fill_states: meta.zone_fill_states.clone(),
+            skipped_rules: BTreeMap::new(),
             return_path_skip_reason: (meta.copper_layers > 2).then(|| {
                 format!(
                     "Two-layer return-path analysis skipped on a {}-copper-layer board.",

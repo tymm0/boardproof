@@ -1,0 +1,231 @@
+use crate::{ComponentRole, DesignGraph, EngineeringValue, PointNm, geometry::Region};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub type Properties = BTreeMap<String, String>;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InlineWaiver {
+    pub rule_ids: Vec<String>,
+    pub reason: Option<String>,
+}
+impl InlineWaiver {
+    pub fn from_properties(properties: &Properties) -> Option<Self> {
+        let ids = properties
+            .get("BoardProof_Ignore")?
+            .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>();
+        (!ids.is_empty()).then(|| Self {
+            rule_ids: ids.into_iter().collect(),
+            reason: properties.get("BoardProof_Ignore_Reason").cloned(),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ProjectSettings {
+    #[serde(default)]
+    pub bus_aliases: BTreeMap<String, Vec<String>>,
+    pub net_classes: BTreeMap<String, Properties>,
+    #[serde(default)]
+    pub net_class_assignments: BTreeMap<String, Vec<String>>,
+    pub net_class_patterns: Vec<(String, String)>,
+    pub board_design_settings: Properties,
+    pub variants: Vec<String>,
+    pub erc_exclusions: Vec<String>,
+    pub drc_exclusions: Vec<String>,
+    pub custom_rules: Vec<CustomRule>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomRule {
+    pub name: String,
+    pub condition: Option<String>,
+    pub constraints: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SilkscreenItem {
+    pub layer: String,
+    pub source_line: Option<u32>,
+    pub footprint: Option<usize>,
+    pub ink: Region,
+    /// True when uncached text is represented by its layout envelope.
+    #[serde(default)]
+    pub estimated_text_bounds: bool,
+    pub text: Option<String>,
+    pub text_height_nm: Option<i64>,
+    pub stroke_width_nm: i64,
+    pub anchor: Option<PointNm>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Footprint {
+    pub reference: String,
+    pub path: Option<String>,
+    pub library_id: String,
+    pub uuid: Option<String>,
+    pub properties: Properties,
+    pub inline_waiver: Option<InlineWaiver>,
+    pub board_only: bool,
+    pub source_line: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Component {
+    pub unit: u32,
+    pub reference: String,
+    pub library_id: String,
+    pub instance_path: String,
+    pub file: String,
+    pub source_line: Option<u32>,
+    pub properties: Properties,
+    pub inline_waiver: Option<InlineWaiver>,
+    pub role: ComponentRole,
+    pub value: EngineeringValue,
+    pub on_board: bool,
+    pub fitted: bool,
+    pub footprint: Option<usize>,
+    pub pins: Vec<Pin>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Pin {
+    pub number: String,
+    pub name: String,
+    pub electrical_type: String,
+    pub at: PointNm,
+    pub no_connect: bool,
+    pub net: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum SyncIssue {
+    MissingFootprint(String),
+    MissingSymbol(String),
+    PinMismatch { reference: String, number: String },
+}
+
+/// Match complete paths first, then accept a root-relative suffix only when unique.
+/// Multi-unit symbols share a reference and can resolve to the same land pattern.
+pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
+    for c in &mut g.components {
+        c.footprint = None;
+    }
+    let mut paths = BTreeMap::new();
+    let mut suffixes = BTreeMap::<&str, Vec<usize>>::new();
+    let mut refs = BTreeMap::<String, Vec<usize>>::new();
+    for (i, c) in g.components.iter().enumerate() {
+        let path = c.instance_path.trim_matches('/');
+        paths.insert(path, i);
+        if let Some((_, suffix)) = path.split_once('/') {
+            suffixes.entry(suffix).or_default().push(i);
+        }
+        refs.entry(c.reference.clone()).or_default().push(i);
+    }
+    let mut matches = BTreeMap::new();
+    let mut issues = BTreeSet::new();
+    let both = has_board && !g.schematic_files.is_empty();
+    for (i, fp) in g.footprints.iter().enumerate() {
+        let path = fp.path.as_deref().unwrap_or("").trim_matches('/');
+        let selected = paths
+            .get(path)
+            .copied()
+            .or_else(|| {
+                let candidates = suffixes.get(path)?;
+                match candidates.as_slice() {
+                    [one] => Some(*one),
+                    _ => candidates
+                        .iter()
+                        .copied()
+                        .find(|&i| g.components[i].reference == fp.reference),
+                }
+            })
+            .or_else(|| refs.get(&fp.reference).and_then(|ids| ids.first()).copied());
+        if let Some(id) = selected {
+            matches.insert(i, id);
+        } else if both && !fp.board_only {
+            issues.insert(SyncIssue::MissingSymbol(fp.reference.clone()));
+        }
+    }
+    let mut expected = BTreeMap::new();
+    let mut board_refs = BTreeMap::new();
+    for (&fp, &selected) in &matches {
+        let reference = g.components[selected].reference.clone();
+        let unit = g.components[selected].unit;
+        let mut units = BTreeMap::<u32, usize>::new();
+        for &i in &refs[&reference] {
+            *units.entry(g.components[i].unit).or_default() += 1;
+        }
+        for &i in &refs[&reference] {
+            if i != selected && (g.components[i].unit == unit || units[&g.components[i].unit] != 1)
+            {
+                continue;
+            }
+            let c = &mut g.components[i];
+            c.footprint = Some(fp);
+            if c.on_board {
+                board_refs.insert(fp, reference.clone());
+                for p in &c.pins {
+                    expected.insert((reference.clone(), p.number.clone()), Some(p.net.clone()));
+                }
+            }
+        }
+    }
+    if both {
+        for c in &g.components {
+            if c.on_board && c.footprint.is_none() {
+                issues.insert(SyncIssue::MissingFootprint(c.reference.clone()));
+            }
+        }
+        let mut actual = BTreeMap::new();
+        for p in &g.pads {
+            if !p.number.is_empty() {
+                if let Some(r) = board_refs.get(&p.footprint) {
+                    let key = (r.clone(), p.number.clone());
+                    if actual
+                        .insert(key.clone(), p.net.clone())
+                        .is_some_and(|old| old != p.net)
+                    {
+                        issues.insert(SyncIssue::PinMismatch {
+                            reference: key.0,
+                            number: key.1,
+                        });
+                    }
+                }
+            }
+        }
+        // A bijection between named equivalence classes tolerates generated net names
+        // while detecting splits and shorts, including missing and extra pads.
+        type Key = (String, String);
+        fn groups(map: &BTreeMap<Key, Option<String>>) -> BTreeMap<&str, BTreeSet<&Key>> {
+            let mut result = BTreeMap::<_, BTreeSet<_>>::new();
+            for (key, net) in map {
+                if let Some(n) = net {
+                    result.entry(n.as_str()).or_default().insert(key);
+                }
+            }
+            result
+        }
+        let sch = groups(&expected);
+        let pcb = groups(&actual);
+        let mut compared = BTreeMap::new();
+        for key in expected.keys().chain(actual.keys()) {
+            let equal = match (expected.get(key), actual.get(key)) {
+                (Some(Some(s)), Some(Some(p))) => *compared
+                    .entry((s, p))
+                    .or_insert_with(|| sch[s.as_str()] == pcb[p.as_str()]),
+                _ => false,
+            };
+            if !equal {
+                issues.insert(SyncIssue::PinMismatch {
+                    reference: key.0.clone(),
+                    number: key.1.clone(),
+                });
+            }
+        }
+    }
+    g.sync_issues = issues.into_iter().collect();
+}

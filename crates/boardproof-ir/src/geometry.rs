@@ -98,9 +98,19 @@ pub fn place(p: P, origin: P, degrees: f64) -> P {
 }
 
 fn circular_points(cx: f64, cy: f64, r: f64, start: f64, sweep: f64) -> Ring {
+    circular_points_with_error(cx, cy, r, start, sweep, MAX_ARC_CHORD_ERR_NM)
+}
+fn circular_points_with_error(
+    cx: f64,
+    cy: f64,
+    r: f64,
+    start: f64,
+    sweep: f64,
+    error_nm: i64,
+) -> Ring {
     // Leave one nm for rounding both coordinates. atan/sqrt is stable for
     // shallow arcs where subtracting the sagitta from the radius loses bits.
-    let h = (MAX_ARC_CHORD_ERR_NM - 1) as f64;
+    let h = (error_nm - 1) as f64;
     let step = (4.0 * libm::asin(libm::sqrt((h / (2.0 * r)).min(1.0)))).min(PI / 4.0);
     let count = (libm::ceil(sweep.abs() / step) as usize).max(1);
     (0..=count)
@@ -125,6 +135,13 @@ pub fn circle(center: P, r: f64) -> Ring {
 
 /// Circumcircle of the three ordered points, split at the exact saved midpoint.
 pub fn arc(start: P, mid: P, end: P) -> Result<Ring, &'static str> {
+    arc_with_error(start, mid, end, MAX_ARC_CHORD_ERR_NM)
+}
+
+pub fn arc_with_error(start: P, mid: P, end: P, error_nm: i64) -> Result<Ring, &'static str> {
+    if !(2..=MAX_ARC_CHORD_ERR_NM).contains(&error_nm) {
+        return Err("arc tolerance outside supported range");
+    }
     for (a, b) in [(start, mid), (start, end), (mid, end)] {
         if a.x.abs_diff(b.x) > i32::MAX as u64 || a.y.abs_diff(b.y) > i32::MAX as u64 {
             return Err("arc extent exceeds integer clipping range");
@@ -158,16 +175,17 @@ pub fn arc(start: P, mid: P, end: P) -> Result<Ring, &'static str> {
         if height > i32::MAX as f64 {
             return Err("arc extent exceeds integer clipping range");
         }
-        if height <= (MAX_ARC_CHORD_ERR_NM - 1) as f64 {
+        if height <= (error_nm - 1) as f64 {
             out.push(endpoint);
             continue;
         }
-        let curve = circular_points(
+        let curve = circular_points_with_error(
             start.x as f64 + x,
             start.y as f64 + y,
             radius,
             pair[0],
             sweep,
+            error_nm,
         );
         out.extend(curve.into_iter().skip(1));
         *out.last_mut().unwrap() = endpoint;
@@ -298,4 +316,38 @@ pub(crate) fn clip_edges(a: P, b: P, edges: impl Iterator<Item = (P, P)>) -> Vec
         merged.push((lo, hi));
     }
     merged
+}
+
+/// Cubic Bézier subdivision with a second-derivative bound and integer endpoints.
+pub fn bezier_with_error(points: &[P; 4], error_nm: i64) -> Result<Ring, &'static str> {
+    if !(4..=MAX_ARC_CHORD_ERR_NM).contains(&error_nm) {
+        return Err("Bezier tolerance outside supported range");
+    }
+    if points.iter().any(|p| {
+        p.x.abs_diff(points[0].x) > i32::MAX as u64 || p.y.abs_diff(points[0].y) > i32::MAX as u64
+    }) {
+        return Err("curve exceeds integer clipping range");
+    }
+    // The second derivative bound controls the chord interpolation error,
+    // including curves whose control points straddle the chord.
+    let curvature = points
+        .windows(3)
+        .map(|p| {
+            libm::hypot(
+                p[0].x as f64 - 2.0 * p[1].x as f64 + p[2].x as f64,
+                p[0].y as f64 - 2.0 * p[1].y as f64 + p[2].y as f64,
+            )
+        })
+        .fold(0.0, f64::max)
+        * 6.0;
+    let count = (libm::ceil(libm::sqrt(curvature / (8.0 * (error_nm - 3) as f64))) as usize).max(1);
+    Ok((0..=count)
+        .map(|i| {
+            let t = i as f64 / count as f64;
+            let a = interpolate(points[0], points[1], t);
+            let b = interpolate(points[1], points[2], t);
+            let c = interpolate(points[2], points[3], t);
+            interpolate(interpolate(a, b, t), interpolate(b, c, t), t)
+        })
+        .collect())
 }

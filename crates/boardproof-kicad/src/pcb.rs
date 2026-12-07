@@ -1,43 +1,10 @@
 use std::collections::BTreeMap;
 
 use boardproof_ir::{CopperLayer, DesignGraph, PointNm, ProjectMetadata, Stackup, TrackSegment};
-use boardproof_sexpr::{Node, ParseError, SExpr, Span, parse, parse_mm_to_nm};
+use boardproof_sexpr::{Node, ParseError, SExpr, Span, parse};
 mod copper;
 
-fn child<'d, 'a>(node: Node<'d, 'a>, name: &str) -> Option<Node<'d, 'a>> {
-    node.children().find(|n| n.is_list(name))
-}
-
-fn required<'d, 'a>(node: Node<'d, 'a>, name: &str) -> Result<Node<'d, 'a>, ParseError> {
-    child(node, name).ok_or_else(|| ParseError::at(node.span(), format!("missing ({name} ...)")))
-}
-
-fn argument<'d, 'a>(node: Node<'d, 'a>, index: usize) -> Result<Node<'d, 'a>, ParseError> {
-    node.children()
-        .nth(index + 1)
-        .filter(|n| n.text().is_some())
-        .ok_or_else(|| {
-            ParseError::at(
-                node.span(),
-                format!("expected value for argument {}", index + 1),
-            )
-        })
-}
-
-fn text_arg<'d>(node: Node<'d, '_>, index: usize) -> Result<&'d str, ParseError> {
-    Ok(argument(node, index)?.text().expect("argument is a scalar"))
-}
-
-fn length(node: Node<'_, '_>, index: usize) -> Result<i64, ParseError> {
-    let arg = argument(node, index)?;
-    parse_mm_to_nm(arg.text().expect("argument is a scalar"))
-        .map_err(|e| ParseError::at(arg.span(), e.to_string()))
-}
-
-fn point(node: Node<'_, '_>) -> Result<PointNm, ParseError> {
-    Ok(PointNm::new(length(node, 0)?, length(node, 1)?))
-}
-
+use crate::syntax::*;
 fn default_copper_thickness(name: &str) -> Option<i64> {
     if matches!(name, "F.Cu" | "B.Cu") {
         return Some(35_000);
@@ -130,6 +97,7 @@ fn track(node: Node<'_, '_>, nets: &NetTable<'_>) -> Result<TrackSegment, ParseE
         return Err(ParseError::at(width.span(), "track width must be positive"));
     }
     Ok(TrackSegment {
+        source_line: node.span().line.try_into().ok(),
         uuid: child(node, "uuid")
             .or_else(|| child(node, "tstamp"))
             .map(|n| text_arg(n, 0).map(str::to_owned))
@@ -215,6 +183,30 @@ pub(super) fn decode(source: &str, entry: String) -> Result<DesignGraph, ParseEr
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn roundrect_chamfers_and_outline_defects_survive_ingestion() {
+        let source = r#"(kicad_pcb (version 20260206) (layers (0 "F.Cu" signal) (2 "B.Cu" signal))
+            (footprint "Chamfer" (at 0 0) (layer "F.Cu")
+                (pad "1" smd roundrect (at 0 0) (size 2 2) (roundrect_rratio 0.05)
+                    (chamfer_ratio 0.25) (chamfer top_left) (layers "F.Cu")))
+            (gr_line (start 4 4) (end 6 6) (layer "Edge.Cuts"))
+            (gr_line (start 6 4) (end 4 6) (layer "Edge.Cuts"))
+            (gr_line (start 6 6) (end 4 4) (layer "Edge.Cuts")))"#;
+        let graph = decode(source, String::new()).unwrap();
+        let contour = graph.pads[0].copper_on("F.Cu").unwrap();
+        assert!(!boardproof_ir::geometry::contains(
+            contour,
+            PointNm::new(-900_000, -900_000)
+        ));
+        assert!(boardproof_ir::geometry::contains(
+            contour,
+            PointNm::new(900_000, -900_000)
+        ));
+        assert!(!graph.board_outline.open_edges.is_empty());
+        assert_eq!(graph.board_outline.duplicate_edges.len(), 1);
+        assert!(!graph.board_outline.intersections.is_empty());
+    }
+
     #[test]
     fn offset_copper_rotates_once_around_the_fixed_drill() {
         let src = r#"(kicad_pcb (version 20260206) (layers (0 "F.Cu" signal) (2 "B.Cu" signal))

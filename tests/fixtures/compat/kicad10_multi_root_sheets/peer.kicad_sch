@@ -1,0 +1,11 @@
+(kicad_sch (version 20260101) (generator "eeschema")
+  (uuid de2720e7-0d1f-5ad5-926a-eaf3ac288420) (paper "A4")
+  (lib_symbols (symbol "Test:Probe"
+      (in_bom yes) (on_board yes) (property "Reference" "R" (at 0 0 0) (effects (font (size 1 1)))) (property "Value" "Probe" (at 0 0 0) (effects (font (size 1 1))))
+      (symbol "Probe_1_1" (pin passive line (at 0 0 0) (length 0)
+        (name "~" (effects (font (size 1 1)))) (number "1" (effects (font (size 1 1))))))) )
+  (symbol (lib_id "Test:Probe") (at 20 20 0) (unit 1) (in_bom yes) (on_board yes) (dnp no)
+    (uuid 3ab86133-d51e-54dd-860c-3c92e974623f) (property "Reference" "R2" (at 0 0 0) (effects (font (size 1 1)))) (property "Value" "4k7" (at 0 0 0) (effects (font (size 1 1))))
+    (instances (project "main" (path "/de2720e7-0d1f-5ad5-926a-eaf3ac288420" (reference "R2") (unit 1) ))))
+  (global_label "SUPPLY" (shape input) (at 20 20 0) (effects (font (size 1 1)) (justify left)) (uuid 59584367-38f0-532e-aacc-4e808c274522))
+  (sheet_instances (path "/" (page "1"))))

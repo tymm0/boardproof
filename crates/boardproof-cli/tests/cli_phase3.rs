@@ -214,11 +214,9 @@ fn all_four_formats_and_out_files_are_byte_identical_and_verbose_stays_on_stderr
     assert_eq!(sarif_val["version"], "2.1.0");
     let first_result = &sarif_val["runs"][0]["results"][0];
     assert_eq!(first_result["ruleId"], "RP-001");
-    // v0.1 PCB entities have location.line == None -> `region` cleanly omitted in SARIF.
-    assert!(
-        first_result["locations"][0]["physicalLocation"]
-            .get("region")
-            .is_none()
+    assert_eq!(
+        first_result["locations"][0]["physicalLocation"]["region"]["startLine"],
+        7
     );
     assert!(
         fs::read_to_string(&html_out)
@@ -524,5 +522,41 @@ fn output_path_safety_blocks_design_files_configs_duplicates_and_hardlinks() {
             .unwrap();
         assert_eq!(sl_res.status.code(), Some(2));
         assert_eq!(fs::read(&board_copy).unwrap(), original_bytes);
+    }
+}
+
+#[test]
+fn schematic_cycles_and_legacy_files_report_input_errors() {
+    let dir = TempDir::new("schematic_errors");
+    let path = dir.path().join("main.kicad_sch");
+    let cycle = r#"(kicad_sch (version 20250114) (uuid root)
+        (sheet (uuid child) (property "Sheetname" "Recursive") (property "Sheetfile" "main.kicad_sch")))"#;
+    for (file, source, expected) in [
+        (path.clone(), cycle, "circular sheet reference"),
+        (
+            path.clone(),
+            "(kicad_sch (version 20211123))",
+            "unsupported legacy",
+        ),
+        (
+            path.with_extension("sch"),
+            "EESchema Schematic File Version 4",
+            "unsupported legacy",
+        ),
+        (path, "(kicad_sch (", "line"),
+    ] {
+        fs::write(&file, source).unwrap();
+        let output = boardproof_bin()
+            .args(["check", "--sch-only"])
+            .arg(&file)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(3));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(expected),
+            "{:?}",
+            output.stderr
+        );
+        assert_eq!(fs::read_to_string(file).unwrap(), source);
     }
 }

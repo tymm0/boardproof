@@ -1,0 +1,10 @@
+{
+  "schematic": {
+    "variants": [
+      {
+        "name": "Prototype",
+        "description": ""
+      }
+    ]
+  }
+}

@@ -10,6 +10,8 @@ repository.workspace = true
 [dependencies]
 boardproof-ir.workspace = true
 boardproof-sexpr.workspace = true
+rstar.workspace = true
+petgraph.workspace = true
 libm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
