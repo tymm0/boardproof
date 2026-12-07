@@ -2,6 +2,8 @@ use crate::{DesignGraph, FillState, PointNm, geometry::*};
 use rstar::primitives::{GeomWithData, Line};
 use rstar::{AABB, RTree, RTreeObject};
 use std::collections::BTreeMap;
+mod physical;
+pub use physical::{CopperEdge, CopperGraph, CopperNode};
 mod boundary;
 mod ties;
 use boundary::Boundary;
@@ -104,9 +106,31 @@ pub struct SpatialIndex {
     pub zone_states: Vec<FillState>,
     pub verified_ties: Vec<Vec<usize>>,
     outline: RTree<OutlineEdge>,
+    drills: RTree<Entry>,
+    pub drill_features: Vec<Feature>,
+    pub physical_nets: BTreeMap<String, CopperGraph>,
 }
 
 impl SpatialIndex {
+    pub fn drills_in_box(&self, a: PointNm, b: PointNm) -> Vec<Feature> {
+        let bounds = AABB::from_corners([a.x as f64, a.y as f64], [b.x as f64, b.y as f64]);
+        let mut found = self
+            .drills
+            .locate_in_envelope_intersecting(&bounds)
+            .map(|e| self.drill_features[e.index])
+            .collect::<Vec<_>>();
+        found.sort_unstable();
+        found
+    }
+    fn drill(&mut self, feature: Feature, shape: &Region) {
+        if let Some(bounds) = envelope(shape.iter().flatten().copied()) {
+            self.drills.insert(Entry {
+                bounds,
+                index: self.drill_features.len(),
+            });
+            self.drill_features.push(feature);
+        }
+    }
     /// Board perimeter and cutout edges intersecting a search envelope.
     pub fn outline_edges(&self, a: PointNm, b: PointNm) -> Vec<(PointNm, PointNm)> {
         let bounds = AABB::from_corners([a.x as f64, a.y as f64], [b.x as f64, b.y as f64]);
@@ -214,25 +238,17 @@ impl SpatialIndex {
             index.centerlines.push(path);
         }
         for (i, p) in graph.pads.iter().enumerate() {
-            let copper = boolean(&p.copper, &p.hole, Boolean::Difference)?
-                .into_iter()
-                .flatten()
-                .collect::<Region>();
+            index.drill(Feature::Pad(i), &p.hole);
             for layer in &p.layers {
-                index.insert(Feature::Pad(i), layer, p.net.as_deref(), copper.clone());
+                let rings = p.layer_copper.get(layer).unwrap_or(&p.copper);
+                let copper = boolean(rings, &p.hole, Boolean::Difference)?
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                index.insert(Feature::Pad(i), layer, p.net.as_deref(), copper);
             }
             for layer in graph.stackup.copper.keys() {
                 index.insert(Feature::Hole, layer, None, p.hole.clone());
-            }
-        }
-        for (i, v) in graph.vias.iter().enumerate() {
-            let mut ring = circle(v.center, v.drill_nm as f64 / 2.0);
-            let hole = vec![ring.clone()];
-            ring.reverse();
-            let annulus = vec![circle(v.center, v.diameter_nm as f64 / 2.0), ring];
-            for layer in &v.layers {
-                index.insert(Feature::Via(i), layer, v.net.as_deref(), annulus.clone());
-                index.insert(Feature::Hole, layer, None, hole.clone());
             }
         }
         for (i, g) in graph.copper_graphics.iter().enumerate() {
@@ -242,6 +258,52 @@ impl SpatialIndex {
                 g.net.as_deref(),
                 g.copper.clone(),
             );
+        }
+        for (i, v) in graph.vias.iter().enumerate() {
+            let hole = vec![circle(v.center, v.drill_nm as f64 / 2.0)];
+            index.drill(Feature::Via(i), &hole);
+            for layer in &v.layers {
+                let dia = v
+                    .layer_diameters
+                    .get(layer)
+                    .copied()
+                    .unwrap_or(v.diameter_nm);
+                let annulus: Region = if dia <= v.drill_nm {
+                    vec![]
+                } else {
+                    boolean(
+                        &[circle(v.center, dia as f64 / 2.)],
+                        &hole,
+                        Boolean::Difference,
+                    )?
+                    .into_iter()
+                    .flatten()
+                    .collect()
+                };
+                let mut keep = !v.remove_unused_layers
+                    || (v.keep_end_layers
+                        && (Some(layer) == v.layers.first() || Some(layer) == v.layers.last()))
+                    || v.zone_connections.contains(layer);
+                if !keep && v.net.is_some() && !annulus.is_empty() {
+                    for id in index.query(layer, annulus.iter().flatten().copied()) {
+                        let s = &index.surfaces[id];
+                        if s.net == v.net
+                            && matches!(
+                                s.feature,
+                                Feature::Pad(_) | Feature::Track(_) | Feature::Graphic(_)
+                            )
+                            && !boolean(&annulus, &s.region, Boolean::Intersection)?.is_empty()
+                        {
+                            keep = true;
+                            break;
+                        }
+                    }
+                }
+                if keep {
+                    index.insert(Feature::Via(i), layer, v.net.as_deref(), annulus);
+                }
+                index.insert(Feature::Hole, layer, None, hole.clone());
+            }
         }
         for outer in boolean(&graph.board_outline.loops, &[], Boolean::Normalize)? {
             for hole in outer.into_iter().skip(1) {
@@ -278,6 +340,7 @@ impl SpatialIndex {
                 index.zone_states[zone] = FillState::StaleFillDetected;
             }
         }
+        index.physical_nets = physical::build(graph, &index);
         Ok(index)
     }
 

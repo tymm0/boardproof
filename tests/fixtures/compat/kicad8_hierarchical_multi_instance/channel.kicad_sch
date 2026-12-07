@@ -1,0 +1,11 @@
+(kicad_sch (version 20231120) (generator "eeschema")
+  (uuid b27d4d9e-0306-50d7-9d58-c58481187a96) (paper "A4")
+  (lib_symbols (symbol "Test:Probe"
+      (in_bom yes) (on_board yes) (property "Reference" "R" (at 0 0 0) (effects (font (size 1 1)))) (property "Value" "Probe" (at 0 0 0) (effects (font (size 1 1))))
+      (symbol "Probe_1_1" (pin passive line (at 0 0 0) (length 0)
+        (name "~" (effects (font (size 1 1)))) (number "1" (effects (font (size 1 1))))))) )
+  (symbol (lib_id "Test:Probe") (at 20 20 0) (unit 1) (in_bom yes) (on_board yes) (dnp no)
+    (uuid 584bc2c6-803c-576b-abd9-e7eca1f0f0a4) (property "Reference" "R1" (at 0 0 0) (effects (font (size 1 1)))) (property "Value" "4k7" (at 0 0 0) (effects (font (size 1 1))))
+    (instances (project "main" (path "/5caed5a3-cf24-5eb9-ad17-69a1e210cecf/7a47e28f-8505-5301-a189-2b595c33441f" (reference "R1") (unit 1) ) (path "/5caed5a3-cf24-5eb9-ad17-69a1e210cecf/a281ff49-ec26-59e8-aa0d-3ca08ce56347" (reference "R2") (unit 1) ))))
+  (hierarchical_label "OUT" (shape input) (at 20 20 0) (effects (font (size 1 1)) (justify left)) (uuid 584e6fbf-cbd7-594a-865e-57de9031ed67))
+  (sheet_instances (path "/" (page "1"))))

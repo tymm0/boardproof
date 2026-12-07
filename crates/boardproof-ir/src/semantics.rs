@@ -1,0 +1,276 @@
+use crate::Properties;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ComponentRole {
+    Resistor,
+    Capacitor,
+    Inductor,
+    Diode,
+    Led,
+    Transistor,
+    Ic,
+    Regulator,
+    Crystal,
+    Connector,
+    UsbC,
+    RelayOrSolenoid,
+    Motor,
+    TestPoint,
+    MountingHole,
+    Unknown,
+}
+
+impl ComponentRole {
+    pub fn classify(reference: &str, library: &str) -> Self {
+        let lib = library.to_ascii_lowercase();
+        if lib.contains("usb_c") || lib.contains("usb-c") {
+            return Self::UsbC;
+        }
+        if lib.contains("regulator") {
+            return Self::Regulator;
+        }
+        if lib.contains("mountinghole") {
+            return Self::MountingHole;
+        }
+        if lib.contains("led") && reference.starts_with('D') {
+            return Self::Led;
+        }
+        match reference.trim_end_matches(|c: char| c.is_ascii_digit() || c == '?') {
+            "R" | "RN" => Self::Resistor,
+            "C" => Self::Capacitor,
+            "L" => Self::Inductor,
+            "D" => Self::Diode,
+            "Q" => Self::Transistor,
+            "U" => Self::Ic,
+            "Y" | "X" => Self::Crystal,
+            "J" | "P" => Self::Connector,
+            "K" => Self::RelayOrSolenoid,
+            "M" => Self::Motor,
+            "TP" => Self::TestPoint,
+            "H" => Self::MountingHole,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct EngineeringValue {
+    pub resistance_ohm: Option<f64>,
+    pub capacitance_f: Option<f64>,
+    pub inductance_h: Option<f64>,
+    pub rating_v: Option<f64>,
+}
+
+fn decimal(s: &str) -> Option<f64> {
+    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return None;
+    }
+    s.parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+fn quantity(s: &str, role: ComponentRole) -> Option<f64> {
+    let units: &[&str] = match role {
+        ComponentRole::Resistor => &["Ohm", "ohm", "Ω"],
+        ComponentRole::Capacitor => &["F", "f"],
+        ComponentRole::Inductor => &["H", "h"],
+        _ => return None,
+    };
+    let s = units.iter().find_map(|u| s.strip_suffix(u)).unwrap_or(s);
+    if let Some(v) = decimal(s) {
+        return Some(v);
+    }
+    let at = s.find(|c: char| !c.is_ascii_digit() && c != '.')?;
+    let (whole, tail) = s.split_at(at);
+    let prefix = tail.chars().next()?;
+    let frac = &tail[prefix.len_utf8()..];
+    let scale = match prefix {
+        'p' => 1e-12,
+        'n' => 1e-9,
+        'u' | 'µ' | 'μ' => 1e-6,
+        'm' => 1e-3,
+        'R' | 'r' if role == ComponentRole::Resistor => 1.,
+        'K' | 'k' => 1e3,
+        'M' => 1e6,
+        'G' => 1e9,
+        _ => return None,
+    };
+    let number = if frac.is_empty() {
+        decimal(whole)?
+    } else {
+        if whole.contains('.') || !frac.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        decimal(&format!("{whole}.{frac}"))?
+    };
+    let v = number * scale;
+    v.is_finite().then_some(v)
+}
+
+impl EngineeringValue {
+    pub fn parse(value: &str, role: ComponentRole, properties: &Properties) -> Self {
+        let voltage = |s: &str| decimal(s.trim().strip_suffix(['V', 'v'])?.trim());
+        let mut parts: Vec<_> = value
+            .split(|c: char| c.is_whitespace() || c == '/')
+            .filter(|s| !s.is_empty())
+            .collect();
+        let mut rating = parts.last().and_then(|s| voltage(s));
+        if rating.is_some() {
+            parts.pop();
+        }
+        for key in ["MaxVoltage", "Voltage", "Rating"] {
+            if let Some(v) = properties
+                .get(key)
+                .and_then(|s| voltage(s).or_else(|| decimal(s.trim())))
+            {
+                rating = Some(v);
+                break;
+            }
+        }
+        let v = quantity(&parts.join(""), role);
+        Self {
+            resistance_ohm: (role == ComponentRole::Resistor).then_some(v).flatten(),
+            capacitance_f: (role == ComponentRole::Capacitor).then_some(v).flatten(),
+            inductance_h: (role == ComponentRole::Inductor).then_some(v).flatten(),
+            rating_v: rating,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NetRole {
+    Ground,
+    PowerRail,
+    I2c,
+    Usb,
+    I2cSda,
+    I2cScl,
+    UsbDp,
+    UsbDm,
+    UsbCc,
+    Clock,
+    Spi,
+    ResetOrEnable,
+    HighSpeedGeneric,
+    Signal,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VoltageSource {
+    ExplicitConfig,
+    InferredFromName,
+    Unknown,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Net {
+    pub role: NetRole,
+    pub variable_voltage: bool,
+    pub nominal_voltage_v: Option<f64>,
+    pub max_voltage_v: Option<f64>,
+    pub voltage_source: VoltageSource,
+}
+
+impl Net {
+    pub fn classify(name: &str) -> Self {
+        let leaf = name.rsplit('/').next().unwrap_or(name).to_ascii_uppercase();
+        let token = leaf
+            .rsplit('_')
+            .next()
+            .unwrap_or(&leaf)
+            .trim_start_matches('+');
+        let volts = token.split_once('V').and_then(|(int, frac)| {
+            if int.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            decimal(&format!(
+                "{int}{}{frac}",
+                if frac.is_empty() { "" } else { "." }
+            ))
+        });
+        let role = match leaf.as_str() {
+            "GND" | "AGND" | "DGND" | "PGND" | "VSS" | "0V" => NetRole::Ground,
+            "VBUS" | "VBAT" | "VIN" | "PVIN" | "V_EXT" | "VSYS" | "VCC" | "VDD" => {
+                NetRole::PowerRail
+            }
+            _ if volts.is_some() => NetRole::PowerRail,
+            _ if leaf.ends_with("SDA") => NetRole::I2cSda,
+            _ if leaf.ends_with("SCL") => NetRole::I2cScl,
+            "D+" | "USB_D+" | "USB_DP" => NetRole::UsbDp,
+            "D-" | "USB_D-" | "USB_DM" => NetRole::UsbDm,
+            _ if leaf.ends_with("CC1") || leaf.ends_with("CC2") => NetRole::UsbCc,
+            _ if leaf.contains("SPI") || matches!(token, "MISO" | "MOSI" | "SCK") => NetRole::Spi,
+            _ if leaf.contains("CLK") || leaf.contains("CLOCK") => NetRole::Clock,
+            "EN" | "RESET" | "NRST" | "RST" => NetRole::ResetOrEnable,
+            _ => NetRole::Signal,
+        };
+        Self {
+            role,
+            variable_voltage: matches!(
+                leaf.as_str(),
+                "VBUS" | "VBAT" | "VSYS" | "VIN" | "PVIN" | "V_EXT"
+            ),
+            nominal_voltage_v: volts,
+            max_voltage_v: volts,
+            voltage_source: if volts.is_some() {
+                VoltageSource::InferredFromName
+            } else {
+                VoltageSource::Unknown
+            },
+        }
+    }
+    pub fn apply_voltage(&mut self, nominal: Option<f64>, maximum: Option<f64>) {
+        if nominal.is_some() || maximum.is_some() {
+            self.voltage_source = VoltageSource::ExplicitConfig;
+            self.nominal_voltage_v = nominal.or(self.nominal_voltage_v);
+            self.max_voltage_v = maximum.or(if self.variable_voltage {
+                None
+            } else {
+                self.nominal_voltage_v
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn value_notation_and_voltage() {
+        use ComponentRole::*;
+        for (s, role, want, rating) in [
+            ("4k7", Resistor, 4700., None),
+            ("5.1K", Resistor, 5100., None),
+            ("100nF", Capacitor, 1e-7, None),
+            ("0.1u", Capacitor, 1e-7, None),
+            ("22p", Capacitor, 22e-12, None),
+            ("10µF 16V", Capacitor, 1e-5, Some(16.)),
+            ("1MΩ", Resistor, 1e6, None),
+            ("0R", Resistor, 0., None),
+            ("4u7/25V", Capacitor, 4.7e-6, Some(25.)),
+            ("4.7µH", Inductor, 4.7e-6, None),
+        ] {
+            let v = EngineeringValue::parse(s, role, &Properties::new());
+            let actual = v
+                .capacitance_f
+                .or(v.resistance_ohm)
+                .or(v.inductance_h)
+                .unwrap();
+            assert!((actual - want).abs() <= want * 1e-12, "{s}");
+            assert_eq!(v.rating_v, rating);
+        }
+        for s in ["", "NaN", "4k?", "1..2", "10µFjunk"] {
+            assert_eq!(
+                EngineeringValue::parse(s, Capacitor, &Properties::new()).capacitance_f,
+                None
+            );
+        }
+        for (n, v) in [
+            ("VDD_1V8", Some(1.8)),
+            ("+3V3", Some(3.3)),
+            ("VBUS", None),
+            ("VIN", None),
+        ] {
+            assert_eq!(Net::classify(n).max_voltage_v, v);
+        }
+    }
+}

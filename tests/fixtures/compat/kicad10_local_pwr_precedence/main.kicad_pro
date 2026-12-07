@@ -1,0 +1,16 @@
+{
+  "schematic": {
+    "top_level_sheets": [
+      {
+        "uuid": "5caed5a3-cf24-5eb9-ad17-69a1e210cecf",
+        "filename": "main.kicad_sch",
+        "name": "Root"
+      },
+      {
+        "uuid": "de2720e7-0d1f-5ad5-926a-eaf3ac288420",
+        "filename": "peer.kicad_sch",
+        "name": "Peer"
+      }
+    ]
+  }
+}

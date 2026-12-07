@@ -43,6 +43,10 @@ fn kicad_9_and_10_save_the_same_crossing() {
             .unwrap()
             .remove("kicad_version_detected");
     }
+    // Each file has different saved header lengths. All other fields must agree.
+    assert_eq!(a["diagnostics"][0]["location"]["line"], 137);
+    assert_eq!(b["diagnostics"][0]["location"]["line"], 143);
+    b["diagnostics"][0]["location"]["line"] = a["diagnostics"][0]["location"]["line"].clone();
     assert_eq!(a, b);
     assert_eq!(a["diagnostics"][0]["metrics"]["gap_length_mm"], 2.0);
     insta::assert_json_snapshot!("kicad_crossing", a["diagnostics"]);

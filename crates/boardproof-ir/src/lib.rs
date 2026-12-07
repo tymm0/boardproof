@@ -7,6 +7,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 mod copper;
+mod design;
+mod outline;
+pub use outline::ENDPOINT_SNAP_TOLERANCE_NM;
+mod semantics;
+pub use design::*;
+pub use semantics::*;
 pub mod geometry;
 mod spatial;
 pub use copper::*;
@@ -22,7 +28,9 @@ pub const NM_PER_MM: CoordNm = 1_000_000;
 pub const MAX_ARC_CHORD_ERR_NM: CoordNm = 5_000;
 
 /// A 2D point in exact integer nanometers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize,
+)]
 pub struct PointNm {
     /// X coordinate in nanometers.
     pub x: CoordNm,
@@ -89,6 +97,22 @@ impl Default for ProjectMetadata {
 pub struct DesignGraph {
     /// Project-level ingestion metadata.
     pub metadata: ProjectMetadata,
+    #[serde(default)]
+    pub components: Vec<Component>,
+    #[serde(default)]
+    pub footprints: Vec<Footprint>,
+    #[serde(default)]
+    pub nets: BTreeMap<String, Net>,
+    #[serde(default)]
+    pub settings: ProjectSettings,
+    #[serde(default)]
+    pub sync_issues: Vec<SyncIssue>,
+    #[serde(default)]
+    pub schematic_files: Vec<String>,
+    #[serde(default)]
+    pub silkscreen: Vec<SilkscreenItem>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
     /// Enabled copper layers and their physical thickness.
     #[serde(default)]
     pub stackup: Stackup,
@@ -127,6 +151,8 @@ pub struct CopperLayer {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrackSegment {
+    #[serde(default)]
+    pub source_line: Option<u32>,
     pub uuid: Option<String>,
     pub net: Option<String>,
     pub layer: String,

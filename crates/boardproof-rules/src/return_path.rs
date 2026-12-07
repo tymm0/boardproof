@@ -379,6 +379,7 @@ fn gap(
         Some(parts[0].a),
         keys,
     );
+    d.location.line = ctx.graph.tracks[parts[0].track].source_line;
     d.message = format!(
         "{} lacks connected ground on {} for {:.3} mm.",
         route.net,
@@ -473,6 +474,7 @@ fn near_edge(
                 Some(p.a),
                 ids,
             );
+            d.location.line = ctx.graph.tracks[p.track].source_line;
             d.severity = Severity::Warning;
             d.title = "High-speed trace runs near a ground-pour edge".into();
             d.message = format!(
@@ -533,6 +535,7 @@ impl VerificationEngine for ReturnPathEngine {
                     z.outline.first().and_then(|r| r.first()).copied(),
                     vec![z.id.clone()],
                 );
+                d.location.line = z.source_line;
                 d.message = if state == FillState::Unfilled {
                     format!("Ground zone on {} has no saved fill.", z.layer)
                 } else {

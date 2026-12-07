@@ -1,20 +1,45 @@
 use super::*;
 use boardproof_ir::{
-    BoardOutline, CopperGraphic, CopperZone, FillState, Pad, Via, ZonePolygon, geometry::*,
+    BoardOutline, CopperGraphic, CopperZone, FillState, Pad, PadGeometry, Via, ZonePolygon,
+    geometry::*,
 };
 use std::collections::BTreeSet;
 
 type P = PointNm;
 type Result<T> = std::result::Result<T, ParseError>;
 
-fn tag<'d>(n: Node<'d, '_>) -> &'d str {
-    n.children().next().and_then(Node::text).unwrap_or("")
+fn uuid(n: Node<'_, '_>) -> Option<String> {
+    value(n, "uuid")
+        .or_else(|| value(n, "tstamp"))
+        .map(str::to_owned)
 }
-fn scalar<'d>(n: Node<'d, '_>, i: usize) -> Option<&'d str> {
-    n.children().nth(i + 1).and_then(Node::text)
-}
-fn value<'d>(n: Node<'d, '_>, key: &str) -> Option<&'d str> {
-    child(n, key).and_then(|v| scalar(v, 0))
+fn teardrops(n: Node<'_, '_>) -> Result<Option<boardproof_ir::Teardrops>> {
+    let Some(t) = child(n, "teardrops") else {
+        return Ok(None);
+    };
+    let ratio = |key| {
+        value(t, key)
+            .map(|s| {
+                s.parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .ok_or_else(|| ParseError::at(t.span(), "invalid teardrop ratio"))
+            })
+            .transpose()
+    };
+    Ok(Some(boardproof_ir::Teardrops {
+        enabled: value(t, "enabled") == Some("yes"),
+        max_length_nm: child(t, "max_length")
+            .map(|v| dimension(v, 0))
+            .transpose()?,
+        max_width_nm: child(t, "max_width").map(|v| dimension(v, 0)).transpose()?,
+        curved_edges: value(t, "curved_edges") == Some("yes"),
+        allow_two_segments: value(t, "allow_two_segments") == Some("yes"),
+        prefer_zone_connections: value(t, "prefer_zone_connections") == Some("yes"),
+        best_length_ratio: ratio("best_length_ratio")?,
+        best_width_ratio: ratio("best_width_ratio")?,
+        filter_ratio: ratio("filter_ratio")?,
+    }))
 }
 fn nm(n: Node<'_, '_>, key: &str) -> Result<i64> {
     let v = required(n, key)?;
@@ -107,57 +132,27 @@ fn pts(n: Node<'_, '_>) -> Result<Ring> {
     Ok(path)
 }
 
-fn bezier(points: &[P]) -> Ring {
-    if points.len() != 4 {
-        return vec![];
-    }
-    // The second derivative bound controls the chord interpolation error,
-    // including curves whose control points straddle the chord.
-    let curvature = points
-        .windows(3)
-        .map(|p| {
-            libm::hypot(
-                p[0].x as f64 - 2.0 * p[1].x as f64 + p[2].x as f64,
-                p[0].y as f64 - 2.0 * p[1].y as f64 + p[2].y as f64,
-            )
-        })
-        .fold(0.0, f64::max)
-        * 6.0;
-    let count = (libm::ceil(libm::sqrt(curvature / (8.0 * 4996.0))) as usize).max(1);
-    (0..=count)
-        .map(|i| {
-            let t = i as f64 / count as f64;
-            let a = interpolate(points[0], points[1], t);
-            let b = interpolate(points[1], points[2], t);
-            let c = interpolate(points[2], points[3], t);
-            interpolate(interpolate(a, b, t), interpolate(b, c, t), t)
-        })
-        .collect()
+fn curve_controls(n: Node<'_, '_>) -> Result<[P; 4]> {
+    required(n, "pts")?
+        .children()
+        .filter(|v| v.is_list("xy"))
+        .map(point)
+        .collect::<Result<Vec<_>>>()?
+        .try_into()
+        .map_err(|_| ParseError::at(n.span(), "a cubic curve needs four control points"))
 }
-
 fn graphic_path(n: Node<'_, '_>) -> Result<Option<(Ring, bool)>> {
     let shape = tag(n).split_once('_').map(|v| v.1).unwrap_or("");
     Ok(Some(match shape {
         "line" => (vec![xy(n, "start")?, xy(n, "end")?], false),
         "arc" => (arc_points(n)?, false),
         "curve" => {
-            let points = pts(n)?;
-            if points.len() != 4 {
-                return Err(ParseError::at(
-                    n.span(),
-                    "a cubic curve needs four control points",
-                ));
-            }
-            if points.iter().any(|p| {
-                p.x.abs_diff(points[0].x) > i32::MAX as u64
-                    || p.y.abs_diff(points[0].y) > i32::MAX as u64
-            }) {
-                return Err(ParseError::at(
-                    n.span(),
-                    "curve exceeds integer clipping range",
-                ));
-            }
-            (bezier(&points), false)
+            let curve = curve_controls(n)?;
+            (
+                bezier_with_error(&curve, boardproof_ir::MAX_ARC_CHORD_ERR_NM)
+                    .map_err(|e| ParseError::at(n.span(), e))?,
+                false,
+            )
         }
         "circle" => {
             let c = xy(n, "center")?;
@@ -180,6 +175,14 @@ fn graphic_path(n: Node<'_, '_>) -> Result<Option<(Ring, bool)>> {
     }))
 }
 
+fn stroke_width(n: Node<'_, '_>) -> Result<i64> {
+    Ok(child(n, "stroke")
+        .and_then(|s| child(s, "width"))
+        .or_else(|| child(n, "width"))
+        .map(|w| length(w, 0))
+        .transpose()?
+        .unwrap_or(0))
+}
 fn painted(n: Node<'_, '_>, mut path: Ring, closed: bool) -> Result<Region> {
     let mut region = vec![];
     if closed && matches!(value(n, "fill"), Some("yes" | "solid")) {
@@ -190,12 +193,7 @@ fn painted(n: Node<'_, '_>, mut path: Ring, closed: bool) -> Result<Region> {
                 .flatten(),
         );
     }
-    let width = child(n, "stroke")
-        .and_then(|s| child(s, "width"))
-        .or_else(|| child(n, "width"))
-        .map(|w| length(w, 0))
-        .transpose()?
-        .unwrap_or(0);
+    let width = stroke_width(n)?;
     if width > 0 && !path.is_empty() {
         if closed {
             path.push(path[0]);
@@ -205,6 +203,64 @@ fn painted(n: Node<'_, '_>, mut path: Ring, closed: bool) -> Result<Region> {
     union(&region).map_err(|e| ParseError::at(n.span(), e))
 }
 
+// Keep cached glyph polygons when available. Stroke-font text without a cache
+// uses the saved height, advance and justification for its layout envelope.
+fn text_box(n: Node<'_, '_>, pose: Pose, text: &str) -> Result<Region> {
+    if let Some(cache) = child(n, "render_cache") {
+        let rings = cache
+            .children()
+            .filter(|v| v.is_list("polygon"))
+            .map(pts)
+            .collect::<Result<Vec<_>>>()?;
+        if !rings.is_empty() {
+            return Ok(rings
+                .into_iter()
+                .map(|r| r.into_iter().map(|p| pose.map(p)).collect())
+                .collect());
+        }
+    }
+    let effects = child(n, "effects");
+    let Some(size) = effects
+        .and_then(|v| child(v, "font"))
+        .and_then(|v| child(v, "size"))
+    else {
+        return Ok(vec![]);
+    };
+    let w = dimension(size, 0)?
+        .checked_mul(text.lines().map(|s| s.chars().count()).max().unwrap_or(0) as i64)
+        .ok_or(ParseError::Overflow)?;
+    let h = dimension(size, 1)?
+        .checked_mul(text.lines().count() as i64)
+        .ok_or(ParseError::Overflow)?;
+    let justify = effects.and_then(|v| child(v, "justify"));
+    let has = |s: &str| justify.is_some_and(|j| j.children().any(|v| v.text() == Some(s)));
+    let x = if has("left") {
+        0
+    } else if has("right") {
+        -w
+    } else {
+        -w / 2
+    };
+    let y = if has("top") {
+        0
+    } else if has("bottom") {
+        -h
+    } else {
+        -h / 2
+    };
+    let at = Pose::read(n)?;
+    Ok(vec![
+        [
+            P::new(x, y),
+            P::new(x + w, y),
+            P::new(x + w, y + h),
+            P::new(x, y + h),
+        ]
+        .into_iter()
+        .map(|p| place(p, pose.map(at.origin), at.angle))
+        .collect(),
+    ])
+}
 fn graphic(
     n: Node<'_, '_>,
     pose: Pose,
@@ -215,7 +271,38 @@ fn graphic(
     let Some(layer) = value(n, "layer") else {
         return Ok(());
     };
-    if layer != "Edge.Cuts" && !g.stackup.copper.contains_key(layer) {
+    let silk = matches!(layer, "F.SilkS" | "B.SilkS");
+    let hidden =
+        |v| value(v, "hide") == Some("yes") || v.children().any(|c| c.text() == Some("hide"));
+    if silk && (hidden(n) || child(n, "effects").is_some_and(hidden)) {
+        return Ok(());
+    }
+    if silk && matches!(tag(n), "gr_text" | "fp_text" | "property") {
+        let i = usize::from(!n.is_list("gr_text"));
+        g.silkscreen.push(boardproof_ir::SilkscreenItem {
+            layer: layer.into(),
+            source_line: n.span().line.try_into().ok(),
+            footprint: owner,
+            estimated_text_bounds: !child(n, "render_cache")
+                .is_some_and(|v| v.children().any(|p| p.is_list("polygon"))),
+            ink: text_box(n, pose, scalar(n, i).unwrap_or(""))?,
+            text_height_nm: child(n, "effects")
+                .and_then(|v| child(v, "font"))
+                .and_then(|v| child(v, "size"))
+                .map(|v| dimension(v, 1))
+                .transpose()?,
+            stroke_width_nm: child(n, "effects")
+                .and_then(|v| child(v, "font"))
+                .and_then(|v| child(v, "thickness"))
+                .map(|v| dimension(v, 0))
+                .transpose()?
+                .unwrap_or(0),
+            text: scalar(n, i).map(str::to_owned),
+            anchor: Some(pose.map(Pose::read(n)?.origin)),
+        });
+        return Ok(());
+    }
+    if !silk && layer != "Edge.Cuts" && !g.stackup.copper.contains_key(layer) {
         return Ok(());
     }
     let Some((path, closed)) = graphic_path(n)? else {
@@ -223,13 +310,45 @@ fn graphic(
     };
     let path: Ring = path.into_iter().map(|p| pose.map(p)).collect();
     if layer == "Edge.Cuts" {
+        if tag(n).ends_with("_curve") {
+            g.board_outline
+                .curves
+                .push(boardproof_ir::OutlineCurve::Bezier(
+                    curve_controls(n)?.map(|p| pose.map(p)),
+                ));
+        }
+        if tag(n).ends_with("_arc") {
+            g.board_outline
+                .curves
+                .push(boardproof_ir::OutlineCurve::Arc([
+                    pose.map(xy(n, "start")?),
+                    pose.map(xy(n, "mid")?),
+                    pose.map(xy(n, "end")?),
+                ]));
+        }
         if closed {
             g.board_outline.loops.push(path)
         } else if path.len() > 1 {
             g.board_outline.open_edges.push(path);
         }
     } else {
+        if silk {
+            g.silkscreen.push(boardproof_ir::SilkscreenItem {
+                layer: layer.into(),
+                source_line: n.span().line.try_into().ok(),
+                footprint: owner,
+                estimated_text_bounds: false,
+                ink: painted(n, path, closed)?,
+                text: None,
+                text_height_nm: None,
+                stroke_width_nm: stroke_width(n)?,
+                anchor: None,
+            });
+            return Ok(());
+        }
         g.copper_graphics.push(CopperGraphic {
+            uuid: uuid(n),
+            source_line: n.span().line.try_into().ok(),
             layer: layer.into(),
             net: net(n, nets)?,
             footprint: owner,
@@ -239,22 +358,28 @@ fn graphic(
     Ok(())
 }
 
-fn rounded_rect(w: i64, h: i64, r: i64) -> Ring {
+fn rounded_rect(w: i64, h: i64, r: i64, bevel: i64, corners: &[String]) -> Ring {
     let (x, y) = (w / 2, h / 2);
     let r = r.min(x).min(y).max(0);
     let mut points = Ring::new();
-    for (sx, sy, from) in [
-        (1, 1, 0.0_f64),
-        (-1, 1, 90.0),
-        (-1, -1, 180.0),
-        (1, -1, 270.0),
+    for (sx, sy, from, corner) in [
+        (1, 1, 0.0_f64, "bottom_right"),
+        (-1, 1, 90.0, "bottom_left"),
+        (-1, -1, 180.0, "top_left"),
+        (1, -1, 270.0, "top_right"),
     ] {
+        let chamfered = corners.iter().any(|c| c == corner);
+        let r = if chamfered { bevel.min(x).min(y) } else { r };
         let center = P::new(sx * (x - r), sy * (y - r));
         if r == 0 {
             points.push(center);
             continue;
         }
-        let steps = circle(P::new(0, 0), r as f64).len().div_ceil(4);
+        let steps = if chamfered {
+            1
+        } else {
+            circle(P::new(0, 0), r as f64).len().div_ceil(4)
+        };
         for i in 0..=steps {
             points.push(place(
                 P::new(r, 0),
@@ -273,42 +398,58 @@ fn oval(w: i64, h: i64) -> Ring {
     let (x, y) = ((w - h).max(0) / 2, (h - w).max(0) / 2);
     capsule(P::new(-x, -y), P::new(x, y), r as f64)
 }
-fn pad(
+fn pad_shape(
     n: Node<'_, '_>,
-    fp: Pose,
-    footprint: usize,
-    nets: &NetTable<'_>,
-    g: &DesignGraph,
-) -> Result<Pad> {
-    let local = Pose::read(n)?;
-    let center = fp.map(local.origin);
-    let orient = Pose {
-        origin: center,
-        angle: local.angle,
-    };
+    shape: &str,
+    orient: Pose,
+    offset: P,
+) -> Result<(PadGeometry, Region)> {
     let size = required(n, "size")?;
     let (w, h) = (dimension(size, 0)?, dimension(size, 1)?);
-    let shape = text_arg(n, 2)?;
-    let mut rings = match shape {
+    let ratio = |key| {
+        value(n, key)
+            .map(|v| {
+                v.parse::<f64>()
+                    .ok()
+                    .filter(|r| (0.0..=0.5).contains(r))
+                    .ok_or_else(|| ParseError::at(n.span(), format!("invalid {key}")))
+            })
+            .transpose()
+    };
+    let mut geometry = PadGeometry {
+        shape: shape.to_owned(),
+        size_nm: P::new(w, h),
+        offset_nm: offset,
+        rect_delta_nm: child(n, "rect_delta").map(point).transpose()?,
+        roundrect_ratio: ratio("roundrect_rratio")?,
+        chamfer_ratio: ratio("chamfer_ratio")?,
+        chamfer_corners: child(n, "chamfer")
+            .into_iter()
+            .flat_map(|v| v.children().skip(1))
+            .filter_map(|v| v.text().map(str::to_owned))
+            .collect(),
+        custom_anchor: child(n, "options")
+            .and_then(|v| value(v, "anchor"))
+            .map(str::to_owned),
+        custom_primitives: vec![],
+    };
+    let rings = match shape {
         "circle" => vec![circle(P::new(0, 0), w as f64 / 2.0)],
         "oval" => vec![oval(w, h)],
-        "rect" => vec![rounded_rect(w, h, 0)],
+        "rect" => vec![rounded_rect(w, h, 0, 0, &[])],
         "roundrect" => {
-            let ratio = value(n, "roundrect_rratio")
-                .unwrap_or("0")
-                .parse::<f64>()
-                .map_err(|_| ParseError::at(n.span(), "invalid corner radius ratio"))?;
+            let extent =
+                |ratio: Option<f64>| libm::round(w.min(h) as f64 * ratio.unwrap_or(0.0)) as i64;
             vec![rounded_rect(
                 w,
                 h,
-                libm::round((w.min(h) as f64) * ratio) as i64,
+                extent(geometry.roundrect_ratio),
+                extent(geometry.chamfer_ratio),
+                &geometry.chamfer_corners,
             )]
         }
         "trapezoid" => {
-            let delta = child(n, "rect_delta")
-                .map(point)
-                .transpose()?
-                .unwrap_or(P::new(0, 0));
+            let delta = geometry.rect_delta_nm.unwrap_or(P::new(0, 0));
             let (x, y, dx, dy) = (w / 2, h / 2, delta.x / 2, delta.y / 2);
             vec![vec![
                 P::new(-x - dy, -y + dx),
@@ -322,15 +463,16 @@ fn pad(
             let mut rs = vec![if circular {
                 circle(P::new(0, 0), w as f64 / 2.0)
             } else {
-                rounded_rect(w, h, 0)
+                rounded_rect(w, h, 0, 0, &[])
             }];
             if let Some(prims) = child(n, "primitives") {
                 for p in prims.children().skip(1) {
                     if let Some((path, closed)) = graphic_path(p)? {
-                        rs.extend(painted(p, path, closed)?);
+                        geometry.custom_primitives.extend(painted(p, path, closed)?);
                     }
                 }
             }
+            rs.extend(geometry.custom_primitives.iter().cloned());
             union(&rs).map_err(|e| ParseError::at(n.span(), e))?
         }
         _ => {
@@ -340,12 +482,86 @@ fn pad(
             ));
         }
     };
+    Ok((
+        geometry,
+        rings
+            .into_iter()
+            .map(|ring| {
+                ring.into_iter()
+                    .map(|p| orient.map(place(p, offset, 0.)))
+                    .collect()
+            })
+            .collect(),
+    ))
+}
+fn stack_layers<'d, 'a>(
+    n: Node<'d, 'a>,
+    layers: &[String],
+) -> Result<BTreeMap<String, Node<'d, 'a>>> {
+    let mut result = BTreeMap::new();
+    if let Some(stack) = child(n, "padstack") {
+        for row in stack.children().filter(|v| v.is_list("layer")) {
+            let key = text_arg(row, 0)?;
+            for layer in layers
+                .iter()
+                .filter(|l| *l == key || (key == "Inner" && l.starts_with("In")))
+            {
+                result.insert(layer.clone(), row);
+            }
+        }
+    }
+    Ok(result)
+}
+fn mask(region: &Region, margin: i64) -> Result<Region> {
+    if margin == 0 {
+        return Ok(region.clone());
+    }
+    let width = margin
+        .checked_abs()
+        .and_then(|v| v.checked_mul(2))
+        .filter(|v| *v <= i32::MAX.into())
+        .ok_or(ParseError::Overflow)?;
+    let mut border = vec![];
+    for ring in region.iter().filter(|r| !r.is_empty()) {
+        let mut closed = ring.clone();
+        closed.push(ring[0]);
+        border.extend(stroke(&closed, width).map_err(|_| ParseError::Overflow)?);
+    }
+    let op = if margin > 0 {
+        Boolean::Union
+    } else {
+        Boolean::Difference
+    };
+    Ok(boolean(region, &border, op)
+        .map_err(|_| ParseError::Overflow)?
+        .into_iter()
+        .flatten()
+        .collect())
+}
+fn pad(
+    n: Node<'_, '_>,
+    fp: Pose,
+    footprint: usize,
+    mask_margin: i64,
+    nets: &NetTable<'_>,
+    g: &DesignGraph,
+) -> Result<Pad> {
+    let local = Pose::read(n)?;
+    let center = fp.map(local.origin);
+    let orient = Pose {
+        origin: center,
+        angle: local.angle,
+    };
     let mut hole = vec![];
     let mut offset = P::new(0, 0);
     if let Some(drill) = child(n, "drill") {
         let start = usize::from(scalar(drill, 0) == Some("oval"));
-        let dx = dimension(drill, start)?;
-        let dy = if start == 1 {
+        let dx = if scalar(drill, start).is_some() {
+            dimension(drill, start)?
+        } else {
+            0
+        };
+        let dy = if start == 1 && scalar(drill, start + 1).is_some() {
             dimension(drill, 1 + start)?
         } else {
             dx
@@ -357,19 +573,58 @@ fn pad(
             offset = point(off)?;
         }
     }
-    for p in rings.iter_mut().flatten() {
-        *p = orient.map(place(*p, offset, 0.0));
+    let offset = child(n, "offset").map(point).transpose()?.unwrap_or(offset);
+    let (geometry, mut rings) = pad_shape(n, text_arg(n, 2)?, orient, offset)?;
+    let layers = layers(n, g);
+    let mut layer_copper = BTreeMap::new();
+    let mut layer_geometry = BTreeMap::new();
+    for (layer, row) in stack_layers(n, &layers)? {
+        let off = child(row, "offset")
+            .map(point)
+            .transpose()?
+            .unwrap_or(P::new(0, 0));
+        let (params, contour) = pad_shape(row, text_arg(required(row, "shape")?, 0)?, orient, off)?;
+        layer_geometry.insert(layer.clone(), params);
+        layer_copper.insert(layer, contour);
+    }
+    let margin = child(n, "solder_mask_margin")
+        .map(|v| length(v, 0))
+        .transpose()?
+        .unwrap_or(mask_margin);
+    let mut mask_openings = BTreeMap::new();
+    if let Some(ls) = child(n, "layers") {
+        for (side, cu) in [("F.Mask", "F.Cu"), ("B.Mask", "B.Cu")] {
+            if ls
+                .children()
+                .any(|v| v.text() == Some(side) || v.text() == Some("*.Mask"))
+            {
+                mask_openings.insert(
+                    side.into(),
+                    mask(layer_copper.get(cu).unwrap_or(&rings), margin)?,
+                );
+            }
+        }
     }
     let kind = text_arg(n, 1)?;
     if kind == "np_thru_hole" {
         rings.clear();
+        layer_copper.clear();
     }
     Ok(Pad {
+        uuid: uuid(n),
+        kind: kind.into(),
+        zone_connect: value(n, "zone_connect").and_then(|v| v.parse().ok()),
+        teardrops: teardrops(n)?,
+        source_line: n.span().line.try_into().ok(),
+        geometry,
+        layer_geometry,
+        layer_copper,
+        mask_openings,
         footprint,
         number: text_arg(n, 0)?.into(),
         center,
         net: net(n, nets)?,
-        layers: layers(n, g),
+        layers,
         plated: kind == "thru_hole",
         copper: rings,
         hole,
@@ -418,6 +673,11 @@ fn zone(n: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGraph) -> Result<()>
             FillState::Unfilled
         };
         g.zones.push(CopperZone {
+            source_line: n.span().line.try_into().ok(),
+            teardrop_type: child(n, "attr")
+                .and_then(|v| child(v, "teardrop"))
+                .and_then(|v| value(v, "type"))
+                .map(str::to_owned),
             id: id.clone(),
             layer,
             net: net(n, nets)?,
@@ -432,24 +692,99 @@ fn zone(n: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGraph) -> Result<()>
 }
 
 pub(super) fn decode(board: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGraph) -> Result<()> {
+    let default_margin = child(board, "setup")
+        .and_then(|v| child(v, "pad_to_mask_clearance"))
+        .map(|v| length(v, 0))
+        .transpose()?
+        .unwrap_or(0);
     let mut owner = 0;
     for n in board.children().skip(1) {
         match tag(n) {
             "zone" => zone(n, nets, g)?,
-            "via" => g.vias.push(Via {
-                center: xy(n, "at")?,
-                diameter_nm: nm(n, "size")?,
-                drill_nm: nm(n, "drill")?,
-                layers: layers(n, g),
-                net: net(n, nets)?,
-            }),
+            "via" => {
+                let mut ls = layers(n, g);
+                let order = |layer: &str| match layer {
+                    "F.Cu" => 0,
+                    "B.Cu" => 31,
+                    s => s
+                        .trim_start_matches("In")
+                        .trim_end_matches(".Cu")
+                        .parse::<usize>()
+                        .unwrap_or(32),
+                };
+                ls.sort_by_key(|s| order(s));
+                if let (Some(a), Some(b)) = (ls.first(), ls.last()) {
+                    let range = order(a)..=order(b);
+                    ls = g
+                        .stackup
+                        .copper
+                        .keys()
+                        .filter(|s| range.contains(&order(s)))
+                        .cloned()
+                        .collect();
+                    ls.sort_by_key(|s| order(s));
+                }
+                let layer_diameters = stack_layers(n, &ls)?
+                    .into_iter()
+                    .map(|(l, row)| Ok((l, nm(row, "size")?)))
+                    .collect::<Result<_>>()?;
+                g.vias.push(Via {
+                    uuid: uuid(n),
+                    teardrops: teardrops(n)?,
+                    source_line: n.span().line.try_into().ok(),
+                    center: xy(n, "at")?,
+                    diameter_nm: nm(n, "size")?,
+                    drill_nm: nm(n, "drill")?,
+                    layers: ls,
+                    layer_diameters,
+                    net: net(n, nets)?,
+                    remove_unused_layers: value(n, "remove_unused_layers") == Some("yes"),
+                    keep_end_layers: value(n, "keep_end_layers") == Some("yes"),
+                    zone_connections: child(n, "zone_layer_connections")
+                        .into_iter()
+                        .flat_map(|v| v.children().skip(1))
+                        .filter_map(Node::text)
+                        .map(str::to_owned)
+                        .collect(),
+                });
+            }
             "footprint" => {
                 let pose = Pose::read(n)?;
+                let props = properties(n);
+                let lib = text_arg(n, 0)?;
+                let reference = props
+                    .get("Reference")
+                    .cloned()
+                    .or_else(|| {
+                        n.children()
+                            .find(|v| v.is_list("fp_text") && scalar(*v, 0) == Some("reference"))
+                            .and_then(|v| scalar(v, 1))
+                            .map(str::to_owned)
+                    })
+                    .unwrap_or_default();
+                let board_only = lib.to_ascii_lowercase().contains("mountinghole")
+                    || lib.to_ascii_lowercase().contains("fiducial")
+                    || child(n, "attr")
+                        .is_some_and(|v| v.children().any(|x| x.text() == Some("board_only")));
+                g.footprints.push(boardproof_ir::Footprint {
+                    reference,
+                    library_id: lib.into(),
+                    uuid: uuid(n),
+                    path: value(n, "path").map(str::to_owned),
+                    inline_waiver: boardproof_ir::InlineWaiver::from_properties(&props),
+                    properties: props,
+                    source_line: n.span().line.try_into().ok(),
+                    board_only,
+                });
+                let margin = child(n, "solder_mask_margin")
+                    .map(|v| length(v, 0))
+                    .transpose()?
+                    .unwrap_or(default_margin);
                 let start = g.pads.len();
                 for item in n.children().skip(1) {
                     if item.is_list("pad") {
-                        g.pads.push(pad(item, pose, owner, nets, g)?);
-                    } else if tag(item).starts_with("fp_") {
+                        g.pads.push(pad(item, pose, owner, margin, nets, g)?);
+                    } else if tag(item).starts_with("fp_") || item.is_list("property") {
                         graphic(item, pose, Some(owner), nets, g)?;
                     }
                 }
@@ -469,13 +804,16 @@ pub(super) fn decode(board: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGra
             _ => {}
         }
     }
+    g.board_outline.inspect_edges();
     stitch(&mut g.board_outline);
+    g.board_outline.regions = boolean(&g.board_outline.loops, &[], Boolean::Normalize)
+        .map_err(|e| ParseError::at(board.span(), e))?;
     Ok(())
 }
 
 // Index endpoints in snap-sized cells; visit at most nine neighboring buckets.
 fn stitch(outline: &mut BoardOutline) {
-    const SNAP: i64 = 10_000;
+    const SNAP: i64 = boardproof_ir::ENDPOINT_SNAP_TOLERANCE_NM;
     let mut paths = std::mem::take(&mut outline.open_edges);
     let mut buckets = BTreeMap::<(i64, i64), Vec<(usize, bool, P)>>::new();
     for (id, path) in paths.iter().enumerate() {

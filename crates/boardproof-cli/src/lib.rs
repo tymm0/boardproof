@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use boardproof_config::{CliOverrides, ConfigError, EffectiveConfig, IsoDate, discover_and_load};
-use boardproof_kicad::{KicadLoadError, load_target, normalize_posix_path};
+use boardproof_kicad::{KicadLoadError, LoadMode, load_design, normalize_posix_path};
 use boardproof_report::{
     BoardStats, FailThreshold, ProjectSummary, RunStatus, TerminalOptions, build_report_v1,
     render_html_stub, render_json, render_markdown, render_sarif, render_terminal,
@@ -438,6 +438,14 @@ fn run_check<WOut: Write, WErr: Write>(
                         config_entry.display()
                     );
                 }
+                if !config_entry.is_file() {
+                    let _ = writeln!(
+                        stderr,
+                        "error: configured project entry does not exist: {}",
+                        config_entry.display()
+                    );
+                    return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
+                }
                 config_entry
             }
         }
@@ -498,51 +506,74 @@ fn run_check<WOut: Write, WErr: Write>(
 
     // 6. Load KiCad design target (strictly read-only).
     let parse_start = args.verbose.then(Instant::now);
-    let mut graph = if args.sch_only {
-        if args.verbose {
-            let _ = writeln!(
-                stderr,
-                "[verbose] --sch-only active: skipping .kicad_pcb geometry ingestion"
-            );
-        }
-        match boardproof_kicad::load_sch_only_target(&effective_target) {
-            Ok(graph) => graph,
-            Err(err) => {
-                let _ = writeln!(stderr, "error: {err}");
-                return exit_code::as_exit_code(exit_code::IO_OR_PARSE);
-            }
-        }
+    let mode = if args.sch_only {
+        LoadMode::Schematic
+    } else if args.pcb_only {
+        LoadMode::Board
     } else {
-        match load_target(&effective_target) {
-            Ok(graph) => graph,
-            Err(err) => {
-                let _ = writeln!(stderr, "error: {err}");
-                return match err {
-                    KicadLoadError::UnsupportedTarget { .. } | KicadLoadError::Ambiguous { .. } => {
-                        exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG)
-                    }
-                    KicadLoadError::TargetNotFound { .. }
-                    | KicadLoadError::Project { .. }
-                    | KicadLoadError::Io { .. }
-                    | KicadLoadError::SExpr { .. } => {
-                        exit_code::as_exit_code(exit_code::IO_OR_PARSE)
-                    }
-                };
-            }
+        LoadMode::All
+    };
+    let mut graph = match load_design(&effective_target, mode, config.variant.as_deref()) {
+        Ok(g) => g,
+        Err(e) => {
+            let _ = writeln!(stderr, "error: {e}");
+            return exit_code::as_exit_code(match e {
+                KicadLoadError::UnsupportedTarget { .. } | KicadLoadError::Ambiguous { .. } => {
+                    exit_code::USAGE_OR_CONFIG
+                }
+                _ => exit_code::IO_OR_PARSE,
+            });
         }
     };
-
-    if let Some(variant) = config.variant.as_deref() {
-        graph.metadata.variant = variant.to_owned();
+    for warning in &graph.warnings {
+        let _ = writeln!(stderr, "warning: {warning}");
+    }
+    let sheet_inputs = graph
+        .schematic_files
+        .iter()
+        .map(PathBuf::from)
+        .collect::<Vec<_>>();
+    if let Err(err) = validate_output_paths(&output_requests, &sheet_inputs) {
+        let _ = writeln!(stderr, "error: {err}");
+        return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
+    }
+    for (name, net) in &mut graph.nets {
+        if let Some(annotation) = config.nets.get(name) {
+            use boardproof_config::NetRoleConfig as ConfigRole;
+            use boardproof_kicad::NetRole;
+            if let Some(role) = annotation.role {
+                net.role = match role {
+                    ConfigRole::Power => NetRole::PowerRail,
+                    ConfigRole::Ground => NetRole::Ground,
+                    ConfigRole::Clock => NetRole::Clock,
+                    ConfigRole::Signal => NetRole::Signal,
+                    ConfigRole::DiffPair => NetRole::HighSpeedGeneric,
+                    ConfigRole::I2c => match net.role {
+                        NetRole::I2cSda | NetRole::I2cScl => net.role,
+                        _ => NetRole::I2c,
+                    },
+                    ConfigRole::Usb => match net.role {
+                        NetRole::UsbDp | NetRole::UsbDm | NetRole::UsbCc => net.role,
+                        _ => NetRole::Usb,
+                    },
+                };
+            }
+            net.apply_voltage(annotation.voltage_v, annotation.max_voltage_v);
+        }
     }
 
-    if args.pcb_only && args.verbose {
-        let _ = writeln!(
-            stderr,
-            "[verbose] --pcb-only active: skipping .kicad_sch ingestion"
-        );
+    for c in &mut graph.components {
+        if let Some(override_) = config.components.get(&c.reference) {
+            if override_.usb_c_role.is_some() {
+                c.role = boardproof_kicad::ComponentRole::UsbC;
+            }
+            if override_.inductive_load == Some(true)
+                && c.role == boardproof_kicad::ComponentRole::Unknown
+            {
+                c.role = boardproof_kicad::ComponentRole::RelayOrSolenoid;
+            }
+        }
     }
-
     let spatial = match SpatialIndex::build(&graph) {
         Ok(index) => index,
         Err(error) => {
@@ -609,7 +640,25 @@ fn run_check<WOut: Write, WErr: Write>(
     }
 
     // 9. Build canonical ReportV1.
-    let project = ProjectSummary::from_metadata(&graph.metadata, config.fab_profiles.clone());
+    let mut project = ProjectSummary::from_metadata(&graph.metadata, config.fab_profiles.clone());
+    for rule in boardproof_rules::all_rule_catalog() {
+        let reason = if graph.schematic_files.is_empty()
+            && matches!(rule.domain.as_str(), "schematic" | "cross-domain")
+        {
+            Some("missing schematic")
+        } else if graph.metadata.copper_layers == 0
+            && (rule.domain.as_str() == "pcb" || matches!(rule.id, "EE-002" | "EE-004" | "EE-012"))
+        {
+            Some("missing pcb")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            project
+                .skipped_rules
+                .insert(rule.id.to_owned(), reason.into());
+        }
+    }
     let report = build_report_v1(project, diagnostics, args.fail_on.into());
     let board_stats = BoardStats::from_graph(&graph);
     let copper_oz = infer_copper_oz_label(&graph);

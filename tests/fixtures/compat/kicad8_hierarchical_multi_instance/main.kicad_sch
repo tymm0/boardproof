@@ -1,0 +1,11 @@
+(kicad_sch (version 20231120) (generator "eeschema")
+  (uuid 5caed5a3-cf24-5eb9-ad17-69a1e210cecf) (paper "A4")
+  (lib_symbols (symbol "Test:Probe"
+      (in_bom yes) (on_board yes) (property "Reference" "R" (at 0 0 0) (effects (font (size 1 1)))) (property "Value" "Probe" (at 0 0 0) (effects (font (size 1 1))))
+      (symbol "Probe_1_1" (pin passive line (at 0 0 0) (length 0)
+        (name "~" (effects (font (size 1 1)))) (number "1" (effects (font (size 1 1))))))) )
+  (sheet (at 20 20) (size 10 10) (stroke (width 0) (type default)) (fill (color 0 0 0 0)) (uuid 7a47e28f-8505-5301-a189-2b595c33441f) (property "Sheetname" "Channel1" (at 0 0 0) (effects (font (size 1 1)))) (property "Sheetfile" "channel.kicad_sch" (at 0 0 0) (effects (font (size 1 1)))) (pin "OUT" input (at 20 20 180) (effects (font (size 1 1))) (uuid dc747319-f7e4-508e-b55a-88bb24f013e7)) (instances (project "main" (path "/5caed5a3-cf24-5eb9-ad17-69a1e210cecf" (page "2")))))
+  (global_label "RAIL1" (shape input) (at 20 20 0) (effects (font (size 1 1)) (justify left)) (uuid 0600cb2f-45f3-5864-a015-9044a867159c))
+  (sheet (at 40 20) (size 10 10) (stroke (width 0) (type default)) (fill (color 0 0 0 0)) (uuid a281ff49-ec26-59e8-aa0d-3ca08ce56347) (property "Sheetname" "Channel2" (at 0 0 0) (effects (font (size 1 1)))) (property "Sheetfile" "channel.kicad_sch" (at 0 0 0) (effects (font (size 1 1)))) (pin "OUT" input (at 40 20 180) (effects (font (size 1 1))) (uuid 3dd632ff-837d-5f7b-ba87-5bd0ecbcda27)) (instances (project "main" (path "/5caed5a3-cf24-5eb9-ad17-69a1e210cecf" (page "3")))))
+  (global_label "RAIL2" (shape input) (at 40 20 0) (effects (font (size 1 1)) (justify left)) (uuid f2a9fb38-f078-54cb-8e93-9b7a36c88a6b))
+  (sheet_instances (path "/" (page "1"))))

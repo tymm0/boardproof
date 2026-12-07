@@ -1,0 +1,3 @@
+(kicad_pcb (version 20241229) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (net 1 "BUS_PWR")
+(footprint "Test:Probe" (layer "F.Cu") (at 4 0) (path "/7f555e04-a7d2-5c19-badb-d4728d2e6246") (property "Reference" "R1" (at 0 0 0) (effects (font (size 1 1)))) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask") (net 1 "BUS_PWR")))
+(footprint "Test:Probe" (layer "F.Cu") (at 8 0) (path "/28732a36-922e-56bd-aceb-24ee1310f8a5") (property "Reference" "R2" (at 0 0 0) (effects (font (size 1 1)))) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask") (net 1 "BUS_PWR"))))
