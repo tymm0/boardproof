@@ -80,6 +80,25 @@ impl Surface {
             .as_ref()
             .map_or_else(|| contains(&self.region, p), |b| b.contains(p))
     }
+    /// Snap an already established continuous intersection to the nearest local
+    /// grid point on all participating copper. A near miss is not a contact.
+    pub fn covered_anchor(&self, rounded: PointNm, other: Option<&Self>) -> Option<PointNm> {
+        let covered = |p| self.contains(p) && other.is_none_or(|s| s.contains(p));
+        if covered(rounded) {
+            return Some(rounded);
+        }
+        (-1_i64..=1)
+            .flat_map(|dx| (-1_i64..=1).map(move |dy| (dx, dy)))
+            .filter_map(|(dx, dy)| {
+                Some((
+                    dx * dx + dy * dy,
+                    PointNm::new(rounded.x.checked_add(dx)?, rounded.y.checked_add(dy)?),
+                ))
+            })
+            .filter(|(_, p)| covered(*p))
+            .min()
+            .map(|(_, p)| p)
+    }
     pub fn intervals(&self, a: PointNm, b: PointNm) -> Vec<(f64, f64)> {
         self.boundary.as_ref().map_or_else(
             || intervals(a, b, &self.region),

@@ -107,6 +107,24 @@ fn uncached_teardrop_preserves_reference_checks_and_ordinary_fill_warnings() {
 }
 
 #[test]
+fn a_one_nanometer_gap_between_ground_islands_is_disconnected() {
+    let native =
+        include_str!("../../../tests/fixtures/rp/rp001_agnd_dgnd_domain_split/domains.kicad_pcb");
+    let board = native
+        .replace("DGND", "AGND")
+        .replace("(xy 6 ", "(xy 4.000001 ");
+    let r = board_report(&board, "", 1);
+    assert!(
+        r["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["subtype"] == "disconnected"
+                && (d["metrics"]["gap_length_mm"].as_f64().unwrap() * 1e6).round() == 1.0)
+    );
+}
+
+#[test]
 fn return_path_fixtures() {
     let cases = [
         (
@@ -507,4 +525,44 @@ fn lateral_margin_stops_at_the_endpoints_and_uses_each_covered_reference() {
             .replace("(xy 6 ", "(xy 5 ")
             .replace("(start 1 0) (end 9 0)", "(start 4.95 -1) (end 4.95 1)");
     assert_eq!(count(&domains), 1);
+}
+
+#[test]
+fn oblique_ground_bridge_with_both_ends_outside_the_search_window() {
+    let template =
+        include_str!("../../../tests/fixtures/rp/rp001_agnd_dgnd_domain_split/domains.kicad_pcb")
+            .replace("DGND", "AGND");
+    let config = "[return_path]\nmax_detour_search_mm = 8.0\nmax_detour_length_mm = 0.1";
+    for (a, b) in [
+        ("-5", "7.5"),
+        ("7.5", "-5"),
+        ("-4.999999", "7.500001"),
+        ("-5", "7.500003"),
+        ("-5", "7.500019"),
+    ] {
+        let bridge = format!(
+            r#"(segment (start -45 {a}) (end 55 {b}) (width 0.25) (layer "B.Cu") (net "AGND"))"#
+        );
+        let board = format!(
+            "{}{bridge})",
+            template.trim_end().strip_suffix(')').unwrap()
+        );
+        let r = board_report(&board, config, 1);
+        let d = r["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["rule_id"] == "RP-002")
+            .unwrap();
+        assert_eq!(d["subtype"], "exact");
+        // The shortest route meets the lower bridge edge at each vertical bank.
+        let mean = (a.parse::<f64>().unwrap() + b.parse::<f64>().unwrap()) / 2.;
+        let slope = (b.parse::<f64>().unwrap() - a.parse::<f64>().unwrap()) / 100.;
+        let expected = 2. * (mean - 0.125 * slope.hypot(1.)) + 2. * slope.hypot(1.);
+        let length = d["metrics"]["return_detour_mm"].as_f64().unwrap();
+        assert!(
+            (length - expected).abs() < 0.000004,
+            "{length} vs {expected}"
+        );
+    }
 }

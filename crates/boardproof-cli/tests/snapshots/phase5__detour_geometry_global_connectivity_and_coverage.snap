@@ -71,11 +71,11 @@ expression: cases
       "warning",
       {
         "detour_status": "exact",
-        "excess_detour_mm": 11.600788608584889,
+        "excess_detour_mm": 11.596586221204912,
         "gap_length_mm": 1.9999999999999996,
         "islands_disconnected": false,
-        "loop_area_mm2": 14.023796818803,
-        "return_detour_mm": 13.600788608584889
+        "loop_area_mm2": 14.076581614141,
+        "return_detour_mm": 13.596586221204912
       },
       3,
       null

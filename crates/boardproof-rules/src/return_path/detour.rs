@@ -162,7 +162,11 @@ impl Search<'_> {
                     let (j, c, d) = hit.data;
                     if j < id && self.contact(id, j) {
                         if let Some(p) = intersection(a, b, c, d) {
-                            points.insert(p);
+                            if let Some(site) = self.index.surfaces[id]
+                                .covered_anchor(p, Some(&self.index.surfaces[j]))
+                            {
+                                points.insert(site);
+                            }
                         }
                     }
                 }
@@ -266,20 +270,7 @@ fn on_barrel(ctx: &AnalysisContext<'_>, s: &Surface, point: P) -> bool {
 // A fractional centerline/boundary intersection is stored on the 1 nm grid.
 // Choose the nearest covered grid neighbor if rounding placed it across the edge.
 fn anchor(s: &Surface, p: P) -> P {
-    if s.contains(p) {
-        return p;
-    }
-    (-1_i64..=1)
-        .flat_map(|dx| (-1_i64..=1).map(move |dy| (dx, dy)))
-        .filter_map(|(dx, dy)| {
-            Some((
-                dx * dx + dy * dy,
-                P::new(p.x.checked_add(dx)?, p.y.checked_add(dy)?),
-            ))
-        })
-        .filter(|(_, q)| s.contains(*q))
-        .min()
-        .map_or(p, |(_, q)| q)
+    s.covered_anchor(p, None).unwrap_or(p)
 }
 fn intersection(a: P, b: P, c: P, d: P) -> Option<P> {
     let (u, v) = (orient(c, d, a), orient(c, d, b));
