@@ -41,7 +41,7 @@ fn canonicalize(path: &Path) -> Result<PathBuf, Error> {
 }
 
 impl<'a> SheetDirectory<'a> {
-    fn new(directory: &'a Path) -> Result<Self, Error> {
+    pub(super) fn new(directory: &'a Path) -> Result<Self, Error> {
         let canonical = canonicalize(if directory.as_os_str().is_empty() {
             Path::new(".")
         } else {

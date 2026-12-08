@@ -13,6 +13,7 @@ use std::{
 };
 
 mod bus;
+mod hierarchy;
 type Result<T> = std::result::Result<T, ParseError>;
 
 /// Coordinates live in one sheet instance. Only explicitly named connections
@@ -223,7 +224,6 @@ struct Sheet {
     file: PathBuf,
     path: String,
     name: String,
-    ancestors: Vec<PathBuf>,
     dnp: bool,
     in_bom: bool,
     on_board: bool,
@@ -716,7 +716,6 @@ impl Decoder<'_> {
                         file,
                         path,
                         name,
-                        ancestors: sheet.ancestors.clone(),
                         dnp: sheet.dnp || attr(n, over, "dnp", false),
                         in_bom: sheet.in_bom && attr(n, over, "in_bom", true),
                         on_board: sheet.on_board && attr(n, over, "on_board", true),
@@ -749,79 +748,42 @@ pub(super) fn load(
             } else {
                 format!("/{name}")
             },
-            ancestors: vec![],
             dnp: false,
             in_bom: true,
             on_board: true,
         })
         .collect();
-    // Bus aliases may be declared on a different root or child. Cache unique
-    // files before instantiation so every instance sees the same dictionary.
-    let mut sources = BTreeMap::new();
-    let mut resolved = BTreeMap::new();
-    let mut pending: Vec<_> = todo.iter().map(|s| s.file.clone()).collect();
-    let mut aliases = g.settings.bus_aliases.clone();
-    while let Some(reference) = pending.pop() {
-        if resolved.contains_key(&reference) {
-            continue;
-        }
-        let (canonical, file) = directory.resolve(&reference)?;
-        resolved.insert(reference, (canonical.clone(), file.clone()));
-        if sources.contains_key(&canonical) {
-            continue;
-        }
-        let source = read(&canonical)?;
-        let doc = parse(&source).map_err(|e| syntax_error(&file, e))?;
-        if let Some(root) = doc.roots().next() {
-            for n in root.children() {
-                if n.is_list("bus_alias") {
-                    let name = text_arg(n, 0).map_err(|e| syntax_error(&file, e))?;
-                    let members = required(n, "members").map_err(|e| syntax_error(&file, e))?;
-                    aliases.insert(
-                        name.into(),
-                        members
-                            .children()
-                            .skip(1)
-                            .filter_map(Node::text)
-                            .map(str::to_owned)
-                            .collect(),
-                    );
-                }
-                if n.is_list("sheet") {
-                    if let Some((_, child)) = properties(n)
-                        .into_iter()
-                        .find(|(k, _)| k.eq_ignore_ascii_case("Sheetfile"))
-                    {
-                        pending.push(file.parent().unwrap_or(Path::new(".")).join(child));
-                    }
-                }
-            }
-        }
-        sources.insert(canonical, source);
+    if todo.is_empty() {
+        return Ok(());
     }
-    let documents = sources
-        .iter()
-        .map(|(p, s)| Ok((p, parse(s).map_err(|e| syntax_error(p, e))?)))
-        .collect::<std::result::Result<BTreeMap<_, _>, KicadLoadError>>()?;
+    // Documents borrow their source buffers. Give each distinct file one
+    // stable slot, subject to the same upper bound as sheet instances.
+    let mut sources = vec![String::new(); hierarchy::INSTANCE_LIMIT];
+    let mut slots = sources.iter_mut();
+    let hierarchy = hierarchy::Hierarchy::read(
+        directory,
+        &todo,
+        g.settings.bus_aliases.clone(),
+        |canonical, file| {
+            let slot = slots
+                .next()
+                .expect("unique sheet count checked before reading");
+            *slot = read(canonical)?;
+            parse(slot).map_err(|e| syntax_error(file, e))
+        },
+        hierarchy::INSTANCE_LIMIT,
+    )?;
     let mut c = Circuit::default();
     let mut files = BTreeSet::new();
     while let Some(mut sheet) = todo.pop() {
-        let (canonical, file) = &resolved[&sheet.file];
+        let (file, doc) = &hierarchy.files[hierarchy.references[&sheet.file]];
         sheet.file = file.clone();
-        if sheet.ancestors.contains(canonical) {
-            return Err(syntax_error(
-                file,
-                ParseError::at(Span::new(1, 1, 0), "circular sheet reference"),
-            ));
-        }
-        let doc = &documents[canonical];
-        sheet.ancestors.push(canonical.clone());
         files.insert(normalize_posix_path(file));
         Decoder {
             c: &mut c,
             g,
             project,
-            aliases: &aliases,
+            aliases: &hierarchy.aliases,
             board,
         }
         .sheet(doc, sheet, &mut todo)
