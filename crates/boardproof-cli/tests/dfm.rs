@@ -384,6 +384,32 @@ fn abutting_net_tie_exempts_only_a_route_landing_on_its_own_pad() {
 }
 
 #[test]
+fn unnamed_footprints_do_not_create_blank_references() {
+    let silk = r#"(footprint "Graphic:Marker" (layer "F.Cu") (at 0 0)
+        (fp_line (start -0.1 0) (end 0.1 0) (stroke (width 0.04) (type solid)) (layer "F.SilkS")))"#;
+    let board = add_to_clean_board(silk);
+    for (design, refs) in [
+        (board.clone(), json!(["R1"])),
+        (
+            board.replace(r#"(property "Reference" "R1")"#, ""),
+            json!([]),
+        ),
+    ] {
+        let report = board_diagnostics(&design, JLC, &[8], "");
+        let ds = report["diagnostics"].as_array().unwrap();
+        assert_eq!(ds.len(), 2);
+        assert_eq!(
+            ds.iter().find(|d| d["subtype"] == "stroke_width").unwrap()["refs"],
+            json!([])
+        );
+        assert_eq!(
+            ds.iter().find(|d| d["subtype"] == "silk_to_pad").unwrap()["refs"],
+            refs
+        );
+    }
+}
+
+#[test]
 fn fully_rounded_odd_nm_lands_have_the_same_clearance_as_capsules() {
     for (width, angle) in [("0.500001", 0), ("0.700001", 90)] {
         let items = format!(

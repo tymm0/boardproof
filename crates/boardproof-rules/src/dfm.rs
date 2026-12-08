@@ -77,6 +77,7 @@ impl<'a> Site<'a> {
         severity: Severity,
         message: String,
     ) -> Diagnostic {
+        self.refs.retain(|reference| !reference.is_empty());
         for list in [&mut self.refs, &mut self.nets, &mut self.uuids] {
             list.sort();
             list.dedup()
