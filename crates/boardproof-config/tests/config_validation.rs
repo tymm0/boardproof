@@ -294,6 +294,34 @@ fn effective_limits_check_order_including_single_overrides() {
 }
 
 #[test]
+fn fab_recommendations_follow_resolved_profile_minima() {
+    let custom = include_str!("../../../tests/fixtures/dfm/profile_applicability/custom.toml");
+    let resolve = |src: &str| {
+        EffectiveConfig::resolve(
+            &load_config_from_str("config", src).unwrap(),
+            &Default::default(),
+        )
+    };
+    for (field, minimum) in [
+        ("trace_width", 0.1),
+        ("copper_spacing", 0.1),
+        ("pth_drill", 0.2),
+        ("pth_annular_ring", 0.1),
+        ("via_annular_ring", 0.1),
+    ] {
+        let base = format!("[dfm]\nfab_profile='local-4l'\n{custom}\n");
+        assert!(resolve(&base).is_ok());
+        for delta in [-0.000001, 0.0, 0.000001] {
+            let src = format!("{base}recommended_{field}_mm={:.6}\n", minimum + delta);
+            assert_eq!(resolve(&src).is_ok(), delta >= 0.0, "{field} {delta}");
+        }
+    }
+    let src = "[dfm]\nfab_profile='pcbway-2l-1oz'\n[dfm.overrides]\nmin_trace_width_mm=1.0";
+    assert!(resolve(src).is_err());
+    assert!(resolve(&format!("{src}\nrecommended_trace_width_mm=1.0")).is_ok());
+}
+
+#[test]
 fn unknown_keys_across_sections_yield_suggestions_and_exact_locations() {
     let cases = [
         (

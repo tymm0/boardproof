@@ -278,7 +278,16 @@ impl EffectiveConfig {
                     help,
                 });
             };
-            resolved_fab_profiles.push(base.with_overrides(&raw.dfm.overrides));
+            let profile = base.with_overrides(&raw.dfm.overrides);
+            if let Some(field) = profile.inverted_recommendation() {
+                return Err(ConfigError::InvalidOverride {
+                    message: format!(
+                        "profile `{trimmed}` requires recommended_{field}_mm >= min_{field}_mm"
+                    ),
+                    help: Some("Check the selected profile and [dfm.overrides].".to_owned()),
+                });
+            }
+            resolved_fab_profiles.push(profile);
             dedup_ids.push(trimmed.to_owned());
         }
 

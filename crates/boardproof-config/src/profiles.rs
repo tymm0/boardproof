@@ -157,6 +157,40 @@ impl FabProfile {
         p
     }
 
+    /// First recommended limit below the corresponding effective minimum.
+    pub(crate) fn inverted_recommendation(&self) -> Option<&'static str> {
+        [
+            (
+                "trace_width",
+                self.min_trace_width_nm,
+                self.recommended_trace_width_nm,
+            ),
+            (
+                "copper_spacing",
+                self.min_copper_spacing_nm,
+                self.recommended_copper_spacing_nm,
+            ),
+            (
+                "pth_drill",
+                self.min_pth_drill_nm,
+                self.recommended_pth_drill_nm,
+            ),
+            (
+                "pth_annular_ring",
+                self.min_pth_annular_ring_nm,
+                self.recommended_pth_annular_ring_nm,
+            ),
+            (
+                "via_annular_ring",
+                self.min_via_annular_ring_nm,
+                self.recommended_via_annular_ring_nm,
+            ),
+        ]
+        .into_iter()
+        .find(|(_, minimum, recommended)| recommended.is_some_and(|r| r < *minimum))
+        .map(|(field, _, _)| field)
+    }
+
     /// Construct a [`FabProfile`] from a user-defined `[dfm.custom_profiles.<id>]` entry.
     #[must_use]
     pub fn from_custom(id: String, custom: &CustomFabProfile) -> Self {
