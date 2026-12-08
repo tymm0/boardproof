@@ -61,6 +61,47 @@ fn assert_same_reports(before: &Reports, after: &Reports) {
 }
 
 #[test]
+fn emitted_board_and_schematic_diagnostics_round_trip_exactly() {
+    use boardproof_rules::{
+        AnalysisContext, DfmEngine, ReturnPathEngine, SemanticEngine, SpatialIndex, ThermalEngine,
+        run_engines_with_config,
+    };
+    for file in [
+        "kicad10_usb_breakout/board.kicad_pcb",
+        "kicad10_power_stage/main.kicad_sch",
+    ] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/compat")
+            .join(file);
+        let mut graph = boardproof_kicad::load_target(&path).unwrap();
+        let spatial = SpatialIndex::build(&graph).unwrap();
+        spatial.update_zone_metadata(&mut graph);
+        let ctx = AnalysisContext {
+            graph: &graph,
+            spatial: &spatial,
+            config: &Default::default(),
+            run: &Default::default(),
+        };
+        let diagnostics = run_engines_with_config(
+            &[
+                &DfmEngine,
+                &ReturnPathEngine,
+                &SemanticEngine,
+                &ThermalEngine,
+            ],
+            &ctx,
+        );
+        assert!(!diagnostics.is_empty(), "{file}");
+        for diagnostic in diagnostics {
+            let bytes = serde_json::to_vec(&diagnostic).unwrap();
+            let restored: boardproof_rules::Diagnostic = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(diagnostic, restored);
+            assert_eq!(bytes, serde_json::to_vec(&restored).unwrap());
+        }
+    }
+}
+
+#[test]
 fn rich_board_and_schematic_reports_are_byte_identical_across_thread_counts() {
     for (entry, source) in [("board.kicad_pcb", BOARD), ("main.kicad_sch", SCHEMATIC)] {
         let dir = tempfile::tempdir().unwrap();

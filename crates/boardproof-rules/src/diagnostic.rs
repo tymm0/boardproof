@@ -57,6 +57,7 @@ pub enum Confidence {
 
 /// Primary source and physical location of a diagnostic.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "LocationWire", into = "LocationWire")]
 pub struct Location {
     /// Workspace-relative POSIX path to `.kicad_pcb` or `.kicad_sch`.
     pub file: String,
@@ -74,6 +75,57 @@ pub struct Location {
     /// Exact integer nanometer Y coordinate used for canonical sorting.
     #[serde(skip)]
     pub y_nm: Option<CoordNm>,
+}
+
+// Older reports carry millimeters only. Preserve their shape when both integer
+// coordinates can be reconstructed, and carry the exact pair otherwise.
+#[derive(Serialize, Deserialize)]
+struct LocationWire {
+    file: String,
+    line: Option<u32>,
+    scope: String,
+    x_mm: Option<f64>,
+    y_mm: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    exact_nm: Option<[Option<CoordNm>; 2]>,
+}
+
+fn inferred_nm(mm: Option<f64>) -> Option<CoordNm> {
+    let mm = mm?;
+    let nm = libm::round(mm * boardproof_ir::NM_PER_MM as f64) as CoordNm;
+    (nm_to_mm(nm) == mm).then_some(nm)
+}
+
+impl From<Location> for LocationWire {
+    fn from(loc: Location) -> Self {
+        let inferred = [inferred_nm(loc.x_mm), inferred_nm(loc.y_mm)];
+        let exact = [loc.x_nm, loc.y_nm];
+        Self {
+            file: loc.file,
+            line: loc.line,
+            scope: loc.scope,
+            x_mm: loc.x_mm,
+            y_mm: loc.y_mm,
+            exact_nm: (exact != inferred).then_some(exact),
+        }
+    }
+}
+
+impl From<LocationWire> for Location {
+    fn from(wire: LocationWire) -> Self {
+        let [x_nm, y_nm] = wire
+            .exact_nm
+            .unwrap_or_else(|| [inferred_nm(wire.x_mm), inferred_nm(wire.y_mm)]);
+        Self {
+            file: wire.file,
+            line: wire.line,
+            scope: wire.scope,
+            x_mm: wire.x_mm,
+            y_mm: wire.y_mm,
+            x_nm,
+            y_nm,
+        }
+    }
 }
 
 impl Location {

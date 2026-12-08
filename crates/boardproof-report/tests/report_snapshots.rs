@@ -94,6 +94,51 @@ fn golden_report() -> ReportV1 {
 }
 
 #[test]
+fn complete_diagnostics_keep_exact_primary_and_related_coordinates() {
+    let mut d = golden_report().waived_diagnostics.remove(0);
+    let near = 1_i64 << 53;
+    d.location = Location::from_nm("board.kicad_pcb", Some(23), "F.Cu", Some(near), None);
+    let mut related = Location::from_nm(
+        "board.kicad_pcb",
+        Some(32),
+        "B.Cu",
+        Some(near + 1),
+        Some(-37),
+    );
+    assert_eq!(related.x_mm, d.location.x_mm);
+    d.related_locations.push(boardproof_rules::RelatedLocation {
+        label: "pad".into(),
+        location: related.clone(),
+    });
+    related.x_nm = None;
+    d.related_locations.push(boardproof_rules::RelatedLocation {
+        label: "legacy".into(),
+        location: related,
+    });
+    d.overlay_geometry
+        .push(boardproof_rules::OverlayPrimitive::PointMarker {
+            x_mm: 0.12345678901234567,
+            y_mm: -3.5,
+            radius_mm: 0.4,
+            label: None,
+        });
+    let bytes = serde_json::to_vec(&d).unwrap();
+    let restored: Diagnostic = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(restored, d);
+    assert_eq!(serde_json::to_vec(&restored).unwrap(), bytes);
+    let legacy: Location =
+        serde_json::from_str(r#"{"file":"old","line":1,"scope":"","x_mm":1.234567,"y_mm":null}"#)
+            .unwrap();
+    assert_eq!(legacy.x_nm, Some(1_234_567));
+    assert!(
+        serde_json::to_value(legacy)
+            .unwrap()
+            .get("exact_nm")
+            .is_none()
+    );
+}
+
+#[test]
 fn metric_tokens_round_trip_exactly() {
     use MetricValue::*;
     for value in [
