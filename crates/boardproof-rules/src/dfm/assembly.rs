@@ -307,11 +307,19 @@ fn junctions(c: &mut Check<'_, '_>) {
                         let theta = poly
                             .iter()
                             .flat_map(|r| edges(r))
-                            .filter(|&(a, b)| Curve::line(at, away).gap(Curve::line(a, b)).nm < 1.0)
-                            .map(|(a, b)| {
-                                let v = P::new(at.x + b.x - a.x, at.y + b.y - a.y);
-                                let theta = angle(away, at, v);
-                                theta.min(180.0 - theta)
+                            .filter(|&(a, b)| {
+                                boardproof_ir::geometry::segments_touch(at, away, a, b)
+                            })
+                            .flat_map(|(a, b)| [(a, b), (b, a)])
+                            // At a corner only one ray of each incident edge exists.
+                            // On the middle of an edge both directions remain available.
+                            .filter(|&(_, end)| orient(at, away, end) != 0)
+                            .map(|(start, end)| {
+                                angle(
+                                    away,
+                                    at,
+                                    P::new(at.x + end.x - start.x, at.y + end.y - start.y),
+                                )
                             })
                             .min_by(f64::total_cmp);
                         let Some(theta) = theta else { continue };

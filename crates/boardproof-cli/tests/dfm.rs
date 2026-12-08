@@ -384,6 +384,29 @@ fn abutting_net_tie_exempts_only_a_route_landing_on_its_own_pad() {
 }
 
 #[test]
+fn rectangular_pad_corners_only_have_inward_edge_rays() {
+    for (end, warn) in [
+        ("12 12", false),
+        ("8 12", false),
+        ("12 8", false),
+        ("8 8", false),
+        ("12 12.000002", true),
+    ] {
+        let layout = format!(
+            r#"(footprint "Test:Square" (layer "F.Cu") (at 10 10) (property "Reference" "TP2")
+            (pad "1" smd rect (at 0 0) (size 2 2) (layers "F.Cu" "F.Mask") (net "GNDA")))
+            (segment (start 10 10) (end {end}) (width 0.2) (layer "F.Cu") (net "GNDA"))"#
+        );
+        let report = board_diagnostics(&add_to_clean_board(&layout), JLC, &[9], "");
+        let ds = report["diagnostics"].as_array().unwrap();
+        assert_eq!(ds.len(), usize::from(warn), "{end}");
+        if warn {
+            assert_eq!(ds[0]["subtype"], "acute_pad_entry");
+        }
+    }
+}
+
+#[test]
 fn teardrops_at_drilled_terminals_require_same_layer_copper_contact() {
     let routes = r#"(segment (start 10 10) (end 12 10) (width 0.1) (layer "F.Cu") (net "GNDA"))
         (segment (start 10 10) (end 12 11) (width 0.1) (layer "F.Cu") (net "GNDA"))"#;

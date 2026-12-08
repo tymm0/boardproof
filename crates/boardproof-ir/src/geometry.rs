@@ -307,7 +307,8 @@ pub(crate) fn contains_edges(p: P, edges: impl Iterator<Item = (P, P)>) -> bool 
     inside
 }
 
-pub(crate) fn segments_touch(p: P, q: P, s: P, t: P) -> bool {
+/// Closed segments intersect, including a shared endpoint or collinear overlap.
+pub fn segments_touch(p: P, q: P, s: P, t: P) -> bool {
     let [a, b, c, d] = [
         orient(p, q, s),
         orient(p, q, t),
