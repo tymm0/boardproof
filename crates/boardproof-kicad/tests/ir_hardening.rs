@@ -135,6 +135,82 @@ fn stale_pour_cannot_verify_its_own_bridge() {
 }
 
 #[test]
+fn track_taps_follow_local_copper_under_winding_and_vertex_changes() {
+    use boardproof_ir::{CopperGraphic, CopperNode};
+    let source = USB.replacen(
+        "(segment",
+        r#"(segment (start 2 16) (end 12 16) (width 1) (layer "F.Cu") (net "TAP")) (segment"#,
+        1,
+    );
+    for zone in [false, true] {
+        for low in [15_900_000, 16_400_000] {
+            let mut ring = vec![
+                P::new(3_000_000, 18_000_000),
+                P::new(9_000_000, 18_000_000),
+                P::new(9_000_000, low),
+                P::new(8_000_000, low),
+                P::new(8_000_000, 17_500_000),
+                P::new(3_000_000, 17_500_000),
+            ];
+            let mut expected = None;
+            for _ in 0..2 {
+                let mut g = board(&source);
+                if zone {
+                    g.zones
+                        .push(patch_zone(&g, "landing", Some("TAP"), ring.clone()));
+                } else {
+                    g.copper_graphics.push(CopperGraphic {
+                        layer: "F.Cu".into(),
+                        net: Some("TAP".into()),
+                        copper: vec![ring.clone()],
+                        footprint: None,
+                        uuid: None,
+                        source_line: None,
+                    });
+                }
+                let index = SpatialIndex::build(&g).unwrap();
+                let net = &index.physical_nets["TAP"];
+                let mut points = Vec::new();
+                for e in net.edge_indices() {
+                    if matches!(net[e], CopperEdge::Contact) {
+                        let (a, b) = net.edge_endpoints(e).unwrap();
+                        for n in [a, b] {
+                            if let CopperNode::TrackPoint { at, .. } = net[n] {
+                                points.push(at);
+                            }
+                        }
+                    }
+                }
+                points.sort();
+                points.dedup();
+                assert!(!points.is_empty());
+                assert!(
+                    points
+                        .iter()
+                        .all(|p| (8_000_000..=9_000_000).contains(&p.x) && p.y == 16_000_000),
+                    "{points:?}"
+                );
+                if let Some(prev) = expected.replace(points.clone()) {
+                    assert_eq!(points, prev);
+                }
+                assert_eq!(
+                    net.edge_weights()
+                        .map(|e| if let CopperEdge::Track { length_nm, .. } = e {
+                            *length_nm
+                        } else {
+                            0
+                        })
+                        .sum::<i64>(),
+                    10_000_000
+                );
+                ring.rotate_left(2);
+                ring.reverse();
+            }
+        }
+    }
+}
+
+#[test]
 fn inner_plane_keeps_only_supported_pad_and_via_rings() {
     use boardproof_ir::{Feature, FillState};
     let src =

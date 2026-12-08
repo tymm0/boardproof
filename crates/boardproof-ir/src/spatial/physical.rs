@@ -149,9 +149,14 @@ pub(super) fn build(g: &DesignGraph, index: &SpatialIndex) -> BTreeMap<String, C
                                 .extend([interpolate(w[0], w[1], a), interpolate(w[0], w[1], b)]);
                         }
                     }
-                    if matches!(other.feature, Feature::Island | Feature::Floating) {
+                    if matches!(
+                        other.feature,
+                        Feature::Island | Feature::Floating | Feature::Graphic(_)
+                    ) {
                         if contacts.is_empty() {
-                            contacts.push(point_for(other));
+                            // Only the stroke edge meets the copper. Project actual
+                            // contact locations onto this centerline.
+                            contacts = s.copper_contacts(other);
                         }
                     } else {
                         // Shared endpoints and T taps retain their saved station even when
