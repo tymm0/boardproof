@@ -674,7 +674,14 @@ fn pad(
     })
 }
 
-fn zone(n: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGraph) -> Result<()> {
+type FallbackZones<'a> = BTreeMap<String, Vec<(&'a str, std::ops::Range<usize>)>>;
+
+fn zone<'a>(
+    n: Node<'_, 'a>,
+    nets: &NetTable<'_>,
+    g: &mut DesignGraph,
+    fallback: &mut FallbackZones<'a>,
+) -> Result<()> {
     if child(n, "keepout").is_some() {
         return Ok(());
     }
@@ -692,12 +699,22 @@ fn zone(n: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGraph) -> Result<()>
         .map(|v| length(v, 0))
         .transpose()?
         .unwrap_or(0);
-    let id = value(n, "uuid")
-        .or_else(|| value(n, "tstamp"))
-        .or_else(|| value(n, "name"))
+    let net = net(n, nets)?;
+    let layers = layers(n, g);
+    let saved_id = uuid(n).filter(|s| !s.is_empty());
+    let id = saved_id
+        .as_deref()
+        .or_else(|| value(n, "name").filter(|s| !s.is_empty()))
         .map(str::to_owned)
-        .unwrap_or_else(|| format!("zone@{}", n.span().line));
-    for layer in layers(n, g) {
+        .unwrap_or_else(|| {
+            use sha2::{Digest, Sha256};
+            // Refill and source-line shifts preserve an anonymous zone's identity.
+            let geometry = serde_json::to_vec(&(&net, &layers, &outline))
+                .expect("integer zone geometry is serializable");
+            format!("zone@{:x}", Sha256::digest(geometry))
+        });
+    let start = g.zones.len();
+    for layer in layers {
         let mut polygons = vec![];
         for p in n.children().filter(|p| p.is_list("filled_polygon")) {
             if value(p, "layer").is_some_and(|l| l != layer) {
@@ -726,13 +743,19 @@ fn zone(n: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGraph) -> Result<()>
             teardrop_type: teardrop.and_then(|v| value(v, "type")).map(str::to_owned),
             id: id.clone(),
             layer,
-            net: net(n, nets)?,
+            net: net.clone(),
             outline: outline.clone(),
             smoothing_radius_nm: smoothing,
             chamfer: fill.and_then(|v| value(v, "smoothing")) == Some("chamfer"),
             polygons,
             state,
         });
+    }
+    if saved_id.is_none() {
+        fallback
+            .entry(id)
+            .or_default()
+            .push((n.raw(), start..g.zones.len()));
     }
     Ok(())
 }
@@ -744,9 +767,10 @@ pub(super) fn decode(board: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGra
         .transpose()?
         .unwrap_or(0);
     let mut owner = 0;
+    let mut fallback = FallbackZones::new();
     for n in board.children().skip(1) {
         match tag(n) {
-            "zone" => zone(n, nets, g)?,
+            "zone" => zone(n, nets, g, &mut fallback)?,
             "via" => {
                 let mut ls = layers(n, g);
                 let order = |layer: &str| match layer {
@@ -855,6 +879,27 @@ pub(super) fn decode(board: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGra
             }
             name if name.starts_with("gr_") => graphic(n, Pose::identity(), None, nets, g)?,
             _ => {}
+        }
+    }
+    // Source order cannot decide which fill gets which ID when a legacy
+    // board has coincident anonymous zones or repeats a user-supplied name.
+    if fallback.values().any(|g| g.len() > 1) {
+        let mut used: BTreeSet<_> = g.zones.iter().map(|z| z.id.clone()).collect();
+        for (base, mut group) in fallback.into_iter().filter(|(_, g)| g.len() > 1) {
+            group.sort_unstable_by_key(|(source, _)| *source);
+            let mut suffix = 0;
+            for (_, range) in group {
+                let id = loop {
+                    suffix += 1;
+                    let id = format!("{base}#{suffix}");
+                    if used.insert(id.clone()) {
+                        break id;
+                    }
+                };
+                for zone in &mut g.zones[range] {
+                    zone.id.clone_from(&id);
+                }
+            }
         }
     }
     g.board_outline.inspect_edges();

@@ -222,3 +222,38 @@ fn outline_stitch_uses_explicit_short_edges_and_rejects_two_vertex_loops() {
     assert_eq!(g.board_outline.open_edges.len(), 1);
     assert!(g.board_outline.loops.iter().all(|r| r.len() >= 3));
 }
+
+#[test]
+fn unnamed_zone_ids_survive_reordering_and_refill() {
+    let make = |net, fill| {
+        format!(
+            r#"(zone (name "") (net "{net}") (layers "F.Cu" "B.Cu") {fill} (polygon (pts (xy 19 4) (xy 21 4) (xy 21 6))))"#
+        )
+    };
+    let a = make("GNDA", "");
+    let b = make("USB_VBUS", "(fill yes)");
+    let read = |items: &[&str]| {
+        let s = BREAKOUT.replace("(gr_text", &format!("{}\n(gr_text", items.join("\n")));
+        let g = decode(&s, String::new()).unwrap();
+        let mut ids = BTreeMap::new();
+        for zone in g
+            .zones
+            .iter()
+            .filter(|z| matches!(z.net.as_deref(), Some("GNDA" | "USB_VBUS")))
+        {
+            ids.insert(
+                (zone.id.clone(), zone.layer.clone()),
+                (zone.net.clone(), zone.state),
+            );
+        }
+        ids
+    };
+    let ids = read(&[&a, &b]);
+    assert_eq!(ids.len(), 4);
+    assert_eq!(ids, read(&[&b, &a]));
+    let refilled = make("GNDA", "(fill yes)");
+    assert!(ids.keys().eq(read(&[&refilled, &b]).keys()));
+    let repeated = read(&[&a, &refilled]);
+    assert_eq!(repeated.len(), 4);
+    assert_eq!(repeated, read(&[&refilled, &a]));
+}
