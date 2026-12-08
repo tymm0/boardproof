@@ -249,8 +249,15 @@ fn override_for<'d, 'a>(n: Option<Node<'d, 'a>>, variant: &str) -> Option<Node<'
         v.is_list("variant") && value(*v, "name").is_some_and(|s| s.eq_ignore_ascii_case(variant))
     })
 }
-fn attr(n: Node<'_, '_>, over: Option<Node<'_, '_>>, key: &str, default: bool) -> bool {
+fn attr(
+    n: Node<'_, '_>,
+    inst: Option<Node<'_, '_>>,
+    over: Option<Node<'_, '_>>,
+    key: &str,
+    default: bool,
+) -> bool {
     over.and_then(|v| value(v, key))
+        .or_else(|| inst.and_then(|v| value(v, key)))
         .or_else(|| value(n, key))
         .map_or(default, |v| v == "yes")
 }
@@ -427,7 +434,7 @@ impl Decoder<'_> {
         let val = props.get("Value").cloned().unwrap_or_default();
         let power = defs.iter().find_map(|&v| child(v, "power"));
         let on_board = sheet.on_board
-            && attr(n, over, "on_board", true)
+            && attr(n, inst, over, "on_board", true)
             && power.is_none()
             && !reference.starts_with('#');
         let role = ComponentRole::classify(&reference, lib);
@@ -449,8 +456,8 @@ impl Decoder<'_> {
             properties: props,
             reference,
             on_board,
-            exclude_from_bom: !sheet.in_bom || !attr(n, over, "in_bom", true),
-            fitted: !sheet.dnp && !attr(n, over, "dnp", false) && (on_board || !self.board),
+            exclude_from_bom: !sheet.in_bom || !attr(n, inst, over, "in_bom", true),
+            fitted: !sheet.dnp && !attr(n, inst, over, "dnp", false) && (on_board || !self.board),
             footprint: None,
             pins: vec![],
         };
@@ -710,17 +717,15 @@ impl Decoder<'_> {
                             self.c.candidates.push((id, 4, format!("{name}/{member}")));
                         }
                     }
-                    let over = override_for(
-                        instance(n, self.project, &sheet.path),
-                        &self.g.metadata.variant,
-                    );
+                    let inst = instance(n, self.project, &sheet.path);
+                    let over = override_for(inst, &self.g.metadata.variant);
                     next.push(Sheet {
                         file,
                         path,
                         name,
-                        dnp: sheet.dnp || attr(n, over, "dnp", false),
-                        in_bom: sheet.in_bom && attr(n, over, "in_bom", true),
-                        on_board: sheet.on_board && attr(n, over, "on_board", true),
+                        dnp: sheet.dnp || attr(n, inst, over, "dnp", false),
+                        in_bom: sheet.in_bom && attr(n, inst, over, "in_bom", true),
+                        on_board: sheet.on_board && attr(n, inst, over, "on_board", true),
                     });
                 }
                 _ => {}

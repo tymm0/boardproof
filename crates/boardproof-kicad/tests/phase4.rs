@@ -211,6 +211,54 @@ fn active_project_instance_wins_in_either_record_order() {
 }
 
 #[test]
+fn population_flags_resolve_per_path_and_variant_and_propagate_through_sheets() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("main.kicad_sch");
+    let main = std::fs::read_to_string(fixture(
+        "kicad8_hierarchical_multi_instance",
+        "main.kicad_sch",
+    ))
+    .unwrap();
+    let channel = std::fs::read_to_string(fixture(
+        "kicad8_hierarchical_multi_instance",
+        "channel.kicad_sch",
+    ))
+    .unwrap();
+    std::fs::write(
+        root.with_extension("kicad_pro"),
+        r#"{"schematic":{"variants":[{"name":"Prototype"}]}}"#,
+    )
+    .unwrap();
+    let path_flags = "(dnp yes) (on_board no) (in_bom no) (variant (name \"Prototype\") (dnp no) (on_board yes) (in_bom yes))";
+    for (root_text, child_text) in [
+        (
+            main.replace("(page \"2\")", &format!("(page \"2\") {path_flags}")),
+            channel.clone(),
+        ),
+        (
+            main.clone(),
+            channel.replace(
+                "(reference \"R1\")",
+                &format!("(reference \"R1\") {path_flags}"),
+            ),
+        ),
+    ] {
+        std::fs::write(&root, root_text).unwrap();
+        std::fs::write(temp.path().join("channel.kicad_sch"), child_text).unwrap();
+        for (variant, included) in [(None, false), (Some("Prototype"), true)] {
+            let graph = load_design(&root, LoadMode::Schematic, variant).unwrap();
+            for c in &graph.components {
+                let present = c.reference == "R2" || included;
+                assert_eq!(
+                    (c.fitted, c.on_board, c.exclude_from_bom),
+                    (present, present, !present)
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn normalized_links_and_net_equivalence_detect_splits() {
     let target = fixture("kicad9_tiny_tapeout_root_path", "main.kicad_pcb");
     let mut graph = load_target(&target).unwrap();
