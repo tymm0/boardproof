@@ -117,7 +117,7 @@ fn permuting_tracks_vias_and_zones_at_fixed_source_lines_preserves_every_report_
 }
 
 #[test]
-fn reversing_native_multiline_routing_preserves_findings_and_resolves_moved_locations() {
+fn reversing_native_multiline_routing_changes_only_verified_source_line_bytes() {
     let original = parse(BOARD).unwrap();
     let routed = routing_nodes(original.roots().next().unwrap());
     let mut reversed = BOARD.to_owned();
@@ -127,45 +127,63 @@ fn reversing_native_multiline_routing_preserves_findings_and_resolves_moved_loca
     }
     assert_ne!(BOARD, reversed);
     let dir = tempfile::tempdir().unwrap();
-    let report = |source| -> Value {
-        let outputs = run(dir.path(), "board.kicad_pcb", source, "1");
-        serde_json::from_slice(&outputs["report.json"]).unwrap()
-    };
-    let before = report(BOARD);
-    let mut after = report(&reversed);
-    let reordered = parse(&reversed).unwrap();
-    let new_routes = routing_nodes(reordered.roots().next().unwrap());
-    let uuids_by_line = |nodes: &[Node<'_, '_>]| -> BTreeMap<usize, String> {
-        nodes
-            .iter()
-            .map(|node| {
-                let uuid = child(*node, "uuid").children().nth(1).unwrap();
-                (node.span().line, uuid.text().unwrap().to_owned())
-            })
-            .collect()
-    };
-    let old_uuids = uuids_by_line(&routed);
-    let new_uuids = uuids_by_line(&new_routes);
-    let expected = before["diagnostics"].as_array().unwrap();
-    let actual = after["diagnostics"].as_array_mut().unwrap();
-    assert_eq!(expected.len(), actual.len());
-    for (old, new) in expected.iter().zip(actual) {
-        if old["location"]["line"] != new["location"]["line"] {
-            let old_line = old["location"]["line"].as_u64().unwrap() as usize;
-            let new_line = new["location"]["line"].as_u64().unwrap() as usize;
-            let uuid = &old_uuids[&old_line];
-            assert_eq!(uuid, &new_uuids[&new_line]);
-            assert!(
-                new["kicad_uuids"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|id| id.as_str() == Some(uuid.as_str()))
-            );
-            new["location"]["line"] = old["location"]["line"].clone();
-        }
+    let before = run(dir.path(), "board.kicad_pcb", BOARD, "1");
+    let after = run(dir.path(), "board.kicad_pcb", &reversed, "1");
+    let old_line = verify_zone_location(BOARD, &before);
+    let new_line = verify_zone_location(&reversed, &after);
+    assert_ne!(old_line, new_line);
+
+    // The zone is the only moved diagnostic anchor on this board. Replace its
+    // one rendered location, preserving all other bytes, including whitespace.
+    for (name, bytes) in &before {
+        let (prefix, suffix) = match *name {
+            "report.json" => ("\"line\": ", ","),
+            "report.sarif" => ("\"startLine\": ", "\n"),
+            "terminal" => ("  --> board.kicad_pcb:", "  ("),
+            "report.html" => ("<td>board.kicad_pcb:", " ("),
+            "report.md" => ("| `board.kicad_pcb:", "` ("),
+            _ => panic!("missing location format for {name}"),
+        };
+        let old_token = format!("{prefix}{old_line}{suffix}");
+        let new_token = format!("{prefix}{new_line}{suffix}");
+        let text = std::str::from_utf8(bytes).unwrap();
+        assert_eq!(text.matches(&old_token).count(), 1, "{name}");
+        let expected = text.replacen(&old_token, &new_token, 1);
+        assert!(
+            expected.as_bytes() == after[name],
+            "{name} changed outside the source line"
+        );
     }
-    assert_eq!(before, after);
+}
+
+fn verify_zone_location(source: &str, reports: &Reports) -> usize {
+    let doc = parse(source).unwrap();
+    let zone = child(doc.roots().next().unwrap(), "zone");
+    let uuid = child(zone, "uuid").children().nth(1).unwrap();
+    let line = 1 + source[..zone.span().offset]
+        .bytes()
+        .filter(|b| *b == b'\n')
+        .count();
+    let findings = diagnostics(reports);
+    let diagnostic = findings.iter().find(|d| d["rule_id"] == "RP-003").unwrap();
+    assert_eq!(
+        diagnostic["kicad_uuids"],
+        serde_json::json!([uuid.text().unwrap()])
+    );
+    assert_eq!(diagnostic["location"]["file"], "board.kicad_pcb");
+    assert_eq!(diagnostic["location"]["line"], line);
+
+    let sarif: Value = serde_json::from_slice(&reports["report.sarif"]).unwrap();
+    let result = sarif["runs"][0]["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["ruleId"] == "RP-003")
+        .unwrap();
+    let location = &result["locations"][0]["physicalLocation"];
+    assert_eq!(location["artifactLocation"]["uri"], "board.kicad_pcb");
+    assert_eq!(location["region"]["startLine"], line);
+    line
 }
 
 #[test]
