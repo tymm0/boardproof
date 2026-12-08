@@ -156,6 +156,61 @@ fn variants_resolve_before_classification_and_linking() {
 }
 
 #[test]
+fn active_project_instance_wins_in_either_record_order() {
+    let temp = tempfile::tempdir().unwrap();
+    let fixture_file = |f| fixture("kicad8_hierarchical_multi_instance", f);
+    let root = temp.path().join("main.kicad_sch");
+    std::fs::copy(fixture_file("main.kicad_sch"), &root).unwrap();
+    let channel = std::fs::read_to_string(fixture_file("channel.kicad_sch")).unwrap();
+    let doc = boardproof_sexpr::parse(&channel).unwrap();
+    let symbol = doc
+        .roots()
+        .next()
+        .unwrap()
+        .children()
+        .find(|n| n.is_list("symbol"))
+        .unwrap();
+    let record = symbol
+        .children()
+        .find(|n| n.is_list("instances"))
+        .unwrap()
+        .children()
+        .nth(1)
+        .unwrap()
+        .raw();
+    let old = record
+        .replace("\"main\"", "\"old\"")
+        .replace("(reference \"R", "(reference \"R9");
+    let active = record.replace("\"main\"", "\"\"");
+    let named = record.replace("(reference \"R", "(reference \"R2");
+    for (records, expected) in [
+        (vec![&old, &active], ["R1", "R2"]),
+        (vec![&active, &old], ["R1", "R2"]),
+        (vec![&old, &active, &named], ["R21", "R22"]),
+        (vec![&named, &active, &old], ["R21", "R22"]),
+    ] {
+        let records = records
+            .into_iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(
+            temp.path().join("channel.kicad_sch"),
+            channel.replace(record, &records),
+        )
+        .unwrap();
+        let g = load_target(&root).unwrap();
+        let mut refs = g
+            .components
+            .iter()
+            .map(|c| c.reference.as_str())
+            .collect::<Vec<_>>();
+        refs.sort_unstable();
+        assert_eq!(refs, expected);
+    }
+}
+
+#[test]
 fn normalized_links_and_net_equivalence_detect_splits() {
     let target = fixture("kicad9_tiny_tapeout_root_path", "main.kicad_pcb");
     let mut graph = load_target(&target).unwrap();

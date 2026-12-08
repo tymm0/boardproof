@@ -232,15 +232,17 @@ fn instance<'d, 'a>(n: Node<'d, 'a>, project: &str, path: &str) -> Option<Node<'
     let projects = child(n, "instances")?
         .children()
         .filter(|p| p.is_list("project"));
-    let select = |p: Node<'d, 'a>| {
-        p.children()
-            .find(|v| v.is_list("path") && scalar(*v, 0) == Some(path))
-    };
     projects
-        .clone()
-        .find(|p| scalar(*p, 0) == Some(project))
-        .and_then(select)
-        .or_else(|| projects.filter_map(select).next())
+        .filter_map(|p| {
+            let name = scalar(p, 0)?;
+            let entry = p
+                .children()
+                .find(|v| v.is_list("path") && scalar(*v, 0) == Some(path))?;
+            // Retain a renamed project's sole historical record as a fallback.
+            Some(((name != project, !name.is_empty(), name), entry))
+        })
+        .min_by_key(|(priority, _)| *priority)
+        .map(|(_, entry)| entry)
 }
 fn override_for<'d, 'a>(n: Option<Node<'d, 'a>>, variant: &str) -> Option<Node<'d, 'a>> {
     n?.children().find(|v| {
