@@ -359,6 +359,43 @@ const NECK: &str =
     include_str!("../../../tests/fixtures/thm/thm003_unknown_curr_split_neck/single.kicad_pcb");
 
 #[test]
+fn long_sense_tap_does_not_set_nominal_trunk_width() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        tmp.path().join("case.kicad_pro"),
+        include_str!("../../../tests/fixtures/thm/thm003_unknown_curr_split_neck/single.kicad_pro"),
+    )
+    .unwrap();
+    let tap = r#"(footprint "Package_SO:ADC" (layer "F.Cu") (at 8.75 40) (property "Reference" "U7")
+      (pad "1" smd rect (at 0 0) (size 0.6 0.6) (layers "F.Cu") (net "MOTORBUS") (pinfunction "ADC1")))
+      (segment (start 8.75 0) (end 8.75 40) (width 0.1) (layer "F.Cu") (net "MOTORBUS"))"#;
+    let board = format!("{} {tap})", NECK.trim_end().strip_suffix(')').unwrap());
+    std::fs::write(tmp.path().join("case.kicad_pcb"), board).unwrap();
+    for (cfg, subtype) in [
+        ("", "geometry_only_neckdown"),
+        ("[net_classes.Motor]\ncurrent_a=3", "series_established"),
+    ] {
+        std::fs::write(tmp.path().join("boardproof.toml"), cfg).unwrap();
+        let run = |threads| {
+            check(
+                tmp.path().to_str().unwrap(),
+                "case",
+                "THM-003",
+                None,
+                threads,
+            )
+        };
+        let r = run("1");
+        assert_eq!(r, run("8"));
+        let ds = common::checked_report(&r.1)["diagnostics"].clone();
+        assert_eq!(ds.as_array().unwrap().len(), 1);
+        assert_eq!(ds[0]["subtype"], subtype);
+        assert_eq!(ds[0]["metrics"]["nominal_width_mm"], 1.0);
+        assert_eq!(ds[0]["metrics"]["exposed_length_mm"], 1.5);
+    }
+}
+
+#[test]
 fn physical_neck_chain_survives_subdivision_overlap_and_midpoint_tap() {
     let base = NECK.lines().map(str::trim).collect::<Vec<_>>().join(" ");
     let seg = |a: &str, b: &str| {

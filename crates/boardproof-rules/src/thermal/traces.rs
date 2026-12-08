@@ -446,7 +446,9 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network, modes: &[Mode]) -> Vec<Diag
     let mut tracks = BTreeMap::<usize, Vec<_>>::new();
     let mut widths = BTreeMap::<i64, i64>::new();
     for (id, e) in net.links.iter().enumerate() {
-        if let Part::Trace { track, start } = e.part {
+        if let Part::Trace { track, start } = e.part
+            && modes[id] != Mode::Tap
+        {
             tracks.entry(track).or_default().push((start, id));
             *widths
                 .entry(c.ctx.graph.tracks[track].width_nm)
@@ -470,9 +472,6 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network, modes: &[Mode]) -> Vec<Diag
             let e = &net.links[id];
             let end = start + e.length;
             let mode = modes[id];
-            if mode == Mode::Tap {
-                continue;
-            }
             for s in &exposed[exposed.partition_point(|s| s.end <= start)..] {
                 if s.start >= end {
                     break;
