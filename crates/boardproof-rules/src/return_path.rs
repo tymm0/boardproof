@@ -545,6 +545,27 @@ fn gap(
         _ if floating > 0 => "floating_island",
         _ => "unpoured_void",
     };
+    // Saved track boundaries are editor details. Key the crossing by its directed
+    // copper gap, retaining exact nm to distinguish nearby traces in one waiver bin.
+    let mut path = Vec::new();
+    for point in std::iter::once(parts[0].a).chain(parts.iter().map(|p| p.b)) {
+        if path.last() == Some(&point) {
+            continue;
+        }
+        while let [.., a, b] = path.as_slice() {
+            if orient(*a, *b, point) != 0 || !(a.min(&point)..=a.max(&point)).contains(&b) {
+                break;
+            }
+            path.pop();
+        }
+        path.push(point);
+    }
+    let key = path
+        .iter()
+        .map(|p| format!("{},{}", p.x, p.y))
+        .collect::<Vec<_>>()
+        .join("/");
+    let track = &ctx.graph.tracks[parts[0].track];
     let mut d = diagnostic(
         ctx,
         &RULES[0],
@@ -552,7 +573,10 @@ fn gap(
         route.layer,
         route.net,
         Some(parts[0].a),
-        &Items::tracks(ctx, parts.iter().map(|p| p.track)),
+        &Items {
+            keys: vec![key],
+            uuids: track.uuid.iter().cloned().collect(),
+        },
     );
     d.location.line = ctx.graph.tracks[parts[0].track].source_line;
     d.message = format!(
@@ -587,9 +611,6 @@ fn gap(
     ] {
         d.metrics.insert(k.into(), v);
     }
-    let mut path = vec![parts[0].a];
-    path.extend(parts.iter().map(|p| p.b));
-    path.dedup();
     let mm = |p: &P| (nm_to_mm(p.x), nm_to_mm(p.y));
     let width = ctx.graph.tracks[parts[0].track].width_nm;
     d.overlay_geometry.push(OverlayPrimitive::Polyline {

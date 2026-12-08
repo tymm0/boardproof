@@ -6,7 +6,7 @@ expression: "a[\"diagnostics\"]"
   {
     "confidence": "exact",
     "engine": "rp",
-    "fingerprint": "254bdfdef8e4e5ff",
+    "fingerprint": "39efdda1799c37ac",
     "kicad_uuids": [
       "00000000-0000-4000-8000-000000000001"
     ],
@@ -39,14 +39,6 @@ expression: "a[\"diagnostics\"]"
         "points_mm": [
           [
             4.0,
-            0.0
-          ],
-          [
-            4.85,
-            0.0
-          ],
-          [
-            5.15,
             0.0
           ],
           [

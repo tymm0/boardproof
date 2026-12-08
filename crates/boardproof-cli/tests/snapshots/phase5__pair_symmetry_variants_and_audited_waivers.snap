@@ -108,8 +108,8 @@ expression: "json!({\n    \"active\":findings, \"clean\":clean[\"diagnostics\"],
     ]
   ],
   "nearby": [
-    "c86eb2cc31a78165",
-    "b6852daf9963cfa5"
+    "29cafeff44572bd3",
+    "728e47c11f33b92b"
   ],
   "scoped": [
     [

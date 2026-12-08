@@ -3,5 +3,5 @@ enabled = false
 
 [[waivers]]
 rule = "RP-001"
-fingerprint = "b6852daf9963cfa5"
+fingerprint = "728e47c11f33b92b"
 reason = "The first routed trace was measured on this revision."

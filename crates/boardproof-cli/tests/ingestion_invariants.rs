@@ -260,9 +260,21 @@ fn point(node: Node<'_, '_>) -> [i64; 2] {
 }
 
 #[test]
-#[ignore = "RP-001 includes split track UUIDs in the fingerprint and an extra collinear overlay vertex"]
 fn splitting_each_track_on_a_split_plane_preserves_complete_diagnostics() {
     assert_segmentation_invariance(SPLIT_PLANE, diagnostics);
+    let flat = one_line(SPLIT_PLANE);
+    let doc = parse(&flat).unwrap();
+    let nodes = routing_nodes(doc.roots().next().unwrap());
+    let last = nodes.last().unwrap();
+    let range = nodes[0].span().offset..last.span().offset + last.raw().len();
+    let mut declarations: Vec<_> = nodes.iter().map(|n| n.raw()).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let expected = run(dir.path(), "board.kicad_pcb", &flat, "1");
+    declarations.reverse();
+    let mut source = flat.clone();
+    source.replace_range(range, &declarations.join(" "));
+    assert_same_reports(&expected, &run(dir.path(), "board.kicad_pcb", &source, "8"));
+    assert_segmentation_invariance(&source, diagnostics);
 }
 
 #[test]
