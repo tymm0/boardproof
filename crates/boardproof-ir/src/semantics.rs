@@ -189,7 +189,7 @@ impl Net {
         });
         let role = match leaf.as_str() {
             "GND" | "AGND" | "DGND" | "PGND" | "VSS" | "0V" => NetRole::Ground,
-            "VBUS" | "VBAT" | "VIN" | "PVIN" | "V_EXT" | "VSYS" | "VCC" | "VDD" => {
+            "VBUS" | "VBAT" | "VIN" | "PVIN" | "V_EXT" | "VSYS" | "VCC" | "VDD" | "VMOT" => {
                 NetRole::PowerRail
             }
             _ if volts.is_some() => NetRole::PowerRail,

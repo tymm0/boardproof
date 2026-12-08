@@ -1,0 +1,4 @@
+[thermal]
+max_ir_drop_mv = 55
+[rules."THM-002"]
+max_refinement_sweeps = 0

@@ -1,0 +1,4 @@
+[net_classes.Motor]
+current_a=3
+[nets.MOTORBUS]
+current_a=0.5

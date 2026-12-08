@@ -1,0 +1,2 @@
+[thermal]
+parse_net_name_currents=false

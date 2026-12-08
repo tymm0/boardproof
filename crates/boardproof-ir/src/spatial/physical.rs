@@ -11,8 +11,15 @@ pub enum CopperNode {
 #[derive(Debug, Clone)]
 pub enum CopperEdge {
     Contact,
+    Barrel {
+        feature: Feature,
+        from: String,
+        to: String,
+        length_nm: i64,
+    },
     Track {
         track: usize,
+        start_nm: i64,
         length_nm: i64,
         width_nm: i64,
         layer: String,
@@ -79,7 +86,7 @@ fn station(
 pub(super) fn build(g: &DesignGraph, index: &SpatialIndex) -> BTreeMap<String, CopperGraph> {
     let mut nets = BTreeMap::<String, CopperGraph>::new();
     let mut stations = Stations::new();
-    let mut terminals = BTreeMap::new();
+    let mut barrels = BTreeMap::<Feature, Vec<(String, NodeIndex)>>::new();
     let mut nodes = BTreeMap::new();
     for (i, s) in index.surfaces.iter().enumerate() {
         let Some(name) = s.net.as_deref() else {
@@ -92,15 +99,18 @@ pub(super) fn build(g: &DesignGraph, index: &SpatialIndex) -> BTreeMap<String, C
             station(t, closest(path, *path.last().unwrap()), &mut stations, net);
         } else {
             let node = match s.feature {
-                Feature::Pad(p) if g.pads[p].plated => *terminals
-                    .entry(s.feature)
-                    .or_insert_with(|| net.add_node(CopperNode::Pad(p))),
                 Feature::Pad(p) => net.add_node(CopperNode::Pad(p)),
-                Feature::Via(v) => *terminals
-                    .entry(s.feature)
-                    .or_insert_with(|| net.add_node(CopperNode::Via(v))),
+                Feature::Via(v) => net.add_node(CopperNode::Via(v)),
                 _ => net.add_node(CopperNode::Surface(i)),
             };
+            if matches!(s.feature, Feature::Via(_))
+                || matches!(s.feature,Feature::Pad(p) if g.pads[p].plated)
+            {
+                barrels
+                    .entry(s.feature)
+                    .or_default()
+                    .push((s.layer.clone(), node));
+            }
             nodes.insert(i, node);
         }
         for j in index
@@ -136,12 +146,35 @@ pub(super) fn build(g: &DesignGraph, index: &SpatialIndex) -> BTreeMap<String, C
                             contacts.push(point_for(other));
                         }
                     } else {
-                        let contact =
-                            if matches!(other.feature, Feature::Track(_)) && !contacts.is_empty() {
-                                interpolate(contacts[0], *contacts.last().unwrap(), 0.5)
-                            } else {
-                                point_for(other)
-                            };
+                        // Shared endpoints and T taps retain their saved station even when
+                        // the finite widths overlap on either side of the junction.
+                        let junction = if let Feature::Track(other_id) = other.feature {
+                            let t = &g.tracks[t];
+                            let u = &g.tracks[other_id];
+                            [t.start, t.end]
+                                .into_iter()
+                                .find(|&p| p == u.start || p == u.end)
+                                .or_else(|| {
+                                    [u.start, u.end]
+                                        .into_iter()
+                                        .find(|&p| closest(path, p).point == p)
+                                })
+                                .or_else(|| {
+                                    [t.start, t.end].into_iter().find(|&p| {
+                                        closest(&index.centerlines[other_id], p).point == p
+                                    })
+                                })
+                        } else {
+                            None
+                        };
+                        let contact = if let Some(p) = junction {
+                            p
+                        } else if matches!(other.feature, Feature::Track(_)) && !contacts.is_empty()
+                        {
+                            interpolate(contacts[0], *contacts.last().unwrap(), 0.5)
+                        } else {
+                            point_for(other)
+                        };
                         contacts = vec![contact];
                     }
                     contacts
@@ -163,6 +196,57 @@ pub(super) fn build(g: &DesignGraph, index: &SpatialIndex) -> BTreeMap<String, C
             }
         }
     }
+    let order = |l: &str| match l {
+        "F.Cu" => 0,
+        "B.Cu" => 32,
+        _ => l
+            .trim_start_matches("In")
+            .trim_end_matches(".Cu")
+            .parse::<usize>()
+            .unwrap_or(31),
+    };
+    let mut layers: Vec<_> = g.stackup.copper.keys().collect();
+    layers.sort_by_key(|l| order(l));
+    let height = g.board_thickness_nm.filter(|&v| v > 0).unwrap_or(1_600_000);
+    for (feature, mut rings) in barrels {
+        let name = match feature {
+            Feature::Pad(i) => &g.pads[i].net,
+            Feature::Via(i) => &g.vias[i].net,
+            _ => unreachable!(),
+        };
+        let net = nets.get_mut(name.as_ref().unwrap()).unwrap();
+        rings.sort_by_key(|(l, _)| order(l));
+        // Unconnected intermediate annuli do not create electrical transitions.
+        rings.retain(|(_, n)| net.neighbors(*n).next().is_some());
+        for pair in rings.windows(2) {
+            let [(l, a), (r, b)] = pair else {
+                unreachable!()
+            };
+            let depth = |name: &String| {
+                let z = &g.stackup.layer_depth_nm;
+                if let (Some(&first), Some(&last), Some(&at)) =
+                    (z.get("F.Cu"), z.get("B.Cu"), z.get(name))
+                {
+                    if last > first {
+                        return (i128::from(at - first) * i128::from(height)
+                            / i128::from(last - first)) as i64;
+                    }
+                }
+                (layers.iter().position(|v| *v == name).unwrap() as i128 * i128::from(height)
+                    / (layers.len() - 1) as i128) as i64
+            };
+            net.add_edge(
+                *a,
+                *b,
+                CopperEdge::Barrel {
+                    feature,
+                    from: l.clone(),
+                    to: r.clone(),
+                    length_nm: depth(r) - depth(l),
+                },
+            );
+        }
+    }
     for (t, taps) in stations {
         let track = &g.tracks[t];
         let net = nets.get_mut(track.net.as_ref().unwrap()).unwrap();
@@ -179,6 +263,7 @@ pub(super) fn build(g: &DesignGraph, index: &SpatialIndex) -> BTreeMap<String, C
                     node,
                     CopperEdge::Track {
                         track: t,
+                        start_nm: start,
                         length_nm: s - start,
                         width_nm: track.width_nm,
                         layer: track.layer.clone(),

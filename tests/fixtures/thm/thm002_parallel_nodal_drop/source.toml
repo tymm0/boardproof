@@ -1,0 +1,5 @@
+[thermal]
+max_ir_drop_mv = 120.0
+
+[nets."BUS_1.5A"]
+source_refs = ["J2"]

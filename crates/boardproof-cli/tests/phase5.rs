@@ -113,6 +113,8 @@ fn pair_symmetry_variants_and_audited_waivers() {
     let d = &inline["waived_diagnostics"][0];
     assert_eq!(d["waiver"]["source"], "inline_property");
     assert_eq!(d["refs"], json!(["J1", "U1"]));
+    // The bent leg consists of two centerline segments, each sqrt(9² + 5²) mm.
+    assert_eq!(d["metrics"]["neg_length_mm"], 20.59126);
     let nearby = check(
         "waivers/nearby_clearance_no_collision",
         &["board.kicad_pcb", "--strict-waivers"],

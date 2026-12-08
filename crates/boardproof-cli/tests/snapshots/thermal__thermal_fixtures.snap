@@ -1,0 +1,440 @@
+---
+source: crates/boardproof-cli/tests/thermal.rs
+expression: results
+---
+{
+  "thm001_2a_thin_trace/board/default": [
+    [
+      "series_established",
+      "error",
+      "high",
+      [
+        "PWR_2A"
+      ],
+      {
+        "branch_current_mode": "series_established",
+        "copper_thickness_um": 35.0,
+        "current_a": 2.0,
+        "delta_t_c": 151.74,
+        "exposed_length_mm": 10.0,
+        "layer": "F.Cu",
+        "max_delta_t_c": 20.0,
+        "power_loss_w": 0.212263,
+        "required_width_mm": 0.513098,
+        "trace_width_mm": 0.15
+      }
+    ]
+  ],
+  "thm001_2a_thin_trace/board/disabled_suffix.toml": [],
+  "thm001_2a_thin_trace/wide/default": [],
+  "thm001_multibranch_bound/board/default": [
+    [
+      "upper_bound",
+      "warning",
+      "medium",
+      [
+        "RAIL_3A"
+      ],
+      {
+        "branch_current_mode": "upper_bound",
+        "copper_thickness_um": 35.0,
+        "current_a": 3.0,
+        "delta_t_c": 381.33,
+        "exposed_length_mm": 4.0,
+        "layer": "F.Cu",
+        "max_delta_t_c": 20.0,
+        "power_loss_w": 0.297704,
+        "required_width_mm": 0.897604,
+        "trace_width_mm": 0.15
+      }
+    ]
+  ],
+  "thm001_pour_seg_invariance/covered/default": [],
+  "thm001_pour_seg_invariance/narrow_pour/default": [
+    [
+      "upper_bound",
+      "warning",
+      "medium",
+      [
+        "PWR_2A"
+      ],
+      {
+        "branch_current_mode": "upper_bound",
+        "copper_thickness_um": 35.0,
+        "current_a": 2.0,
+        "delta_t_c": 151.74,
+        "exposed_length_mm": 20.0,
+        "layer": "F.Cu",
+        "max_delta_t_c": 20.0,
+        "power_loss_w": 0.424526,
+        "required_width_mm": 0.513098,
+        "trace_width_mm": 0.15
+      }
+    ]
+  ],
+  "thm001_pour_seg_invariance/short_entry/default": [],
+  "thm001_pour_seg_invariance/short_interior/default": [
+    [
+      "series_established",
+      "error",
+      "high",
+      [
+        "PWR_2A"
+      ],
+      {
+        "branch_current_mode": "series_established",
+        "copper_thickness_um": 35.0,
+        "current_a": 2.0,
+        "delta_t_c": 151.74,
+        "exposed_length_mm": 0.3,
+        "layer": "F.Cu",
+        "max_delta_t_c": 20.0,
+        "power_loss_w": 0.006368,
+        "required_width_mm": 0.513098,
+        "trace_width_mm": 0.15
+      }
+    ]
+  ],
+  "thm001_pour_seg_invariance/single/default": [
+    [
+      "series_established",
+      "error",
+      "high",
+      [
+        "PWR_2A"
+      ],
+      {
+        "branch_current_mode": "series_established",
+        "copper_thickness_um": 35.0,
+        "current_a": 2.0,
+        "delta_t_c": 151.74,
+        "exposed_length_mm": 1.0,
+        "layer": "F.Cu",
+        "max_delta_t_c": 20.0,
+        "power_loss_w": 0.021226,
+        "required_width_mm": 0.513098,
+        "trace_width_mm": 0.15
+      }
+    ]
+  ],
+  "thm001_pour_seg_invariance/split/default": [
+    [
+      "series_established",
+      "error",
+      "high",
+      [
+        "PWR_2A"
+      ],
+      {
+        "branch_current_mode": "series_established",
+        "copper_thickness_um": 35.0,
+        "current_a": 2.0,
+        "delta_t_c": 151.74,
+        "exposed_length_mm": 1.0,
+        "layer": "F.Cu",
+        "max_delta_t_c": 20.0,
+        "power_loss_w": 0.021226,
+        "required_width_mm": 0.513098,
+        "trace_width_mm": 0.15
+      }
+    ]
+  ],
+  "thm001_sense_branch_exempt/board/default": [],
+  "thm001_sense_branch_exempt/sense_pin/default": [],
+  "thm002_landmark_straddle_refine/board/bounded_pass.toml": [],
+  "thm002_landmark_straddle_refine/board/exceeds.toml": [
+    [
+      "sampled_diameter_lower_bound",
+      "warning",
+      "medium",
+      [
+        "BUS_1A"
+      ],
+      {
+        "current_a": 1.0,
+        "end_ref": "U21",
+        "path_resistance_mohm": 20.424442,
+        "resistance_mode": "sampled_diameter_lower_bound",
+        "resistance_upper_bound_mohm": 30.636663,
+        "start_ref": "U1",
+        "voltage_drop_mv": 20.424
+      }
+    ]
+  ],
+  "thm002_landmark_straddle_refine/board/refined.toml": [],
+  "thm002_landmark_straddle_refine/board/straddle.toml": [
+    [
+      "indeterminate_diameter_estimate",
+      "info",
+      "medium",
+      [
+        "BUS_1A"
+      ],
+      {
+        "current_a": 1.0,
+        "end_ref": "U21",
+        "path_resistance_mohm": 20.424442,
+        "resistance_mode": "indeterminate_diameter_estimate",
+        "resistance_upper_bound_mohm": 30.636663,
+        "start_ref": "U1",
+        "voltage_drop_mv": 20.424
+      }
+    ]
+  ],
+  "thm002_parallel_nodal_drop/connectors/default": [
+    [
+      "exact_diameter_upper_bound",
+      "warning",
+      "medium",
+      [
+        "BUS_1.5A"
+      ],
+      {
+        "current_a": 1.5,
+        "end_ref": "J2",
+        "path_resistance_mohm": 106.519629,
+        "resistance_mode": "exact_diameter_upper_bound",
+        "start_ref": "J1",
+        "voltage_drop_mv": 159.78
+      }
+    ]
+  ],
+  "thm002_parallel_nodal_drop/connectors/source.toml": [
+    [
+      "nodal_effective",
+      "warning",
+      "high",
+      [
+        "BUS_1.5A"
+      ],
+      {
+        "current_a": 1.5,
+        "end_ref": "J1",
+        "path_resistance_mohm": 106.519629,
+        "resistance_mode": "nodal_effective",
+        "start_ref": "J2",
+        "voltage_drop_mv": 159.78
+      }
+    ]
+  ],
+  "thm002_parallel_nodal_drop/multiple_loads/measure.toml": [
+    [
+      "single_path_upper_bound",
+      "warning",
+      "medium",
+      [
+        "BUS_1A"
+      ],
+      {
+        "current_a": 1.0,
+        "end_ref": "U1",
+        "path_resistance_mohm": 10.212221,
+        "resistance_mode": "single_path_upper_bound",
+        "start_ref": "J1",
+        "voltage_drop_mv": 10.212
+      }
+    ]
+  ],
+  "thm002_parallel_nodal_drop/parallel/default": [],
+  "thm002_parallel_nodal_drop/parallel/measure.toml": [
+    [
+      "nodal_effective",
+      "warning",
+      "high",
+      [
+        "BUS_1.5A"
+      ],
+      {
+        "current_a": 1.5,
+        "end_ref": "U1",
+        "path_resistance_mohm": 50.853056,
+        "resistance_mode": "nodal_effective",
+        "start_ref": "J1",
+        "voltage_drop_mv": 76.2795
+      }
+    ]
+  ],
+  "thm002_parallel_nodal_drop/single/default": [
+    [
+      "nodal_effective",
+      "warning",
+      "high",
+      [
+        "BUS_1.5A"
+      ],
+      {
+        "current_a": 1.5,
+        "end_ref": "U1",
+        "path_resistance_mohm": 106.519629,
+        "resistance_mode": "nodal_effective",
+        "start_ref": "J1",
+        "voltage_drop_mv": 159.78
+      }
+    ]
+  ],
+  "thm002_parallel_nodal_drop/unknown_source/measure.toml": [
+    [
+      "exact_diameter_upper_bound",
+      "warning",
+      "medium",
+      [
+        "BUS_1A"
+      ],
+      {
+        "current_a": 1.0,
+        "end_ref": "U1",
+        "path_resistance_mohm": 10.212221,
+        "resistance_mode": "exact_diameter_upper_bound",
+        "start_ref": "U3",
+        "voltage_drop_mv": 10.212
+      }
+    ]
+  ],
+  "thm003_unknown_curr_split_neck/board/adequate.toml": [],
+  "thm003_unknown_curr_split_neck/board/class.toml": [
+    [
+      "series_established",
+      "error",
+      "high",
+      [
+        "MOTORBUS"
+      ],
+      {
+        "branch_current_mode": "series_established",
+        "copper_thickness_um": 35.0,
+        "current_a": 3.0,
+        "delta_t_c": 237.38,
+        "exposed_length_mm": 1.5,
+        "layer": "F.Cu",
+        "max_delta_t_c": 20.0,
+        "nominal_width_mm": 1.0,
+        "required_width_mm": 0.897604,
+        "trace_width_mm": 0.2
+      }
+    ]
+  ],
+  "thm003_unknown_curr_split_neck/board/default": [
+    [
+      "geometry_only_neckdown",
+      "warning",
+      "medium",
+      [
+        "MOTORBUS"
+      ],
+      {
+        "copper_thickness_um": 35.0,
+        "exposed_length_mm": 1.5,
+        "layer": "F.Cu",
+        "nominal_width_mm": 1.0,
+        "trace_width_mm": 0.2
+      }
+    ]
+  ],
+  "thm003_unknown_curr_split_neck/clean/default": [],
+  "thm003_unknown_curr_split_neck/single/default": [
+    [
+      "geometry_only_neckdown",
+      "warning",
+      "medium",
+      [
+        "MOTORBUS"
+      ],
+      {
+        "copper_thickness_um": 35.0,
+        "exposed_length_mm": 1.5,
+        "layer": "F.Cu",
+        "nominal_width_mm": 1.0,
+        "trace_width_mm": 0.2
+      }
+    ]
+  ],
+  "thm004_series_down_and_back_vias/board/default": [
+    [
+      "series_established",
+      "error",
+      "high",
+      [
+        "RAIL_3A"
+      ],
+      {
+        "branch_current_mode": "series_established",
+        "cluster_capacity_a": 2.170699,
+        "current_a": 3.0,
+        "plating_um": 20.0,
+        "recommended_via_count": 2,
+        "via_count": 1,
+        "via_drill_mm": 0.3
+      }
+    ],
+    [
+      "series_established",
+      "error",
+      "high",
+      [
+        "RAIL_3A"
+      ],
+      {
+        "branch_current_mode": "series_established",
+        "cluster_capacity_a": 2.170699,
+        "current_a": 3.0,
+        "plating_um": 20.0,
+        "recommended_via_count": 2,
+        "via_count": 1,
+        "via_drill_mm": 0.3
+      }
+    ]
+  ],
+  "thm004_single_via_3a/board/default": [
+    [
+      "series_established",
+      "error",
+      "high",
+      [
+        "RAIL_3A"
+      ],
+      {
+        "branch_current_mode": "series_established",
+        "cluster_capacity_a": 2.170699,
+        "current_a": 3.0,
+        "plating_um": 20.0,
+        "recommended_via_count": 2,
+        "via_count": 1,
+        "via_drill_mm": 0.3
+      }
+    ]
+  ],
+  "thm004_single_via_3a/parallel/default": [],
+  "thm004_single_via_3a/parallel/heavy.toml": [
+    [
+      "series_established",
+      "error",
+      "high",
+      [
+        "RAIL_3A"
+      ],
+      {
+        "branch_current_mode": "series_established",
+        "cluster_capacity_a": 5.535283,
+        "current_a": 6.0,
+        "plating_um": 20.0,
+        "recommended_via_count": 4,
+        "via_count": 3,
+        "via_drill_mm": 0.3
+      }
+    ]
+  ],
+  "thm004_single_via_3a/sense_via/default": [],
+  "thm005_unannotated_power/board/declared.toml": [],
+  "thm005_unannotated_power/board/default": [
+    [
+      "unannotated_power_rails",
+      "info",
+      "medium",
+      [
+        "VIN",
+        "VMOT"
+      ],
+      {}
+    ]
+  ]
+}

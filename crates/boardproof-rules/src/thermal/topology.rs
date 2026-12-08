@@ -1,0 +1,400 @@
+use super::*;
+use boardproof_ir::{ComponentRole as Role, CopperEdge, CopperGraph, CopperNode, Feature};
+use petgraph::{unionfind::UnionFind, visit::EdgeRef};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(super) enum Mode {
+    Tap,
+    Bound,
+    Series,
+}
+impl Mode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Series => "series_established",
+            Self::Bound => "upper_bound",
+            Self::Tap => "high_impedance_tap",
+        }
+    }
+    pub fn severity(self) -> Severity {
+        if self == Self::Series {
+            Severity::Error
+        } else {
+            Severity::Warning
+        }
+    }
+    pub fn confidence(self) -> Confidence {
+        if self == Self::Series {
+            Confidence::High
+        } else {
+            Confidence::Medium
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Terminal {
+    Connector,
+    Source,
+    Load,
+    Tap,
+}
+pub(super) struct Terminals<'a> {
+    graph: &'a boardproof_ir::DesignGraph,
+    pins: BTreeMap<(usize, &'a str), (&'a boardproof_ir::Component, &'a boardproof_ir::Pin)>,
+}
+impl<'a> Terminals<'a> {
+    pub fn new(g: &'a boardproof_ir::DesignGraph) -> Self {
+        let mut pins = BTreeMap::new();
+        for c in &g.components {
+            if let Some(i) = c.footprint {
+                for p in &c.pins {
+                    pins.insert((i, p.number.as_str()), (c, p));
+                }
+            }
+        }
+        Self { graph: g, pins }
+    }
+    fn role(&self, i: usize, sources: &[String]) -> Terminal {
+        let p = &self.graph.pads[i];
+        let fp = &self.graph.footprints[p.footprint];
+        if sources.contains(&fp.reference) {
+            return Terminal::Source;
+        }
+        let linked = self.pins.get(&(p.footprint, p.number.as_str()));
+        let role = linked.map_or_else(
+            || Role::classify(&fp.reference, &fp.library_id),
+            |(c, _)| c.role,
+        );
+        let pin = linked
+            .map(|(_, p)| p.name.as_str())
+            .filter(|name| !name.is_empty())
+            .or(p.pin_function.as_deref())
+            .unwrap_or_default()
+            .to_ascii_uppercase();
+        let battery = fp.reference.starts_with("BT")
+            || fp.library_id.to_ascii_lowercase().contains("battery");
+        if sources.is_empty()
+            && (battery
+                || linked
+                    .map(|(_, p)| p.electrical_type.as_str())
+                    .filter(|ty| !ty.is_empty())
+                    .or(p.pin_type.as_deref())
+                    == Some("power_out")
+                || (role == Role::Regulator && matches!(pin.as_str(), "OUT" | "VOUT" | "VO")))
+        {
+            return Terminal::Source;
+        }
+        let passive_tap = match role {
+            // A low-ohmic shunt, fuse resistor or series load can carry rail current.
+            Role::Resistor => {
+                linked
+                    .and_then(|(c, _)| c.value.resistance_ohm)
+                    .is_some_and(|r| r >= 1000.0)
+                    || fp
+                        .properties
+                        .get("Value")
+                        .and_then(|v| {
+                            boardproof_ir::EngineeringValue::parse(
+                                v,
+                                Role::Resistor,
+                                &fp.properties,
+                            )
+                            .resistance_ohm
+                        })
+                        .is_some_and(|r| r >= 1000.0)
+            }
+            Role::TestPoint | Role::Capacitor | Role::MountingHole => true,
+            _ => false,
+        };
+        if passive_tap
+            || linked.is_some_and(|(c, _)| !c.fitted)
+            || matches!(pin.as_str(), "FB" | "VSENSE" | "SENSE" | "VFB")
+            || pin.starts_with("ADC")
+        {
+            Terminal::Tap
+        } else if sources.is_empty() && matches!(role, Role::Connector | Role::UsbC) {
+            Terminal::Connector
+        } else {
+            Terminal::Load
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Part {
+    Trace { track: usize, start: i64 },
+    Barrel { via: usize, from: usize, to: usize },
+    PlatedPad,
+}
+pub(super) struct Link {
+    pub ends: [usize; 2],
+    pub part: Part,
+    pub length: i64,
+    pub area: f64,
+    pub k: f64,
+}
+pub(super) struct Network {
+    pub links: Vec<Link>,
+    pub pads: Vec<(usize, usize, Terminal)>,
+    pub nodes: usize,
+}
+impl Network {
+    pub fn build(
+        ctx: &AnalysisContext<'_>,
+        raw: &CopperGraph,
+        term: &Terminals<'_>,
+        sources: &[String],
+    ) -> Self {
+        let mut joints = UnionFind::new(raw.node_count());
+        for e in raw.edge_references() {
+            if matches!(e.weight(), CopperEdge::Contact) {
+                joints.union(e.source().index(), e.target().index());
+            }
+        }
+        let mut roots = BTreeMap::new();
+        let mut node = |i: usize| {
+            let next = roots.len();
+            *roots.entry(joints.find(i)).or_insert(next)
+        };
+        let mut pads = vec![];
+        let mut seen = BTreeSet::new();
+        for i in raw.node_indices() {
+            if let CopperNode::Pad(p) = raw[i] {
+                if raw.neighbors(i).next().is_some() && seen.insert(p) {
+                    pads.push((node(i.index()), p, term.role(p, sources)));
+                }
+            }
+        }
+        // Account for unconnected terminals as well. A missing load connection
+        // must not establish full rail current on a different component.
+        for i in raw.node_indices() {
+            if let CopperNode::Pad(p) = raw[i] {
+                if seen.insert(p) {
+                    pads.push((node(i.index()), p, term.role(p, sources)))
+                }
+            }
+        }
+        // A lone connector can supply known loads. With several connectors, direction
+        // is ambiguous unless the design identifies a supply such as a regulator.
+        let connector_footprints: BTreeSet<_> = pads
+            .iter()
+            .filter(|p| p.2 == Terminal::Connector)
+            .map(|p| ctx.graph.pads[p.1].footprint)
+            .collect();
+        let connector_supplies = connector_footprints.len() == 1
+            && pads.iter().any(|p| p.2 == Terminal::Load)
+            && !pads.iter().any(|p| p.2 == Terminal::Source);
+        for (_, _, terminal) in &mut pads {
+            if *terminal == Terminal::Connector {
+                *terminal = if connector_supplies {
+                    Terminal::Source
+                } else {
+                    Terminal::Load
+                };
+            }
+        }
+        let mut links = vec![];
+        for edge in raw.edge_references() {
+            let (part, length, area, k) = match edge.weight() {
+                CopperEdge::Contact => continue,
+                CopperEdge::Track {
+                    track,
+                    start_nm,
+                    length_nm,
+                    width_nm,
+                    thickness_nm,
+                    layer,
+                } => {
+                    if *thickness_nm <= 0 {
+                        continue;
+                    }
+                    let k = if matches!(layer.as_str(), "F.Cu" | "B.Cu") {
+                        ctx.config.thermal.k_external
+                    } else {
+                        ctx.config.thermal.k_internal
+                    };
+                    (
+                        Part::Trace {
+                            track: *track,
+                            start: *start_nm,
+                        },
+                        *length_nm,
+                        physics::trace_area(*width_nm, *thickness_nm),
+                        k,
+                    )
+                }
+                CopperEdge::Barrel {
+                    feature,
+                    length_nm,
+                    from,
+                    to,
+                } => match *feature {
+                    Feature::Via(i) => {
+                        let v = &ctx.graph.vias[i];
+                        let pos = |layer: &str| v.layers.iter().position(|l| l == layer).unwrap();
+                        (
+                            Part::Barrel {
+                                via: i,
+                                from: pos(from),
+                                to: pos(to),
+                            },
+                            *length_nm,
+                            physics::barrel_area(v.drill_nm, ctx.config.default_via_plating_um),
+                            physics::K_VIA,
+                        )
+                    }
+                    Feature::Pad(_) => (Part::PlatedPad, 0, 1.0, physics::K_VIA),
+                    _ => unreachable!(),
+                },
+            };
+            links.push(Link {
+                ends: [node(edge.source().index()), node(edge.target().index())],
+                part,
+                length,
+                area,
+                k,
+            });
+        }
+        Self {
+            links,
+            pads,
+            nodes: roots.len(),
+        }
+    }
+    pub fn counts(&self) -> Vec<Counts> {
+        let mut result = vec![Counts::default(); self.nodes];
+        for &(n, _, role) in &self.pads {
+            result[n].add_role(role)
+        }
+        result
+    }
+}
+#[derive(Clone, Copy, Default)]
+pub(super) struct Counts {
+    sources: usize,
+    loads: usize,
+    taps: usize,
+}
+impl Counts {
+    pub fn add(&mut self, c: Self) {
+        self.sources += c.sources;
+        self.loads += c.loads;
+        self.taps += c.taps
+    }
+    fn minus(self, b: Self) -> Self {
+        Self {
+            sources: self.sources - b.sources,
+            loads: self.loads - b.loads,
+            taps: self.taps - b.taps,
+        }
+    }
+    fn add_role(&mut self, r: Terminal) {
+        match r {
+            Terminal::Source => self.sources += 1,
+            Terminal::Load | Terminal::Connector => self.loads += 1,
+            Terminal::Tap => self.taps += 1,
+        }
+    }
+    fn only_taps(self) -> bool {
+        self.sources + self.loads == 0 && self.taps > 0
+    }
+}
+/// Iterative low-link traversal. Counts on either side of a bridge prove which
+/// terminals lose supply. Edge IDs distinguish a second parallel edge from its parent.
+pub(super) fn modes(counts: &[Counts], edges: &[[usize; 2]]) -> Vec<Mode> {
+    let n = counts.len();
+    let mut adj = vec![vec![]; n];
+    for (i, &[a, b]) in edges.iter().enumerate() {
+        adj[a].push((b, i));
+        adj[b].push((a, i));
+    }
+    let mut total = Counts::default();
+    for &c in counts {
+        total.add(c)
+    }
+    let mut sums = counts.to_vec();
+    let mut time = 0;
+    let mut disc = vec![usize::MAX; n];
+    let mut low = vec![0; n];
+    let mut parent = vec![None; n];
+    let mut result = vec![Mode::Bound; edges.len()];
+    let mut order = vec![];
+    let mut end = vec![0; n];
+    let mut tap_ranges = vec![0isize; n + 1];
+    for root in 0..n {
+        if disc[root] != usize::MAX {
+            continue;
+        }
+        let mut bridges = vec![];
+        disc[root] = time;
+        low[root] = time;
+        time += 1;
+        order.push(root);
+        let mut stack = vec![(root, 0)];
+        while let Some((u, next)) = stack.last_mut() {
+            let u = *u;
+            if let Some(&(v, e)) = adj[u].get(*next) {
+                *next += 1;
+                if parent[u].is_some_and(|(_, edge)| edge == e) {
+                    continue;
+                }
+                if disc[v] == usize::MAX {
+                    parent[v] = Some((u, e));
+                    disc[v] = time;
+                    low[v] = time;
+                    time += 1;
+                    order.push(v);
+                    stack.push((v, 0));
+                } else {
+                    low[u] = low[u].min(disc[v])
+                }
+            } else {
+                stack.pop();
+                end[u] = time;
+                if let Some((p, e)) = parent[u] {
+                    if low[u] > disc[p] {
+                        bridges.push((e, u))
+                    }
+                    low[p] = low[p].min(low[u]);
+                    let s = sums[u];
+                    sums[p].add(s);
+                }
+            }
+        }
+        let component = sums[root];
+        for (e, v) in bridges {
+            let a = sums[v];
+            let b = component.minus(a);
+            let mark = |ranges: &mut [isize], start: usize, stop: usize| {
+                ranges[start] += 1;
+                ranges[stop] -= 1
+            };
+            if a.only_taps() || b.only_taps() {
+                result[e] = Mode::Tap;
+                if a.only_taps() {
+                    mark(&mut tap_ranges, disc[v], end[v])
+                }
+                if b.only_taps() {
+                    mark(&mut tap_ranges, disc[root], disc[v]);
+                    mark(&mut tap_ranges, end[v], end[root])
+                }
+            } else if total.sources > 0
+                && total.loads > 0
+                && ((a.sources == total.sources && b.loads == total.loads)
+                    || (b.sources == total.sources && a.loads == total.loads))
+            {
+                result[e] = Mode::Series;
+            }
+        }
+    }
+    let mut depth = 0;
+    for (i, &node) in order.iter().enumerate() {
+        depth += tap_ranges[i];
+        if depth > 0 {
+            for &(_, edge) in &adj[node] {
+                result[edge] = Mode::Tap
+            }
+        }
+    }
+    result
+}

@@ -63,6 +63,10 @@ pub struct Pad {
     pub source_line: Option<u32>,
     pub footprint: usize,
     pub number: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin_function: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin_type: Option<String>,
     pub center: PointNm,
     pub layers: Vec<String>,
     pub net: Option<String>,

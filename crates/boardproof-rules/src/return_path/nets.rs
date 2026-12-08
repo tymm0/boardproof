@@ -218,7 +218,7 @@ impl<'a> Leg<'a> {
         for &start in &self.terminals[&source] {
             let paths = dijkstra(graph, start, None, |e| match e.weight() {
                 CopperEdge::Track { length_nm, .. } => *length_nm,
-                CopperEdge::Contact => 0,
+                CopperEdge::Contact | CopperEdge::Barrel { .. } => 0,
             });
             for (&fp, ends) in &self.terminals {
                 if let Some(&length) = ends.iter().filter_map(|i| paths.get(i)).min() {
@@ -451,6 +451,7 @@ mod tests {
                     nodes[a],
                     nodes[b],
                     CopperEdge::Track {
+                        start_nm: 0,
                         track: 0,
                         length_nm,
                         width_nm: 100,

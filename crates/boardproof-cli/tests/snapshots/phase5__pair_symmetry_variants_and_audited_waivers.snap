@@ -93,9 +93,9 @@ expression: "json!({\n    \"active\":findings, \"clean\":clean[\"diagnostics\"],
       "warning",
       {
         "asymmetric_split": false,
-        "delta_length_mm": 2.517783,
+        "delta_length_mm": 2.59126,
         "max_delta_mm": 2.5,
-        "neg_length_mm": 20.517783,
+        "neg_length_mm": 20.59126,
         "neg_net": "DATA_N",
         "pos_length_mm": 18.0,
         "pos_net": "DATA_P"

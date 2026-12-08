@@ -25,5 +25,9 @@ criterion = { version = "0.5", default-features = false }
 name = "return_path"
 harness = false
 
+[[bench]]
+name = "thermal"
+harness = false
+
 [lints]
 workspace = true

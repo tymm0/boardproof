@@ -113,6 +113,9 @@ pub struct DesignGraph {
     pub silkscreen: Vec<SilkscreenItem>,
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// Finished board thickness in nanometers, when specified by the design.
+    #[serde(default)]
+    pub board_thickness_nm: Option<CoordNm>,
     /// Enabled copper layers and their physical thickness.
     #[serde(default)]
     pub stackup: Stackup,
@@ -140,6 +143,9 @@ pub struct DesignGraph {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stackup {
+    /// Copper center depths for a fully specified dielectric stack.
+    #[serde(default)]
+    pub layer_depth_nm: BTreeMap<String, i64>,
     pub copper: BTreeMap<String, CopperLayer>,
 }
 

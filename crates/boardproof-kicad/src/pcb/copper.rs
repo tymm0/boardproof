@@ -656,6 +656,8 @@ fn pad(
         mask_openings,
         footprint,
         number: text_arg(n, 0)?.into(),
+        pin_function: value(n, "pinfunction").map(str::to_owned),
+        pin_type: value(n, "pintype").map(str::to_owned),
         center,
         net: net(n, nets)?,
         layers,

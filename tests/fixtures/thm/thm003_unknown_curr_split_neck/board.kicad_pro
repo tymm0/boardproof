@@ -1,0 +1,16 @@
+{
+  "net_settings": {
+    "classes": [
+      {
+        "name": "Motor",
+        "track_width": 1.5
+      }
+    ],
+    "netclass_patterns": [
+      {
+        "pattern": "MOTOR*",
+        "netclass": "Motor"
+      }
+    ]
+  }
+}

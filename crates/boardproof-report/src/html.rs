@@ -40,9 +40,13 @@ pub fn render_html_stub(report: &ReportV1) -> String {
                 Some(line) => format!("{}:{line} ({})", diag.location.file, diag.location.scope),
                 None => format!("{} ({})", diag.location.file, diag.location.scope),
             };
+            let tooltip = boardproof_rules::find_rule_catalog(&diag.rule_id)
+                .filter(|entry| entry.engine == "thm")
+                .map(|entry| format!(" title=\"{}\"", escape_html(entry.thresholds_and_equations)))
+                .unwrap_or_default();
             let _ = writeln!(
                 rows,
-                "<tr><td><span class=\"badge {sev}\">{sev}</span></td><td><code>{}</code></td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                "<tr><td><span class=\"badge {sev}\">{sev}</span></td><td><code{tooltip}>{}</code></td><td>{}</td><td>{}</td><td>{}</td></tr>",
                 escape_html(&diag.rule_id),
                 escape_html(&loc),
                 escape_html(&diag.message),

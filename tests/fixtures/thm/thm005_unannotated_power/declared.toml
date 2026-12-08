@@ -1,0 +1,4 @@
+[nets.VIN]
+current_a = 0.1
+[nets.VMOT]
+current_a = 0.5

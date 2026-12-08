@@ -47,6 +47,8 @@ fn stackup(board: Node<'_, '_>) -> Result<Stackup, ParseError> {
         }
     }
     if let Some(stack) = child(board, "setup").and_then(|n| child(n, "stackup")) {
+        let mut depth = Some(0_i64);
+        let mut dielectric = false;
         for row in stack.children().filter(|n| n.is_list("layer")) {
             if let Some(layer) = result.copper.get_mut(text_arg(row, 0)?) {
                 if let Some(thickness) = child(row, "thickness") {
@@ -60,6 +62,31 @@ fn stackup(board: Node<'_, '_>) -> Result<Stackup, ParseError> {
                     layer.inferred = false;
                 }
             }
+            let name = text_arg(row, 0)?;
+            let copper = result.copper.contains_key(name);
+            if copper || name.starts_with("dielectric ") {
+                dielectric |= !copper;
+                // An omitted dielectric or an unresolved sublayer depth makes
+                // blind via length an estimate from the finished board thickness.
+                if let Some(thickness) = child(row, "thickness") {
+                    let h = length(thickness, 0)?;
+                    if let Some(z) = depth {
+                        if copper {
+                            result
+                                .layer_depth_nm
+                                .insert(name.into(), z.saturating_add(h / 2));
+                        }
+                    }
+                    depth = depth
+                        .and_then(|z| z.checked_add(h))
+                        .filter(|_| h > 0 && !row.children().any(|n| n.is_list("addsublayer")));
+                } else {
+                    depth = None;
+                }
+            }
+        }
+        if !dielectric || depth.is_none() || result.layer_depth_nm.len() != result.copper.len() {
+            result.layer_depth_nm.clear()
         }
     }
     Ok(result)
@@ -172,6 +199,10 @@ pub(super) fn decode(source: &str, entry: String) -> Result<DesignGraph, ParseEr
             stackup_inferred: stackup.copper.values().any(|layer| layer.inferred),
             ..ProjectMetadata::default()
         },
+        board_thickness_nm: child(board, "general")
+            .and_then(|n| child(n, "thickness"))
+            .map(|n| length(n, 0))
+            .transpose()?,
         stackup,
         tracks,
         ..DesignGraph::default()

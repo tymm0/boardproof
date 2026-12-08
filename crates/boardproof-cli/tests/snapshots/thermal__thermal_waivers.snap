@@ -1,0 +1,26 @@
+---
+source: crates/boardproof-cli/tests/thermal.rs
+expression: waivers
+---
+{
+  "THM-001": {
+    "reason": "Thermal test coupon under characterization.",
+    "source": "config_file"
+  },
+  "THM-002": {
+    "reason": "Thermal test coupon under characterization.",
+    "source": "config_file"
+  },
+  "THM-003": {
+    "reason": "Thermal test coupon under characterization.",
+    "source": "config_file"
+  },
+  "THM-004": {
+    "reason": "Thermal test coupon under characterization.",
+    "source": "config_file"
+  },
+  "THM-005": {
+    "reason": "Thermal test coupon under characterization.",
+    "source": "config_file"
+  }
+}
