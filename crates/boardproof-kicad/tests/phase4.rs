@@ -439,6 +439,41 @@ fn stm32_pin_functions_are_local_to_each_placed_symbol() {
 }
 
 #[test]
+fn equivalent_orthogonal_symbol_angles_preserve_wiring_and_pin_coordinates() {
+    let board =
+        include_str!("../../../tests/fixtures/compat/kicad10_stm32_pin_functions/main.kicad_sch");
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("main.kicad_sch");
+    let load = |angle| {
+        std::fs::write(
+            &file,
+            board.replace("(at 30 50 0)", &format!("(at 30 50 {angle})")),
+        )
+        .unwrap();
+        load_target(&file)
+    };
+    for (a, b) in [
+        ("0", "0.0"),
+        ("90.0", "450"),
+        ("-90", "270.000"),
+        ("-180.0", "180"),
+    ] {
+        assert_eq!(
+            serde_json::to_value(load(a).unwrap()).unwrap(),
+            serde_json::to_value(load(b).unwrap()).unwrap()
+        );
+    }
+    for angle in ["45", "90.0000001", "90.x"] {
+        assert!(
+            load(angle)
+                .unwrap_err()
+                .to_string()
+                .contains("orthogonal symbol angle")
+        );
+    }
+}
+
+#[test]
 fn circular_track_edge_weights_preserve_analytic_length() {
     let mut graph = load_target(&fixture("kicad9_zones_and_teardrops", "board.kicad_pcb")).unwrap();
     let track = &mut graph.tracks[0];

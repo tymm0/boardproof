@@ -265,11 +265,18 @@ fn transform(n: Node<'_, '_>, p: P) -> Result<P> {
     let at = required(n, "at")?;
     let origin = point(at)?;
     let (x, y) = (i128::from(p.x), -i128::from(p.y));
-    let (mut x, mut y) = match scalar(at, 2).unwrap_or("0") {
-        "0" => (x, y),
-        "90" => (y, -x),
-        "180" => (-x, -y),
-        "270" => (-y, x),
+    let angle = scalar(at, 2).unwrap_or("0");
+    let (degrees, fraction) = angle.split_once('.').unwrap_or((angle, ""));
+    let rotation = degrees
+        .parse::<i64>()
+        .ok()
+        .filter(|_| fraction.bytes().all(|d| d == b'0'))
+        .map(|degrees| degrees.rem_euclid(360));
+    let (mut x, mut y) = match rotation {
+        Some(0) => (x, y),
+        Some(90) => (y, -x),
+        Some(180) => (-x, -y),
+        Some(270) => (-y, x),
         _ => {
             return Err(ParseError::at(
                 at.span(),
