@@ -169,3 +169,52 @@ fn net_tie_follows_bent_bridge_and_requires_every_piece() {
     g.copper_graphics.remove(middle);
     assert_eq!(count(&g), 0);
 }
+
+#[test]
+fn detailed_fill_intersects_all_contours_and_respects_holes() {
+    use boardproof_ir::FillState::*;
+    let mut g = board(USB);
+    let c = P::new(40_000_000, 10_000_000);
+    let mut outer = circle_with_error(c, 1_000_000., 50);
+    let mut hole = circle_with_error(c, 200_000., 50);
+    hole.reverse();
+    outer.push(outer[0]);
+    hole.push(hole[0]);
+    outer.extend(hole);
+    outer.push(outer[0]);
+    g.zones[0].polygons[0].boundary = outer.clone();
+    let inside = rect(c.x + 400_000, c.y + 300_000, c.x + 450_000, c.y + 350_000);
+    let outside = rect(c.x + 1_500_000, c.y, c.x + 1_550_000, c.y + 50_000);
+    let cutout = rect(c.x, c.y, c.x + 50_000, c.y + 50_000);
+    g.copper_graphics[0].net = Some("OTHER".into());
+    for rings in [
+        vec![vec![], inside.clone()],
+        vec![outside.clone(), inside.clone()],
+        vec![inside.clone(), outside.clone()],
+        vec![cutout.clone()],
+    ] {
+        let truth = !boolean(std::slice::from_ref(&outer), &rings, Boolean::Intersection)
+            .unwrap()
+            .is_empty();
+        g.copper_graphics[0].copper = rings;
+        assert_eq!(
+            SpatialIndex::build(&g).unwrap().zone_states,
+            [if truth {
+                StaleFillDetected
+            } else {
+                UnverifiedCachedFill
+            }]
+        );
+    }
+    let p = g
+        .pads
+        .iter_mut()
+        .find(|p| p.geometry.shape == "custom")
+        .unwrap();
+    p.net = Some("OTHER".into());
+    p.layer_copper.insert("F.Cu".into(), vec![outside, inside]);
+    assert_eq!(
+        SpatialIndex::build(&g).unwrap().zone_states,
+        [StaleFillDetected]
+    );
+}

@@ -566,12 +566,20 @@ impl SpatialIndex {
                                     .flatten(),
                             );
                         } else if s.net != zone.net {
-                            let overlap = match &boundary {
-                                Some(index) if !index.intersects_box(&s.region) => {
-                                    if !index.contains(s.region[0][0]) {
-                                        continue;
-                                    }
-                                    s.region.clone()
+                            let overlap: Region = match &boundary {
+                                Some(index)
+                                    if s.region.iter().all(|ring| {
+                                        !index.intersects_box(std::slice::from_ref(ring))
+                                    }) =>
+                                {
+                                    s.region
+                                        .iter()
+                                        .filter(|ring| {
+                                            ring.len() >= 3
+                                                && ring.first().is_some_and(|&p| index.contains(p))
+                                        })
+                                        .cloned()
+                                        .collect()
                                 }
                                 _ => boolean(&region, &s.region, Boolean::Intersection)?
                                     .into_iter()
