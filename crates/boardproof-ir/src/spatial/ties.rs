@@ -1,5 +1,4 @@
 use super::*;
-use petgraph::unionfind::UnionFind;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Surface IDs belonging to a physically continuous, declared net tie. Each
@@ -34,45 +33,36 @@ pub(super) fn verified(index: &SpatialIndex, graph: &DesignGraph) -> Vec<Vec<usi
             continue;
         }
         for layer in graph.stackup.copper.keys() {
-            let points = selected
-                .iter()
-                .map(|&i| &index.surfaces[i])
-                .filter(|s| s.layer == *layer)
-                .flat_map(|s| s.region.iter().flatten().copied());
-            let candidates: Vec<_> = index
-                .query(layer, points)
-                .into_iter()
-                .filter(|&i| {
-                    let s = &index.surfaces[i];
-                    match s.feature {
-                        Feature::Pad(p) => group.contains(&p),
-                        Feature::Graphic(g) => graph.copper_graphics[g].footprint == Some(owner),
-                        Feature::Track(_) => s.net.as_ref().is_some_and(|n| nets.contains(n)),
-                        _ => false,
-                    }
-                })
-                .collect();
-            let mut contacts = UnionFind::<usize>::new(candidates.len());
-            let ids: BTreeMap<_, _> = candidates
-                .iter()
-                .enumerate()
-                .map(|(i, &id)| (id, i))
-                .collect();
-            for (a, &i) in candidates.iter().enumerate() {
-                let s = &index.surfaces[i];
-                for j in index.query(layer, s.region.iter().flatten().copied()) {
-                    if let Some(&b) = ids.get(&j) {
-                        if b < a && s.touches(&index.surfaces[j]) {
-                            contacts.union(a, b);
+            let mut visited = BTreeSet::new();
+            for &seed in &selected {
+                if index.surfaces[seed].layer != *layer || !visited.insert(seed) {
+                    continue;
+                }
+                let mut ids = Vec::new();
+                let mut pending = vec![seed];
+                while let Some(i) = pending.pop() {
+                    ids.push(i);
+                    let surface = &index.surfaces[i];
+                    for j in index.query(layer, surface.region.iter().flatten().copied()) {
+                        if visited.contains(&j) {
+                            continue;
+                        }
+                        let s = &index.surfaces[j];
+                        let eligible = match s.feature {
+                            Feature::Pad(p) => group.contains(&p),
+                            Feature::Graphic(g) => {
+                                graph.copper_graphics[g].footprint == Some(owner)
+                            }
+                            Feature::Track(_) => s.net.as_ref().is_some_and(|n| nets.contains(n)),
+                            _ => false,
+                        };
+                        if eligible && surface.touches(s) {
+                            visited.insert(j);
+                            pending.push(j);
                         }
                     }
                 }
-            }
-            let mut groups = BTreeMap::<usize, Vec<usize>>::new();
-            for (i, &id) in candidates.iter().enumerate() {
-                groups.entry(contacts.find(i)).or_default().push(id);
-            }
-            for ids in groups.into_values() {
+                ids.sort_unstable();
                 let pad_nets: BTreeSet<_> = ids
                     .iter()
                     .map(|&i| &index.surfaces[i])

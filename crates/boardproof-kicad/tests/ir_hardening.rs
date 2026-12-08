@@ -133,3 +133,39 @@ fn stale_pour_cannot_verify_its_own_bridge() {
         [StaleFillDetected]
     );
 }
+
+#[test]
+fn net_tie_follows_bent_bridge_and_requires_every_piece() {
+    let mut g = tied_board();
+    g.zones.clear();
+    let i = g
+        .copper_graphics
+        .iter()
+        .position(|s| s.footprint.is_some())
+        .unwrap();
+    let template = g.copper_graphics.remove(i);
+    for r in [
+        rect(17_450_000, 5_000_000, 17_550_000, 6_050_000),
+        rect(17_450_000, 5_950_000, 18_550_000, 6_050_000),
+        rect(18_450_000, 5_000_000, 18_550_000, 6_050_000),
+    ] {
+        let mut s = template.clone();
+        s.copper = vec![r];
+        g.copper_graphics.push(s);
+    }
+    let middle = g.copper_graphics.len() - 2;
+    let count =
+        |g: &boardproof_ir::DesignGraph| SpatialIndex::build(g).unwrap().verified_ties.len();
+    assert_eq!(count(&g), 1);
+    let mut other = g.clone();
+    other.copper_graphics.reverse();
+    assert_eq!(count(&other), 1);
+    let mut broken = g.clone();
+    broken.copper_graphics[middle].layer = "B.Cu".into();
+    assert_eq!(count(&broken), 0);
+    broken = g.clone();
+    broken.copper_graphics[middle].footprint = None;
+    assert_eq!(count(&broken), 0);
+    g.copper_graphics.remove(middle);
+    assert_eq!(count(&g), 0);
+}
