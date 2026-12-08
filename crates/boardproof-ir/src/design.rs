@@ -180,12 +180,17 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
     for c in &mut g.components {
         c.footprint = None;
     }
-    let mut paths = BTreeMap::new();
+    let mut paths = BTreeMap::<&str, Vec<usize>>::new();
     let mut suffixes = BTreeMap::<&str, Vec<usize>>::new();
     let mut refs = BTreeMap::<String, Vec<usize>>::new();
     for (i, c) in g.components.iter().enumerate() {
+        if !c.on_board {
+            continue;
+        }
         let path = c.instance_path.trim_matches('/');
-        paths.insert(path, i);
+        if !path.is_empty() {
+            paths.entry(path).or_default().push(i);
+        }
         if let Some((_, suffix)) = path.split_once('/') {
             suffixes.entry(suffix).or_default().push(i);
         }
@@ -195,22 +200,39 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
     let mut claimed = BTreeSet::new();
     let mut issues = BTreeSet::new();
     let both = has_board && !g.schematic_files.is_empty();
-    for (i, fp) in g.footprints.iter().enumerate() {
-        let path = fp.path.as_deref().unwrap_or("").trim_matches('/');
-        let selected = paths
-            .get(path)
-            .copied()
-            .or_else(|| {
-                let candidates = suffixes.get(path)?;
-                match candidates.as_slice() {
-                    [one] => Some(*one),
-                    _ => candidates
-                        .iter()
-                        .copied()
-                        .find(|&i| g.components[i].reference == fp.reference),
+    let mut mismatched = BTreeSet::new();
+    let mut footprints: Vec<_> = g.footprints.iter().enumerate().collect();
+    footprints.sort_by_key(|(_, f)| (f.path.is_none(), &f.reference, &f.path, &f.uuid));
+    for (i, fp) in footprints {
+        if fp.board_only {
+            continue;
+        }
+        let selected = match fp.path.as_deref() {
+            Some(path) => {
+                let path = path.trim_matches('/');
+                paths
+                    .get(path)
+                    .or_else(|| suffixes.get(path))
+                    .and_then(|ids| match ids.as_slice() {
+                        [id] => Some(*id),
+                        _ => {
+                            let mut matching = ids
+                                .iter()
+                                .copied()
+                                .filter(|&i| g.components[i].reference == fp.reference);
+                            let first = matching.next()?;
+                            matching.next().is_none().then_some(first)
+                        }
+                    })
+            }
+            None => refs.get(&fp.reference).and_then(|ids| {
+                let units: BTreeSet<_> = ids.iter().map(|&i| g.components[i].unit).collect();
+                if units.len() != ids.len() {
+                    return None;
                 }
-            })
-            .or_else(|| refs.get(&fp.reference).and_then(|ids| ids.first()).copied());
+                ids.iter().copied().min_by_key(|&i| g.components[i].unit)
+            }),
+        };
         if let Some(id) = selected {
             let reference = &g.components[id].reference;
             if both && reference != &fp.reference {
@@ -218,13 +240,17 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
                     board: fp.reference.clone(),
                     schematic: reference.clone(),
                 });
+                // This path already explains the missing binding. Keep the
+                // reference available for the correctly annotated footprint.
+                mismatched.insert(reference.clone());
+                continue;
             }
             if both && !claimed.insert(reference.clone()) {
                 issues.insert(SyncIssue::DuplicateFootprint(reference.clone()));
                 continue;
             }
             matches.insert(i, id);
-        } else if both && !fp.board_only {
+        } else if both {
             issues.insert(SyncIssue::MissingSymbol(fp.reference.clone()));
         }
     }
@@ -254,7 +280,7 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
     }
     if both {
         for c in &g.components {
-            if c.on_board && c.footprint.is_none() {
+            if c.on_board && c.footprint.is_none() && !mismatched.contains(&c.reference) {
                 issues.insert(SyncIssue::MissingFootprint(c.reference.clone()));
             }
         }
