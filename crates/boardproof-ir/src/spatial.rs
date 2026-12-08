@@ -638,10 +638,56 @@ fn allowed_outline(
         .into_iter()
         .flatten()
         .collect::<Region>();
-    if !external || zone.smoothing_radius_nm <= 0 {
-        return Ok(base);
-    }
     let mut allowed = base.clone();
+    // Both KiCad's cached fill and the IR outline tessellate the saved arc.
+    // Limit the envelope to circular spans; straight edges keep their exact boundary.
+    for &[a, b, c] in &zone.outline_arcs {
+        if a != c && orient(a, b, c) == 0 {
+            continue;
+        }
+        let curve = arc_with_error(a, b, c, BOUNDARY_ERROR_NM)?;
+        if curve.len() < 2 {
+            continue;
+        }
+        let tolerance = arc_error_nm
+            .checked_add(BOUNDARY_ERROR_NM)
+            .filter(|&v| v <= i64::from(i32::MAX))
+            .ok_or("arc tolerance overflow")? as f64;
+        // Butt ends avoid extending the tolerance along adjoining straight edges.
+        let mut left = Vec::new();
+        let mut right = Vec::new();
+        for (i, &p) in curve.iter().enumerate() {
+            let prev = curve[i.saturating_sub(1)];
+            let next = curve[(i + 1).min(curve.len() - 1)];
+            let len = distance(prev, next);
+            if len == 0. {
+                continue;
+            }
+            let dx = libm::round((prev.y - next.y) as f64 * tolerance / len) as i64;
+            let dy = libm::round((next.x - prev.x) as f64 * tolerance / len) as i64;
+            left.push(PointNm::new(
+                p.x.checked_add(dx).ok_or("arc offset overflow")?,
+                p.y.checked_add(dy).ok_or("arc offset overflow")?,
+            ));
+            right.push(PointNm::new(
+                p.x.checked_sub(dx).ok_or("arc offset overflow")?,
+                p.y.checked_sub(dy).ok_or("arc offset overflow")?,
+            ));
+        }
+        left.extend(right.into_iter().rev());
+        allowed.extend(
+            boolean(&[left], &[], Boolean::Normalize)?
+                .into_iter()
+                .flatten(),
+        );
+    }
+    if !external || zone.smoothing_radius_nm <= 0 {
+        return if zone.outline_arcs.is_empty() {
+            Ok(base)
+        } else {
+            union(&allowed)
+        };
+    }
     for ring in &base {
         for i in 0..ring.len() {
             let (a, b, c) = (

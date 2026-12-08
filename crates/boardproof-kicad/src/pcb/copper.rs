@@ -5,9 +5,6 @@ use boardproof_ir::{
 };
 use std::collections::BTreeSet;
 
-// Splitting the 100 nm boundary budget between the source curve and its stroke
-// keeps their combined deviation bounded when a graphic has round end caps.
-const BOUNDARY_ERROR_NM: i64 = 50;
 type P = PointNm;
 type Result<T> = std::result::Result<T, ParseError>;
 
@@ -685,11 +682,17 @@ fn zone<'a>(
     if child(n, "keepout").is_some() {
         return Ok(());
     }
-    let outline = n
-        .children()
-        .filter(|v| v.is_list("polygon"))
-        .map(pts)
-        .collect::<Result<Vec<_>>>()?;
+    let mut outline = Vec::new();
+    let mut outline_arcs = Vec::new();
+    for polygon in n.children().filter(|v| v.is_list("polygon")) {
+        outline.push(pts(polygon)?);
+        for a in required(polygon, "pts")?
+            .children()
+            .filter(|v| v.is_list("arc"))
+        {
+            outline_arcs.push([xy(a, "start")?, xy(a, "mid")?, xy(a, "end")?]);
+        }
+    }
     let fill = child(n, "fill");
     let filled = fill.and_then(|v| scalar(v, 0)) == Some("yes");
     let teardrop = child(n, "attr").and_then(|attr| child(attr, "teardrop"));
@@ -745,6 +748,7 @@ fn zone<'a>(
             layer,
             net: net.clone(),
             outline: outline.clone(),
+            outline_arcs: outline_arcs.clone(),
             smoothing_radius_nm: smoothing,
             chamfer: fill.and_then(|v| value(v, "smoothing")) == Some("chamfer"),
             polygons,

@@ -135,6 +135,55 @@ fn stale_pour_cannot_verify_its_own_bridge() {
 }
 
 #[test]
+fn native_arced_zone_respects_curve_budget_and_straight_boundaries() {
+    use boardproof_ir::FillState::*;
+    let doc = boardproof_sexpr::parse(USB).unwrap();
+    let old = doc
+        .roots()
+        .next()
+        .unwrap()
+        .children()
+        .find(|n| n.is_list("zone"))
+        .unwrap();
+    let native =
+        include_str!("../../../tests/fixtures/compat/kicad10_usb_breakout/refilled-zone.sexpr");
+    let mut g = board(&USB.replacen(old.raw(), native, 1));
+    g.external_fillets = Some(false);
+    g.zone_arc_error_nm = Some(5_000);
+    assert_eq!(
+        SpatialIndex::build(&g).unwrap().zone_states,
+        [UnverifiedCachedFill]
+    );
+    for extra in [
+        rect(27_990_000, 12_999_900, 28_010_000, 13_000_100),
+        rect(22_000_000, 8_999_999, 22_100_000, 9_001_000),
+        rect(23_997_000, 8_999_999, 23_998_000, 9_001_000),
+    ] {
+        let mut stale = g.clone();
+        stale.zones[0].polygons.push(boardproof_ir::ZonePolygon {
+            boundary: extra,
+            is_island: false,
+        });
+        assert_eq!(
+            SpatialIndex::build(&stale).unwrap().zone_states,
+            [StaleFillDetected]
+        );
+    }
+    g.zones[0]
+        .outline
+        .push(rect(23_000_000, 12_000_000, 23_100_000, 12_100_000));
+    assert_eq!(
+        SpatialIndex::build(&g).unwrap().zone_states,
+        [StaleFillDetected]
+    );
+    g.external_fillets = None;
+    assert_eq!(
+        SpatialIndex::build(&g).unwrap().zone_states,
+        [UnverifiedCachedFill]
+    );
+}
+
+#[test]
 fn net_tie_follows_bent_bridge_and_requires_every_piece() {
     let mut g = tied_board();
     g.zones.clear();

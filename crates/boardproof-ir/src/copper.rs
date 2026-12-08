@@ -148,6 +148,9 @@ pub struct CopperZone {
     pub layer: String,
     pub net: Option<String>,
     pub outline: Vec<Ring>,
+    /// Original circular spans of the zone boundary, for validating cached tessellation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outline_arcs: Vec<[PointNm; 3]>,
     pub polygons: Vec<ZonePolygon>,
     pub smoothing_radius_nm: i64,
     pub chamfer: bool,

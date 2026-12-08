@@ -8,6 +8,8 @@ use i_overlay::i_float::int::point::IntPoint;
 use std::f64::consts::{PI, TAU};
 
 pub type Ring = Vec<P>;
+/// Chord tolerance used when reading saved copper boundaries.
+pub const BOUNDARY_ERROR_NM: i64 = 50;
 /// Rings of a filled area (exterior and hole rings have opposite winding).
 pub type Region = Vec<Ring>;
 
