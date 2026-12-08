@@ -1,6 +1,12 @@
 use super::*;
 
 pub(super) type Aliases = BTreeMap<String, Vec<String>>;
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct PortLane {
+    first: u32,
+    last: u32,
+    index: u32,
+}
 pub(super) struct Buses<'a> {
     wiring: Wiring,
     aliases: &'a Aliases,
@@ -21,6 +27,25 @@ fn group(name: &str) -> Option<(&str, &str)> {
         }
     }
     None
+}
+fn vector(name: &str) -> Option<(&str, &str, &str)> {
+    let (base, range) = name.strip_suffix(']')?.rsplit_once('[')?;
+    let (a, b) = range.split_once("..")?;
+    let index = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    (!base.is_empty() && index(a) && index(b)).then_some((base, a, b))
+}
+
+fn group_members(text: &str) -> impl Iterator<Item = &str> {
+    let mut depth = 0_usize;
+    text.split(move |ch: char| {
+        match ch {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth == 0 && (ch == ',' || ch.is_whitespace())
+    })
+    .filter(|term| !term.is_empty())
 }
 impl<'a> Buses<'a> {
     pub fn read(root: Node<'_, '_>, c: &mut Circuit, aliases: &'a Aliases) -> Result<Self> {
@@ -61,15 +86,10 @@ impl<'a> Buses<'a> {
         self.wiring.at(p, c);
         self.wiring.taps.insert(p);
     }
-    pub fn is_bus_label(&self, name: &str) -> bool {
-        group(name).is_some()
-            || (name.contains('[') && name.contains("..") && name.ends_with(']'))
-            || self.aliases.contains_key(name)
-    }
-    fn expand(&self, name: &str) -> Result<Vec<String>> {
+    fn expand(&self, name: &str, span: Span) -> Result<Vec<String>> {
         let mut todo = vec![(String::new(), name, BTreeSet::new())];
         let mut out = BTreeSet::new();
-        let error = |s| ParseError::at(Span::new(1, 1, 0), s);
+        let error = |s| ParseError::at(span, s);
         while let Some((prefix, term, mut active)) = todo.pop() {
             if let Some((group, inside)) = group(term) {
                 let prefix = if group.is_empty() {
@@ -77,10 +97,7 @@ impl<'a> Buses<'a> {
                 } else {
                     format!("{prefix}{group}.")
                 };
-                for member in inside
-                    .split(|c: char| c == ',' || c.is_whitespace())
-                    .filter(|v| !v.is_empty())
-                {
+                for member in group_members(inside) {
                     todo.push((prefix.clone(), member, active.clone()));
                 }
             } else if let Some(members) = self.aliases.get(term) {
@@ -90,12 +107,7 @@ impl<'a> Buses<'a> {
                 for member in members {
                     todo.push((prefix.clone(), member, active.clone()));
                 }
-            } else if let Some((base, range)) = term
-                .strip_suffix(']')
-                .and_then(|s| s.split_once('['))
-                .filter(|(_, r)| r.contains(".."))
-            {
-                let (lo, hi) = range.split_once("..").unwrap();
+            } else if let Some((base, lo, hi)) = vector(term) {
                 let lo = lo.parse::<u32>().map_err(|_| error("invalid bus index"))?;
                 let hi = hi.parse::<u32>().map_err(|_| error("invalid bus index"))?;
                 if hi.abs_diff(lo) > 65535 {
@@ -115,35 +127,40 @@ impl<'a> Buses<'a> {
         p: P,
         name: &str,
         c: &mut Circuit,
+        span: Span,
+        sheet_pin: bool,
     ) -> Result<Option<Vec<(String, usize)>>> {
-        if !self.is_bus_label(name) {
+        let group = group(name);
+        if group.is_none() && vector(name).is_none() {
             return Ok(None);
         }
         let bus = self.wiring.at(p, c);
         self.wiring.taps.insert(p);
         let mut result = vec![];
-        for member in self.expand(name)? {
+        let port = vector(name)
+            .filter(|_| sheet_pin)
+            .and_then(|(prefix, a, b)| {
+                let a = a.parse::<u32>().ok()?;
+                let b = b.parse::<u32>().ok()?;
+                Some((prefix, a.min(b), a.max(b)))
+            });
+        for member in self.expand(name, span)? {
             let id = c.node();
-            let key = if let Some((prefix, _)) = group(name) {
+            // Two wired sheet ports can rename a vector across the hierarchy.
+            // Ordinary labels on the trunk always retain the full signal name.
+            if let Some((prefix, first, last)) = port {
+                let index = member[prefix.len()..]
+                    .parse()
+                    .map_err(|_| ParseError::at(span, "invalid port index"))?;
+                c.bus_port_lanes
+                    .push((bus, PortLane { first, last, index }, id));
+            }
+            let key = if let Some((prefix, _)) = group {
                 member
                     .strip_prefix(prefix)
                     .unwrap_or(&member)
                     .trim_start_matches('.')
                     .to_owned()
-            } else if let Some((first, index)) = name
-                .strip_suffix(']')
-                .and_then(|s| s.split_once('['))
-                .and_then(|(prefix, range)| {
-                    let (a, b) = range.split_once("..")?;
-                    let first = a.parse::<u32>().ok()?.min(b.parse().ok()?);
-                    let index = member.strip_prefix(prefix)?.parse::<u32>().ok()?;
-                    Some((first, index))
-                })
-            {
-                index
-                    .checked_sub(first)
-                    .ok_or_else(|| ParseError::at(Span::new(1, 1, 0), "invalid bus index"))?
-                    .to_string()
             } else {
                 member.clone()
             };
@@ -153,10 +170,18 @@ impl<'a> Buses<'a> {
         Ok(Some(result))
     }
     pub fn finish(self, w: &Wiring, c: &mut Circuit) {
-        self.wiring.join(c);
+        let mut on_bus = BTreeSet::new();
+        self.wiring.join(c, |point| {
+            on_bus.insert(point);
+        });
         for (a, b) in self.entries {
+            if on_bus.contains(&a) && on_bus.contains(&b) {
+                c.edges
+                    .push((self.wiring.points[&a], self.wiring.points[&b]));
+                continue;
+            }
             for (bus, wire) in [(a, b), (b, a)] {
-                if let Some(&id) = w.points.get(&wire) {
+                if let Some(&id) = w.points.get(&wire).filter(|_| on_bus.contains(&bus)) {
                     c.bus_entries.push((self.wiring.points[&bus], id));
                 }
             }
@@ -167,6 +192,12 @@ impl<'a> Buses<'a> {
 pub(super) fn connect(c: &Circuit, sets: &mut UnionFind<usize>) {
     let mut members = BTreeMap::new();
     let mut labels = BTreeMap::new();
+    let mut ports = BTreeMap::new();
+    for (bus, lane, id) in &c.bus_port_lanes {
+        if let Some(other) = ports.insert((sets.find(*bus), lane), *id) {
+            sets.union(*id, other);
+        }
+    }
     for (bus, key, name, id) in &c.bus_members {
         let root = sets.find(*bus);
         if let Some(previous) = members.insert((root, key), *id) {
@@ -197,5 +228,67 @@ pub(super) fn connect(c: &Circuit, sets: &mut UnionFind<usize>) {
     }
     for (a, b) in joins {
         sets.union(a, b);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nested_members_and_bus_splices_preserve_lanes() {
+        let original =
+            include_str!("../../../../tests/fixtures/compat/kicad9_harness_buses/main.kicad_sch");
+        // A diagonal bus-to-bus splice joins two actual bus segments at interior points.
+        let source = original.replace(
+            "(sheet_instances",
+            "(bus_entry (at 50 32) (size 5 5)) (sheet_instances",
+        );
+        let doc = parse(&source).unwrap();
+        let mut c = Circuit::default();
+        let aliases = BTreeMap::new();
+        let mut buses = Buses::read(doc.roots().next().unwrap(), &mut c, &aliases).unwrap();
+        let span = Span::new(1, 1, 0);
+        let members = |b: &mut Buses<'_>, c: &mut Circuit, x, y, name| {
+            b.label(P::new(x * 1_000_000, y * 1_000_000), name, c, span, false)
+                .unwrap()
+                .unwrap()
+        };
+        let near = members(&mut buses, &mut c, 50_i64, 30_i64, "SYS{I2C{SDA, SCL}}");
+        let far = members(&mut buses, &mut c, 55, 40, "EXT{I2C{SDA, SCL}}");
+        assert_eq!(near[0].0, "SYS.I2C.SCL");
+        assert_eq!(near[1].0, "SYS.I2C.SDA");
+        let port_a = buses
+            .label(
+                P::new(50_000_000, 30_000_000),
+                "AD[0..3]",
+                &mut c,
+                span,
+                true,
+            )
+            .unwrap()
+            .unwrap();
+        let port_b = buses
+            .label(
+                P::new(55_000_000, 40_000_000),
+                "N64_AD[3..0]",
+                &mut c,
+                span,
+                true,
+            )
+            .unwrap()
+            .unwrap();
+        buses.finish(&Wiring::default(), &mut c);
+        let mut sets = UnionFind::new(c.count);
+        for &(a, b) in &c.edges {
+            sets.union(a, b);
+        }
+        connect(&c, &mut sets);
+        assert!(sets.equiv(near[0].1, far[0].1));
+        assert!(sets.equiv(near[1].1, far[1].1));
+        assert!(!sets.equiv(near[0].1, far[1].1));
+        for (index, (_, a)) in port_a.iter().enumerate() {
+            assert!(sets.equiv(*a, port_b[index].1));
+        }
     }
 }

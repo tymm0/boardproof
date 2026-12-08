@@ -38,6 +38,85 @@ fn sheet_instances_power_domains_and_shared_labels() {
 }
 
 #[test]
+fn harness_bus_members_match_kicad_pin_maps() {
+    let g = load_target(&fixture("kicad9_harness_buses", "main.kicad_sch")).unwrap();
+    // Pin memberships independently exported by KiCad 10.0.8.
+    assert_eq!(g.components.len(), 2);
+    for component in &g.components {
+        let scope = if component.reference == "J1" {
+            "/"
+        } else {
+            "/Breakout/"
+        };
+        let expected = [
+            "DATA0",
+            "DATA4",
+            "ADDR0",
+            "DP",
+            "DM",
+            "USB",
+            "V[min..max]",
+            "USB_VBUS",
+        ];
+        assert_eq!(component.pins.len(), expected.len());
+        for pin in &component.pins {
+            let index = pin.number.parse::<usize>().unwrap() - 1;
+            assert_eq!(
+                pin.net,
+                format!("{}{}", if index < 5 { "/" } else { scope }, expected[index])
+            );
+        }
+    }
+}
+
+#[test]
+fn shared_trunk_never_cross_connects_vector_names_or_slice_offsets() {
+    let project = tempfile::tempdir().unwrap();
+    let entry = project.path().join("main.kicad_sch");
+    for name in ["main", "breakout"] {
+        let file = format!("{name}.kicad_sch");
+        let original = std::fs::read_to_string(fixture("kicad9_harness_buses", &file)).unwrap();
+        std::fs::write(
+            project.path().join(file),
+            original.replace("{DATA[0..7] ADDR[0..3]}", "DATA[7..0]"),
+        )
+        .unwrap();
+    }
+    let source = std::fs::read_to_string(&entry).unwrap();
+    let unlabelled = source
+        .lines()
+        .filter(|line| !line.contains("(label \"DATA4\""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(&entry, unlabelled).unwrap();
+    let g = load_target(&entry).unwrap();
+    let j1 = g.components.iter().find(|c| c.reference == "J1").unwrap();
+    assert!(
+        j1.pins
+            .iter()
+            .find(|p| p.number == "2")
+            .unwrap()
+            .net
+            .starts_with("unconnected-")
+    );
+    for labels in [["DATA[4..7]", "ADDR[0..3]"], ["ADDR[0..3]", "DATA[4..7]"]] {
+        let labels = labels
+            .map(|name| format!(r#"(label "{name}" (at 50 15 0) (effects (font (size 1 1))))"#))
+            .join("\n");
+        std::fs::write(
+            &entry,
+            source.replace("(sheet_instances", &format!("{labels}\n(sheet_instances")),
+        )
+        .unwrap();
+        let g = load_target(&entry).unwrap();
+        let j1 = g.components.iter().find(|c| c.reference == "J1").unwrap();
+        for (pin, name) in [("1", "/DATA0"), ("2", "/DATA4"), ("3", "/ADDR0")] {
+            assert_eq!(j1.pins.iter().find(|p| p.number == pin).unwrap().net, name);
+        }
+    }
+}
+
+#[test]
 fn bom_preserves_a_linked_board_and_schematic() {
     let temp = tempfile::tempdir().unwrap();
     let source = |ext| {

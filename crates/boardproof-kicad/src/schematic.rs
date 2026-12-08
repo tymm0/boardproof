@@ -21,6 +21,7 @@ type Result<T> = std::result::Result<T, ParseError>;
 struct Circuit {
     count: usize,
     bus_members: Vec<(usize, String, String, usize)>,
+    bus_port_lanes: Vec<(usize, bus::PortLane, usize)>,
     bus_entries: Vec<(usize, usize)>,
     wire_edges: Vec<(usize, usize)>,
     wire_labels: Vec<(usize, String)>,
@@ -203,13 +204,14 @@ impl Wiring {
         }
         Ok(())
     }
-    fn join(&self, c: &mut Circuit) {
+    fn join(&self, c: &mut Circuit, mut joined: impl FnMut(P)) {
         let tree = RTree::bulk_load(self.taps.iter().map(|p| [p.x, p.y]).collect());
         for &(a, b) in &self.segments {
             let bounds = AABB::from_corners([a.x, a.y], [b.x, b.y]);
             for &[x, y] in tree.locate_in_envelope(&bounds) {
                 let p = P::new(x, y);
                 if collinear(a, b, p) {
+                    joined(p);
                     c.wire_edges.push((self.points[&a], self.points[&p]));
                     c.edges.push((self.points[&a], self.points[&p]));
                 }
@@ -627,7 +629,12 @@ impl Decoder<'_> {
                         "label" => 2,
                         _ => 3,
                     };
-                    let names = buses.label(p, name, self.c)?;
+                    let names = buses.label(p, name, self.c, n.span(), false)?;
+                    if names.is_none() {
+                        let id = w.at(p, self.c);
+                        self.c.wire_labels.push((id, name.to_owned()));
+                        w.taps.insert(p);
+                    }
                     for (member, id) in
                         names.unwrap_or_else(|| vec![(name.into(), w.at(p, self.c))])
                     {
@@ -647,11 +654,6 @@ impl Decoder<'_> {
                                 member
                             },
                         ));
-                    }
-                    if !buses.is_bus_label(name) {
-                        let id = w.at(p, self.c);
-                        self.c.wire_labels.push((id, name.to_owned()));
-                        w.taps.insert(p);
                     }
                 }
                 "sheet" => {
@@ -680,10 +682,12 @@ impl Decoder<'_> {
                             pin.span(),
                         )?;
                         let port = port.as_str();
-                        let members = buses.label(p, port, self.c)?.unwrap_or_else(|| {
-                            w.taps.insert(p);
-                            vec![(port.into(), w.at(p, self.c))]
-                        });
+                        let members = buses
+                            .label(p, port, self.c, pin.span(), true)?
+                            .unwrap_or_else(|| {
+                                w.taps.insert(p);
+                                vec![(port.into(), w.at(p, self.c))]
+                            });
                         for (member, id) in members {
                             self.c.named(&format!("port{path}"), &member, id);
                             self.c.candidates.push((id, 4, format!("{name}/{member}")));
@@ -706,7 +710,7 @@ impl Decoder<'_> {
                 _ => {}
             }
         }
-        w.join(self.c);
+        w.join(self.c, |_| {});
         buses.finish(&w, self.c);
         Ok(())
     }
