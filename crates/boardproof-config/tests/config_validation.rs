@@ -322,6 +322,27 @@ fn fab_recommendations_follow_resolved_profile_minima() {
 }
 
 #[test]
+fn fingerprints_match_the_emitted_hex_format() {
+    for id in [
+        "0123456789abcdef",
+        "0123456789abcde",
+        "00123456789abcdef",
+        "0123456789abcdeF",
+        "0123456789abcdeg",
+        " 0123456789abcde",
+        "0123456789abcde ",
+    ] {
+        let source =
+            format!("[[waivers]]\nrule='DFM-004'\nreason='Fingerprint test'\nfingerprint='{id}'");
+        assert_eq!(
+            load_config_from_str("config", &source).is_ok(),
+            id == "0123456789abcdef",
+            "{id}"
+        );
+    }
+}
+
+#[test]
 fn unknown_keys_across_sections_yield_suggestions_and_exact_locations() {
     let cases = [
         (

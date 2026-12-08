@@ -1043,6 +1043,22 @@ fn validate_semantics(
             ));
         }
 
+        if waiver.fingerprint.as_ref().is_some_and(|id| {
+            id.len() != 16
+                || !id
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        }) {
+            let span = locate_span(source, &["waivers"], Some(idx), "fingerprint", true);
+            return Err(make_diag(
+                source_name,
+                source,
+                span,
+                "waiver fingerprint must be 16 lowercase hexadecimal digits",
+                "invalid fingerprint",
+                None,
+            ));
+        }
         if waiver.reason.trim().chars().count() < MIN_WAIVER_REASON_LEN {
             let span = locate_span(source, &["waivers"], Some(idx), "reason", true);
             let (line, col) = byte_offset_to_line_col(source, span.start);

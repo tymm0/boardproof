@@ -183,6 +183,49 @@ fn fabrication_and_assembly_fixtures() {
     insta::assert_json_snapshot!("rule_waivers", waivers);
 }
 #[test]
+fn a_reported_fingerprint_waives_only_its_finding() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("boardproof.toml");
+    std::fs::write(&path, "").unwrap();
+    let check = || {
+        common::checked_report(
+            &run(
+                "profile_applicability",
+                "board",
+                JLC,
+                &[],
+                "1",
+                &["--config", path.to_str().unwrap()],
+            )
+            .1,
+        )
+    };
+    let before = check();
+    let findings = before["diagnostics"].as_array().unwrap();
+    let picked = findings
+        .iter()
+        .find(|d| d["subtype"] == "layer_count")
+        .unwrap();
+    let fp = picked["fingerprint"].as_str().unwrap();
+    std::fs::write(
+        &path,
+        format!(
+            "[[waivers]]\nrule='DFM-PROFILE'\nreason='Approved layer count'\nfingerprint='{fp}'"
+        ),
+    )
+    .unwrap();
+    let after = check();
+    assert_eq!(after["waived_diagnostics"].as_array().unwrap().len(), 1);
+    assert_eq!(after["waived_diagnostics"][0]["fingerprint"], fp);
+    let rest: Vec<_> = findings
+        .iter()
+        .filter(|d| d["fingerprint"] != fp)
+        .cloned()
+        .collect();
+    assert_eq!(after["diagnostics"], json!(rest));
+}
+
+#[test]
 fn profile_meta_findings_support_exact_and_wildcard_waivers() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("boardproof.toml");
