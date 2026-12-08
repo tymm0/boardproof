@@ -528,7 +528,7 @@ fn check_table_keys(
     source_name: &str,
     source: &str,
 ) -> Result<(), Box<ConfigDiagnostic>> {
-    for key in table.keys() {
+    for (key, value) in table {
         let name = key.as_str();
         if !allowed.contains(&name) {
             let span = locate_span(source, section_path, array_index, name, false);
@@ -550,8 +550,59 @@ fn check_table_keys(
                 help,
             ));
         }
+        if invalid_limit(section_path, name, value) {
+            let span = locate_span(source, section_path, array_index, name, true);
+            let (line, column) = byte_offset_to_line_col(source, span.start);
+            return Err(make_diag(
+                source_name,
+                source,
+                span,
+                format!("invalid limit {name} in {section_label} at line {line}, column {column}"),
+                "outside the supported range for this limit",
+                None,
+            ));
+        }
     }
     Ok(())
+}
+
+fn invalid_limit(section: &[&str], key: &str, raw: &Value) -> bool {
+    let fab = matches!(
+        section,
+        ["dfm", "overrides"] | ["dfm", "custom_profiles", _]
+    );
+    if fab && key == "applicable_layers" {
+        return raw.as_array().is_some_and(|a| {
+            a.is_empty() || a.iter().any(|v| v.as_integer().is_some_and(|n| n < 1))
+        });
+    }
+    let Some(n) = raw
+        .as_float()
+        .or_else(|| raw.as_integer().map(|i| i as f64))
+    else {
+        return false; // Serde diagnoses type errors.
+    };
+    if key.ends_with("_mm") && (fab || matches!(section, ["return_path", ..] | ["rules", _])) {
+        let positive = if fab {
+            !matches!(
+                key,
+                "drill_toolsize_offset_mm"
+                    | "min_pth_annular_ring_mm"
+                    | "min_via_annular_ring_mm"
+                    | "min_silkscreen_to_pad_mm"
+            )
+        } else {
+            matches!(key, "max_detour_length_mm" | "max_detour_search_mm")
+        };
+        return n < 0.0 || crate::profiles::try_mm_to_nm(n).is_none_or(|nm| positive && nm == 0);
+    }
+    match section {
+        _ if fab && key == "applicable_copper_oz" => !n.is_finite() || n <= 0.0,
+        ["net_classes", _] if key == "max_temp_rise_c" => !n.is_finite() || n <= 0.0,
+        ["net_classes", _] | ["rules", _] => !n.is_finite() || n < 0.0,
+        ["return_path"] if key.ends_with("_mm2") => !n.is_finite() || n < 0.0,
+        _ => false,
+    }
 }
 
 fn validate_table_structure(

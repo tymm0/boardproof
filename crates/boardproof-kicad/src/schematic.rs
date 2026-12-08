@@ -28,6 +28,7 @@ struct Circuit {
     names: BTreeMap<(String, String), usize>,
     candidates: Vec<(usize, u8, String)>,
     pins: Vec<(usize, usize, usize)>,
+    multi_unit: BTreeSet<usize>,
 }
 impl Circuit {
     fn node(&mut self) -> usize {
@@ -96,13 +97,18 @@ impl Circuit {
             }
             let component = &g.components[c];
             let pin = &component.pins[p];
-            let named = !pin.name.is_empty() && pin.name != "~" && pin.name != pin.number;
+            let named = !pin.name.is_empty() && pin.name != pin.number;
             let token = if named {
                 pin.name.clone()
             } else {
                 format!("Pad{}", pin.number)
             };
-            let base = format!("{}-{token}", component.reference);
+            let suffix = if self.multi_unit.contains(&c) {
+                unit_suffix(component.unit)
+            } else {
+                String::new()
+            };
+            let base = format!("{}{suffix}-{token}", component.reference);
             generated.entry(base.clone()).or_default().insert(root);
             options.push((
                 root,
@@ -291,6 +297,64 @@ fn pin_numbers(text: &str, span: Span) -> Result<Vec<String>> {
     }
     Ok(numbers)
 }
+fn unit_suffix(mut unit: u32) -> String {
+    let mut letters = Vec::new();
+    while unit > 0 {
+        unit -= 1;
+        letters.push(char::from(b'A' + (unit % 26) as u8));
+        unit /= 26;
+    }
+    letters.into_iter().rev().collect()
+}
+
+fn expanded_label(raw: &str, variables: &BTreeMap<String, String>, span: Span) -> Result<String> {
+    fn expand(
+        input: &str,
+        vars: &BTreeMap<String, String>,
+        active: &mut Vec<String>,
+        out: &mut String,
+        budget: &mut usize,
+        span: Span,
+    ) -> Result<()> {
+        let mut rest = input;
+        while let Some((prefix, body)) = rest.split_once("${") {
+            let Some((key, tail)) = body.split_once('}') else {
+                break;
+            };
+            out.push_str(prefix);
+            if let Some(value) = vars.get(key).filter(|_| !active.iter().any(|k| k == key)) {
+                if active.len() >= 64 || *budget == 0 || out.len() > 1_048_576 {
+                    return Err(ParseError::at(
+                        span,
+                        "project text variable expansion exceeds limit",
+                    ));
+                }
+                *budget -= 1;
+                active.push(key.to_owned());
+                expand(value, vars, active, out, budget, span)?;
+                active.pop();
+            } else {
+                out.push_str("${");
+                out.push_str(key);
+                out.push('}');
+            }
+            rest = tail;
+        }
+        out.push_str(rest);
+        Ok(())
+    }
+    let mut expanded = String::new();
+    expand(
+        raw,
+        variables,
+        &mut Vec::new(),
+        &mut expanded,
+        &mut 4096,
+        span,
+    )?;
+    Ok(net_text(&expanded))
+}
+
 fn net_text(raw: &str) -> String {
     raw.replace("{slash}", "/")
         .replace("{backslash}", "\\")
@@ -317,6 +381,7 @@ impl Decoder<'_> {
         libs: &BTreeMap<&str, Node<'_, '_>>,
         w: &mut Wiring,
         ncs: &BTreeSet<P>,
+        file_version: u32,
     ) -> Result<()> {
         let lib = text_arg(required(n, "lib_id")?, 0)?;
         let id = value(n, "lib_name").unwrap_or(lib);
@@ -393,16 +458,22 @@ impl Decoder<'_> {
                 let (Some(st), Some(u)) = (suffix.next(), suffix.next()) else {
                     continue;
                 };
+                if u.parse::<u32>().is_ok_and(|v| v > 1) {
+                    self.c.multi_unit.insert(self.g.components.len());
+                }
                 if (unit != "0" && u != "0" && u != unit) || (st != "0" && st != style) {
                     continue;
                 }
                 for pin in body.children().filter(|v| v.is_list("pin")) {
                     let p = transform(n, point(required(pin, "at")?)?)?;
                     let number = text_arg(required(pin, "number")?, 0)?;
-                    let name = value(pin, "name").unwrap_or("~");
+                    let name = match value(pin, "name") {
+                        // Older schematics use a tilde to encode an empty pin name.
+                        Some("~") if file_version < 20250318 => "",
+                        other => other.unwrap_or(""),
+                    };
                     let kind = text_arg(pin, 0)?;
                     let id = w.at(p, self.c);
-                    w.taps.insert(p);
                     if let Some(power) = power.filter(|_| kind == "power_in") {
                         let local = scalar(power, 0) == Some("local");
                         let rail = if val.is_empty() { name } else { &val };
@@ -422,7 +493,7 @@ impl Decoder<'_> {
                     } else if kind == "power_in"
                         && (value(pin, "hide") == Some("yes")
                             || pin.children().any(|v| v.text() == Some("hide")))
-                        && name != "~"
+                        && !name.is_empty()
                     {
                         self.c.named("", name, id);
                         self.c.candidates.push((id, 1, name.into()));
@@ -493,10 +564,10 @@ impl Decoder<'_> {
             ));
         }
         let version = required(root, "version")?;
-        let major = match text_arg(version, 0)?
+        let file_version = text_arg(version, 0)?
             .parse::<u32>()
-            .map_err(|_| ParseError::at(version.span(), "invalid schematic version"))?
-        {
+            .map_err(|_| ParseError::at(version.span(), "invalid schematic version"))?;
+        let major = match file_version {
             0..20221018 => {
                 return Err(ParseError::at(
                     version.span(),
@@ -542,10 +613,11 @@ impl Decoder<'_> {
                     w.taps.insert(p);
                     buses.junction(p, self.c);
                 }
-                "symbol" => self.symbol(n, &sheet, &libs, &mut w, &no_connect)?,
+                "symbol" => self.symbol(n, &sheet, &libs, &mut w, &no_connect, file_version)?,
                 "label" | "global_label" | "hierarchical_label" => {
                     let p = point(required(n, "at")?)?;
-                    let name = net_text(text_arg(n, 0)?);
+                    let name =
+                        expanded_label(text_arg(n, 0)?, &self.g.settings.text_variables, n.span())?;
                     let name = name.as_str();
                     let scoped = tag(n) != "global_label";
                     let rank = match tag(n) {
@@ -600,7 +672,11 @@ impl Decoder<'_> {
                     let name = qualified(&sheet, prop("Sheetname")?);
                     for pin in n.children().filter(|v| v.is_list("pin")) {
                         let p = point(required(pin, "at")?)?;
-                        let port = net_text(text_arg(pin, 0)?);
+                        let port = expanded_label(
+                            text_arg(pin, 0)?,
+                            &self.g.settings.text_variables,
+                            pin.span(),
+                        )?;
                         let port = port.as_str();
                         let members = buses.label(p, port, self.c)?.unwrap_or_else(|| {
                             w.taps.insert(p);
@@ -736,6 +812,19 @@ pub(super) fn load(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn variable_expansion_handles_nested_unknown_and_cyclic_values() {
+        let vars = BTreeMap::from([
+            ("NET".into(), "${RAIL}{slash}P".into()),
+            ("RAIL".into(), "SUPPLY".into()),
+            ("LOOP".into(), "${LOOP}".into()),
+        ]);
+        assert_eq!(
+            expanded_label("${NET}-${MISSING}-${LOOP}", &vars, Span::new(1, 1, 0)).unwrap(),
+            "SUPPLY/P-${MISSING}-${LOOP}"
+        );
+    }
 
     #[test]
     fn schematic_pin_rotation_and_mirrors_use_y_down() {

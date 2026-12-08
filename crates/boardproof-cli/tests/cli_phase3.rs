@@ -560,3 +560,115 @@ fn schematic_cycles_and_legacy_files_report_input_errors() {
         assert_eq!(fs::read_to_string(file).unwrap(), source);
     }
 }
+
+#[test]
+fn forced_init_replaces_link_entries_without_writing_through_them() {
+    let tmp = TempDir::new("init_link");
+    let board = tmp.path().join("board.kicad_pcb");
+    fs::copy(
+        fixture_path("rp/rp001_usb_crosses_bcu_split/clean.kicad_pcb"),
+        &board,
+    )
+    .unwrap();
+    let original = fs::read(&board).unwrap();
+    let config = tmp.path().join("boardproof.toml");
+    fs::hard_link(&board, &config).unwrap();
+    let run = || {
+        boardproof_bin()
+            .args(["init", "--force"])
+            .arg(&board)
+            .output()
+            .unwrap()
+    };
+    assert!(run().status.success());
+    assert_eq!(fs::read(&board).unwrap(), original);
+    assert!(!same_file::is_same_file(&board, &config).unwrap());
+    assert!(run().status.success());
+    fs::remove_file(&config).unwrap();
+    #[cfg(windows)]
+    let link = std::os::windows::fs::symlink_file(&board, &config);
+    #[cfg(unix)]
+    let link = std::os::unix::fs::symlink(&board, &config);
+    if link.is_ok() {
+        assert!(run().status.success());
+        assert_eq!(fs::read(&board).unwrap(), original);
+        assert!(!config.is_symlink());
+    }
+}
+
+#[test]
+fn variant_selection_validates_and_uses_declared_spelling() {
+    let project = fixture_path("compat/kicad10_variants_dnp_board/main.kicad_pro");
+    let tmp = TempDir::new("variant");
+    let config = tmp.path().join("boardproof.toml");
+    fs::write(&config, "[project]\nvariant='Prototpye'").unwrap();
+    let check = |args: &[&str]| {
+        boardproof_bin()
+            .arg("check")
+            .arg(&project)
+            .arg("--config")
+            .arg(&config)
+            .args(["--format", "json"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for args in [&[][..], &["--variant", "Prototpye"]] {
+        let result = check(args);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&result.stderr).contains("Prototype"));
+    }
+    for (input, expected) in [("prototype", "Prototype"), ("DEFAULT", "default")] {
+        let result = check(&["--variant", input]);
+        assert!(result.status.success());
+        let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(report["project"]["variant"], expected);
+    }
+}
+
+#[test]
+fn ancestor_project_reports_are_checkout_independent() {
+    let report = |root: &Path, format: &str| {
+        let hw = root.join("hardware");
+        fs::create_dir_all(&hw).unwrap();
+        let board = hw.join("split.kicad_pcb");
+        if !board.exists() {
+            fs::copy(
+                fixture_path("rp/rp001_usb_crosses_bcu_split/split.kicad_pcb"),
+                board,
+            )
+            .unwrap();
+            fs::write(root.join(".boardproof.toml"),
+                "[project]\nentry='hardware/split.kicad_pcb'\n[[waivers]]\nrule='RP-001'\nreason='Old waiver example'\nexpires='2020-01-01'").unwrap();
+        }
+        let output = boardproof_bin()
+            .current_dir(hw)
+            .args(["check", ".", "--format", format, "--as-of", "2025-01-02"])
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    };
+    let a = TempDir::new("checkout_a");
+    let b = TempDir::new("checkout_b");
+    for format in ["json", "sarif", "terminal", "markdown"] {
+        let result = report(a.path(), format);
+        assert_eq!(result, report(b.path(), format));
+        if format == "json" {
+            let json: serde_json::Value = serde_json::from_slice(&result).unwrap();
+            assert_eq!(json["project"]["entry"], "hardware/split.kicad_pcb");
+            assert!(
+                json["diagnostics"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|d| d["location"]["file"] == ".boardproof.toml")
+            );
+        }
+    }
+}

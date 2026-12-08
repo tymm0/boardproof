@@ -151,11 +151,7 @@ pub fn apply_config_and_waivers(
         .as_of_date
         .as_deref()
         .and_then(|s| IsoDate::parse(s).ok());
-    let active_variant = ctx
-        .config
-        .variant
-        .as_deref()
-        .unwrap_or(ctx.graph.metadata.variant.as_str());
+    let active_variant = ctx.graph.metadata.variant.as_str();
 
     let mut matcher = WaiverMatcher::new(&ctx.config.waivers, as_of);
 

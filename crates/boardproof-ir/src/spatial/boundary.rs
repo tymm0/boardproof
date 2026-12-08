@@ -1,10 +1,16 @@
 use super::{OutlineEdge, envelope};
 use crate::{PointNm as P, geometry::*};
-use rstar::{AABB, RTree, SelectionFunction, primitives::Line};
+use rstar::{
+    AABB, RTree, SelectionFunction,
+    primitives::{GeomWithData, Line},
+};
 
 /// Index detailed pours once. Tiny primitives are cheaper to scan directly.
 #[derive(Debug, Clone)]
-pub(super) struct Boundary(RTree<OutlineEdge>);
+pub(super) struct Boundary {
+    edges: RTree<OutlineEdge>,
+    seeds: RTree<GeomWithData<[f64; 2], P>>,
+}
 
 struct CrossLine(P, P);
 impl SelectionFunction<OutlineEdge> for CrossLine {
@@ -31,7 +37,7 @@ impl Boundary {
         if region.iter().map(Vec::len).sum::<usize>() < 64 {
             return None;
         }
-        Some(Self(RTree::bulk_load(
+        let edges_tree = RTree::bulk_load(
             region
                 .iter()
                 .flat_map(|r| edges(r))
@@ -42,22 +48,42 @@ impl Boundary {
                     )
                 })
                 .collect(),
-        )))
+        );
+        let seeds = RTree::bulk_load(
+            region
+                .iter()
+                .filter_map(|r| r.first())
+                .map(|&p| GeomWithData::new([p.x as f64, p.y as f64], p))
+                .collect(),
+        );
+        Some(Self {
+            edges: edges_tree,
+            seeds,
+        })
+    }
+    pub fn seeds_in(&self, bounds: &AABB<[f64; 2]>) -> impl Iterator<Item = P> {
+        self.seeds.locate_in_envelope(bounds).map(|seed| seed.data)
     }
     pub fn contains(&self, p: P) -> bool {
         let ray = AABB::from_corners([p.x as f64, p.y as f64], [f64::MAX, p.y as f64]);
         contains_edges(
             p,
-            self.0.locate_in_envelope_intersecting(&ray).map(|e| e.data),
+            self.edges
+                .locate_in_envelope_intersecting(&ray)
+                .map(|e| e.data),
         )
     }
     pub fn intersects_box(&self, region: &[Ring]) -> bool {
-        envelope(region.iter().flatten().copied())
-            .is_some_and(|b| self.0.locate_in_envelope_intersecting(&b).next().is_some())
+        envelope(region.iter().flatten().copied()).is_some_and(|b| {
+            self.edges
+                .locate_in_envelope_intersecting(&b)
+                .next()
+                .is_some()
+        })
     }
     pub fn touches_edge(&self, a: P, b: P) -> bool {
         let search = AABB::from_corners([a.x as f64, a.y as f64], [b.x as f64, b.y as f64]);
-        self.0
+        self.edges
             .locate_in_envelope_intersecting(&search)
             .any(|e| segments_touch(a, b, e.data.0, e.data.1))
     }
@@ -65,7 +91,7 @@ impl Boundary {
         clip_edges(
             a,
             b,
-            self.0
+            self.edges
                 .locate_with_selection_function(CrossLine(a, b))
                 .map(|e| e.data),
         )

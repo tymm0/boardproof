@@ -65,6 +65,20 @@ fn net(n: Node<'_, '_>, nets: &NetTable<'_>) -> Result<Option<String>> {
         .transpose()
         .map(Option::flatten)
 }
+fn flag(n: Node<'_, '_>, key: &str) -> bool {
+    child(n, key).is_some_and(|v| scalar(v, 0) != Some("no"))
+        || n.children().any(|v| v.text() == Some(key))
+}
+
+fn zone_connections(n: Node<'_, '_>) -> Vec<String> {
+    child(n, "zone_layer_connections")
+        .into_iter()
+        .flat_map(|v| v.children().skip(1))
+        .filter_map(Node::text)
+        .map(str::to_owned)
+        .collect()
+}
+
 fn layers(n: Node<'_, '_>, graph: &DesignGraph) -> Vec<String> {
     let names: Vec<_> = child(n, "layers")
         .into_iter()
@@ -394,9 +408,9 @@ fn rounded_rect(w: i64, h: i64, r: i64, bevel: i64, corners: &[String]) -> Ring 
 }
 
 fn oval(w: i64, h: i64) -> Ring {
-    let r = w.min(h) / 2;
+    let r = w.min(h) as f64 / 2.0;
     let (x, y) = ((w - h).max(0) / 2, (h - w).max(0) / 2);
-    capsule(P::new(-x, -y), P::new(x, y), r as f64)
+    capsule(P::new(-x, -y), P::new(x, y), r)
 }
 fn pad_shape(
     n: Node<'_, '_>,
@@ -452,10 +466,10 @@ fn pad_shape(
             let delta = geometry.rect_delta_nm.unwrap_or(P::new(0, 0));
             let (x, y, dx, dy) = (w / 2, h / 2, delta.x / 2, delta.y / 2);
             vec![vec![
-                P::new(-x - dy, -y + dx),
-                P::new(-x + dy, y - dx),
-                P::new(x - dy, y + dx),
-                P::new(x + dy, -y - dx),
+                P::new(-x + dy, -y - dx),
+                P::new(-x - dy, y + dx),
+                P::new(x + dy, y - dx),
+                P::new(x - dy, -y + dx),
             ]]
         }
         "custom" => {
@@ -574,7 +588,7 @@ fn pad(
         }
     }
     let offset = child(n, "offset").map(point).transpose()?.unwrap_or(offset);
-    let (geometry, mut rings) = pad_shape(n, text_arg(n, 2)?, orient, offset)?;
+    let (geometry, rings) = pad_shape(n, text_arg(n, 2)?, orient, offset)?;
     let layers = layers(n, g);
     let mut layer_copper = BTreeMap::new();
     let mut layer_geometry = BTreeMap::new();
@@ -606,11 +620,10 @@ fn pad(
         }
     }
     let kind = text_arg(n, 1)?;
-    if kind == "np_thru_hole" {
-        rings.clear();
-        layer_copper.clear();
-    }
     Ok(Pad {
+        remove_unused_layers: flag(n, "remove_unused_layers"),
+        keep_end_layers: flag(n, "keep_end_layers"),
+        zone_connections: zone_connections(n),
         uuid: uuid(n),
         kind: kind.into(),
         zone_connect: value(n, "zone_connect").and_then(|v| v.parse().ok()),
@@ -738,14 +751,9 @@ pub(super) fn decode(board: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGra
                     layers: ls,
                     layer_diameters,
                     net: net(n, nets)?,
-                    remove_unused_layers: value(n, "remove_unused_layers") == Some("yes"),
-                    keep_end_layers: value(n, "keep_end_layers") == Some("yes"),
-                    zone_connections: child(n, "zone_layer_connections")
-                        .into_iter()
-                        .flat_map(|v| v.children().skip(1))
-                        .filter_map(Node::text)
-                        .map(str::to_owned)
-                        .collect(),
+                    remove_unused_layers: flag(n, "remove_unused_layers"),
+                    keep_end_layers: flag(n, "keep_end_layers"),
+                    zone_connections: zone_connections(n),
                 });
             }
             "footprint" => {

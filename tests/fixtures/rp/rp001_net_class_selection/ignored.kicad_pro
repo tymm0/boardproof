@@ -1,0 +1,15 @@
+{
+  "net_settings": {
+    "netclass_assignments": {
+      "DATA_A": [
+        "HighSpeed"
+      ]
+    },
+    "netclass_patterns": [
+      {
+        "pattern": "SEN*R_?",
+        "netclass": "HighSpeed"
+      }
+    ]
+  }
+}

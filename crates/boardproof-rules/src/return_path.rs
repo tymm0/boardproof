@@ -24,11 +24,16 @@ static RULES: [RuleDescriptor; 2] = [
 ];
 
 fn ground(net: &str, ctx: &AnalysisContext<'_>) -> bool {
-    ctx.config
-        .return_path
-        .reference_nets
-        .iter()
-        .any(|n| n == net)
+    ctx.graph
+        .nets
+        .get(net)
+        .is_some_and(|n| n.role == boardproof_ir::NetRole::Ground)
+        || ctx
+            .config
+            .return_path
+            .reference_nets
+            .iter()
+            .any(|n| n == net)
         || matches!(
             net.rsplit('/')
                 .next()
@@ -43,7 +48,18 @@ fn signal(net: &str, ctx: &AnalysisContext<'_>) -> bool {
     if cfg.ignore_nets.iter().any(|n| n == net) || ground(net, ctx) {
         return false;
     }
-    if cfg.high_speed_nets.iter().any(|n| n == net) {
+    let annotated_role = ctx.config.nets.get(net).and_then(|n| n.role);
+    use boardproof_config::NetRoleConfig::{Clock, DiffPair, Usb};
+    if cfg.high_speed_nets.iter().any(|n| n == net)
+        || matches!(annotated_role, Some(Clock | DiffPair | Usb))
+        || (!cfg.high_speed_net_classes.is_empty()
+            && ctx
+                .graph
+                .settings
+                .net_classes_for(net)
+                .iter()
+                .any(|c| cfg.high_speed_net_classes.iter().any(|name| name == *c)))
+    {
         return true;
     }
     let name = net.rsplit('/').next().unwrap_or(net).to_ascii_uppercase();
@@ -82,8 +98,13 @@ struct Route<'a> {
 /// exactly one collinear continuation exists on each side.
 fn routes<'a>(ctx: &AnalysisContext<'a>) -> Vec<Route<'a>> {
     let mut groups = BTreeMap::<(&str, &str), Vec<usize>>::new();
+    let mut selected = BTreeMap::new();
     for (i, t) in ctx.graph.tracks.iter().enumerate() {
-        if let Some(net) = t.net.as_deref().filter(|n| signal(n, ctx)) {
+        if let Some(net) = t
+            .net
+            .as_deref()
+            .filter(|&n| *selected.entry(n).or_insert_with(|| signal(n, ctx)))
+        {
             if matches!(t.layer.as_str(), "F.Cu" | "B.Cu") {
                 groups.entry((net, &t.layer)).or_default().push(i);
             }

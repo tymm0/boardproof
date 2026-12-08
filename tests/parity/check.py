@@ -19,16 +19,16 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 
-def signature(nets):
+def signature(nets, exact_names):
     # Multiple pins may share a reference in a flat export. Keep every net
     # membership, including unnamed groups with the same size.
     return collections.Counter(
-        (None if name.startswith(("Net-(", "unconnected-(")) else name,
+        (None if not exact_names and name.startswith(("Net-(", "unconnected-(")) else name,
          tuple(sorted(pins))) for name, pins in nets.items()
     )
 
 
-def compare(project, kicad, reader, out):
+def compare(project, kicad, reader, out, exact_names=False):
     data = json.loads(subprocess.check_output([reader, project], text=True, encoding="utf-8"))
     actual = collections.defaultdict(set)
     for ref, pins in data["pins"].items():
@@ -62,7 +62,7 @@ def compare(project, kicad, reader, out):
             expected[net.attrib["name"]].add((node.attrib["ref"], node.attrib["pin"]))
     if not expected:
         raise ValueError(f"{project}: exporter returned no board pins")
-    want, got = signature(expected), signature(actual)
+    want, got = signature(expected, exact_names), signature(actual, exact_names)
     if want != got:
         for label, diff in [("missing", want - got), ("unexpected", got - want)]:
             for (name, pins), count in list(diff.items())[:5]:
@@ -114,6 +114,7 @@ def main():
     parser.add_argument("projects", nargs="*", type=Path)
     parser.add_argument("--kicad", default="kicad-cli")
     parser.add_argument("--corpus-cache", type=Path, help="fetch and verify the pinned real-board corpus in this directory")
+    parser.add_argument("--exact-names", action="store_true", help="also compare KiCad-generated net names")
     parser.add_argument("--reader", required=True)
     args = parser.parse_args()
     if not args.projects:
@@ -128,7 +129,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for project in args.projects:
             try:
-                passed += compare(project, args.kicad, args.reader, Path(tmp) / "export.xml")
+                passed += compare(project, args.kicad, args.reader, Path(tmp) / "export.xml", args.exact_names)
             except (subprocess.CalledProcessError, ValueError, OSError, ET.ParseError) as exc:
                 print(f"{project}: {exc}")
                 if isinstance(exc, subprocess.CalledProcessError) and exc.stderr:

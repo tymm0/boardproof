@@ -358,6 +358,27 @@ fn render_config_error<WErr: Write>(err: &ConfigError, stderr: &mut WErr) {
     }
 }
 
+fn report_path(path: &Path, root: &Path) -> String {
+    let absolute = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let common = absolute
+        .components()
+        .zip(root.components())
+        .take_while(|(a, b)| a == b)
+        .count();
+    if common == 0 {
+        // An external input on another Windows volume has no relative path.
+        return path
+            .file_name()
+            .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    }
+    let mut relative = PathBuf::new();
+    for _ in root.components().skip(common) {
+        relative.push("..");
+    }
+    relative.extend(absolute.components().skip(common));
+    normalize_posix_path(&relative)
+}
+
 fn write_output_file(path: &Path, content: &str) -> Result<(), std::io::Error> {
     if let Some(parent) = path
         .parent()
@@ -518,9 +539,9 @@ fn run_check<WOut: Write, WErr: Write>(
         Err(e) => {
             let _ = writeln!(stderr, "error: {e}");
             return exit_code::as_exit_code(match e {
-                KicadLoadError::UnsupportedTarget { .. } | KicadLoadError::Ambiguous { .. } => {
-                    exit_code::USAGE_OR_CONFIG
-                }
+                KicadLoadError::UnsupportedTarget { .. }
+                | KicadLoadError::Ambiguous { .. }
+                | KicadLoadError::UnknownVariant { .. } => exit_code::USAGE_OR_CONFIG,
                 _ => exit_code::IO_OR_PARSE,
             });
         }
@@ -537,6 +558,40 @@ fn run_check<WOut: Write, WErr: Write>(
         let _ = writeln!(stderr, "error: {err}");
         return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
     }
+    // Keep actual input paths through the output-identity checks above.
+    let report_root = loaded_cfg
+        .source
+        .path()
+        .map(|p| {
+            p.parent()
+                .filter(|dir| !dir.as_os_str().is_empty())
+                .unwrap_or(Path::new("."))
+        })
+        .unwrap_or_else(|| {
+            if effective_target.is_absolute() {
+                if effective_target.is_dir() {
+                    effective_target.as_path()
+                } else {
+                    effective_target.parent().unwrap_or(Path::new("."))
+                }
+            } else {
+                Path::new(".")
+            }
+        });
+    let report_root = std::fs::canonicalize(report_root).unwrap_or_else(|_| report_root.to_owned());
+    let sheet_paths: std::collections::BTreeMap<_, _> = graph
+        .schematic_files
+        .iter()
+        .map(|file| (file.clone(), report_path(Path::new(file), &report_root)))
+        .collect();
+    for component in &mut graph.components {
+        component.file.clone_from(&sheet_paths[&component.file]);
+    }
+    for file in &mut graph.schematic_files {
+        *file = sheet_paths[file].clone();
+    }
+    graph.metadata.entry = report_path(Path::new(&graph.metadata.entry), &report_root);
+
     for (name, net) in &mut graph.nets {
         if let Some(annotation) = config.nets.get(name) {
             use boardproof_config::NetRoleConfig as ConfigRole;
@@ -605,7 +660,10 @@ fn run_check<WOut: Write, WErr: Write>(
     let run = RunMetadata {
         as_of_date,
         strict_waivers: args.strict_waivers,
-        config_file: loaded_cfg.source.path().map(normalize_posix_path),
+        config_file: loaded_cfg
+            .source
+            .path()
+            .map(|p| report_path(p, &report_root)),
     };
     let ctx = AnalysisContext {
         graph: &graph,

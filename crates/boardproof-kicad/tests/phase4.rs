@@ -155,3 +155,43 @@ fn circular_track_edge_weights_preserve_analytic_length() {
         .sum();
     assert_eq!(total, 6_283_185);
 }
+
+#[test]
+fn project_variable_labels_and_wire_interior_pins() {
+    let graph = load_target(&fixture(
+        "kicad10_wire_taps_and_variables",
+        "main.kicad_pro",
+    ))
+    .unwrap();
+    let pins: BTreeMap<_, _> = graph
+        .components
+        .iter()
+        .map(|c| (c.reference.as_str(), c.pins[0].net.as_str()))
+        .collect();
+    assert_eq!(pins["R1"], "unconnected-(R1-~-Pad1)");
+    assert_eq!(pins["R2"], "SENSOR");
+    assert_eq!(pins["R3"], "SENSOR");
+}
+
+#[test]
+fn generated_names_include_unit_and_share_the_board_net_key() {
+    let target = fixture("kicad10_multi_unit_generated", "main.kicad_sch");
+    let g = load_design(&target, LoadMode::Schematic, None).unwrap();
+    assert!(
+        g.components
+            .iter()
+            .all(|c| c.pins[0].net == "Net-(U1A-OUT)")
+    );
+    let linked = load_target(&target).unwrap();
+    assert!(linked.sync_issues.is_empty());
+    assert!(
+        linked
+            .components
+            .iter()
+            .all(|c| c.pins[0].net == "Net-(U1-OUT)")
+    );
+    assert_eq!(
+        linked.nets.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["Net-(U1-OUT)"]
+    );
+}

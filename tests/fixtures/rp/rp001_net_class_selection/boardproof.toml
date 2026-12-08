@@ -1,0 +1,5 @@
+schema_version = 1
+[return_path]
+auto_detect_nets = false
+high_speed_net_classes = ["HighSpeed"]
+ignore_nets = ["SENSOR_X"]

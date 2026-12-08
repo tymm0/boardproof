@@ -12,7 +12,6 @@ use boardproof_kicad::load_target;
 use boardproof_rules::{all_rule_catalog, find_rule_catalog, suggest_rule_id};
 
 use crate::exit_code;
-use crate::safety::is_protected_design_or_config_path;
 
 fn format_mm(nm: i64) -> String {
     let mm = (nm as f64) / 1_000_000.0;
@@ -350,16 +349,6 @@ pub fn run_init<WOut: Write, WErr: Write>(
         return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
     }
 
-    // Never allow init to touch a KiCad design file (defense in depth).
-    if dest
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.to_ascii_lowercase().starts_with("kicad_"))
-    {
-        let _ = writeln!(stderr, "error: refusing to write to KiCad design file");
-        return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
-    }
-
     // Best-effort read-only inspection of KiCad project to pre-populate power & high-speed nets.
     let mut detected_entry: Option<String> = None;
     let mut detected_power_nets = BTreeSet::new();
@@ -507,11 +496,22 @@ pub fn run_init<WOut: Write, WErr: Write>(
     );
     let _ = writeln!(content, "# expires = \"2027-12-31\"");
 
-    // Verify we aren't somehow targeting a KiCad file (redundant safety check).
-    let _ = is_protected_design_or_config_path(&dest);
-
-    if let Err(err) = std::fs::write(&dest, content) {
+    // Publish a fresh directory entry so even hard-linked designs stay read-only.
+    let publish = || -> std::io::Result<()> {
+        let mut tmp = tempfile::NamedTempFile::new_in(&target_dir)?;
+        tmp.write_all(content.as_bytes())?;
+        if force {
+            tmp.persist(&dest)?;
+        } else {
+            tmp.persist_noclobber(&dest)?;
+        }
+        Ok(())
+    };
+    if let Err(err) = publish() {
         let _ = writeln!(stderr, "error: failed to write {}: {err}", dest.display());
+        if err.kind() == std::io::ErrorKind::AlreadyExists {
+            return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
+        }
         return exit_code::as_exit_code(exit_code::IO_OR_PARSE);
     }
 

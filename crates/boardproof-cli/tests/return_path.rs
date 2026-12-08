@@ -56,6 +56,19 @@ fn kicad_9_and_10_save_the_same_crossing() {
 fn return_path_fixtures() {
     let cases = [
         (
+            "rp001_net_class_selection",
+            "selected",
+            1,
+            &["unpoured_void", "unpoured_void"][..],
+        ),
+        ("rp001_net_class_selection", "ignored", 0, &[][..]),
+        (
+            "rp001_agnd_dgnd_domain_split",
+            "track_outside_tie",
+            1,
+            &["unpoured_void", "stale_fill_detected"][..],
+        ),
+        (
             "rp001_boundary_interior_end_unref",
             "branch",
             1,

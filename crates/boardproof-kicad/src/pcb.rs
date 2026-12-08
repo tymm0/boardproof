@@ -184,6 +184,80 @@ pub(super) fn decode(source: &str, entry: String) -> Result<DesignGraph, ParseEr
 mod tests {
     use super::*;
     #[test]
+    fn trapezoid_taper_matches_signed_kicad_vertices_on_copper_and_mask() {
+        for (dx, dy, angle, corner) in [
+            (1, 0, 0, (-2_000_000, -1_500_000)),
+            (-1, 0, 0, (2_000_000, -1_500_000)),
+            (0, 1, 0, (-2_500_000, 1_000_000)),
+            (0, -1, 0, (-2_500_000, -1_000_000)),
+            (1, 0, 90, (-1_500_000, 2_000_000)),
+        ] {
+            let src = format!(
+                r#"(kicad_pcb (version 20260206) (layers (0 "F.Cu" signal) (2 "B.Cu" signal))
+                (footprint "test" (layer "F.Cu") (at 0 0)
+                  (pad "1" smd trapezoid (at 0 0 {angle}) (size 4 2) (rect_delta {dx} {dy}) (layers "F.Cu" "F.Mask"))))"#
+            );
+            let graph = decode(&src, String::new()).unwrap();
+            let pad = &graph.pads[0];
+            let point = PointNm::new(corner.0, corner.1);
+            for region in [
+                pad.copper_on("F.Cu").unwrap(),
+                pad.mask_openings["F.Mask"].as_slice(),
+            ] {
+                assert!(
+                    region.iter().flatten().any(|p| p == &point),
+                    "delta {dx},{dy} rotation {angle}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn plated_and_nonplated_pads_flash_only_their_effective_copper() {
+        use boardproof_ir::{Feature, SpatialIndex, geometry::contains};
+        let src = r#"(kicad_pcb (version 20260206)
+          (layers (0 "F.Cu" signal) (4 "In1.Cu" signal) (6 "In2.Cu" signal) (2 "B.Cu" signal))
+          (footprint "test" (layer "F.Cu") (at 0 0)
+            (pad "1" np_thru_hole circle (at 0 0) (size 2 2) (drill 1) (layers "F.Cu" "B.Cu") (net "NP"))
+            (pad "" np_thru_hole circle (at 5 0) (size 1.000001 1.000001) (drill 1.000001) (layers "*.Cu"))
+            (pad "2" thru_hole circle (at 10 0) (size 2 2) (drill 1) (layers "*.Cu") (net "NET")
+              (remove_unused_layers yes) (keep_end_layers yes))
+            (pad "3" thru_hole circle (at 20 0) (size 2 2) (drill 1) (layers "*.Cu") (net "NET")
+              (remove_unused_layers) (zone_layer_connections "In2.Cu")))
+          (segment (start 10 0) (end 12 0) (width 0.2) (layer "In1.Cu") (net "NET"))
+          (segment (start 10 0) (end 12 0) (width 0.2) (layer "In2.Cu") (net "OTHER")))"#;
+        let graph = decode(src, String::new()).unwrap();
+        let index = SpatialIndex::build(&graph).unwrap();
+        let layers = |pad| {
+            index
+                .surfaces
+                .iter()
+                .filter(|s| s.feature == Feature::Pad(pad))
+                .map(|s| s.layer.as_str())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(layers(0), ["F.Cu", "B.Cu"].into_iter().collect());
+        let islands = &index.physical_nets["NP"];
+        assert_eq!(islands.node_count(), 2);
+        assert_eq!(islands.edge_count(), 0);
+        for surface in index
+            .surfaces
+            .iter()
+            .filter(|s| s.feature == Feature::Pad(0))
+        {
+            assert!(contains(&surface.region, PointNm::new(750_000, 0)));
+            assert!(!contains(&surface.region, PointNm::new(0, 0)));
+        }
+        assert!(layers(1).is_empty());
+        assert_eq!(layers(2), ["F.Cu", "B.Cu", "In1.Cu"].into_iter().collect());
+        assert_eq!(layers(3), ["In2.Cu"].into_iter().collect());
+        assert_eq!(
+            index.drills_in_box(graph.pads[1].center, graph.pads[1].center),
+            [Feature::Pad(1)]
+        );
+    }
+
+    #[test]
     fn roundrect_chamfers_and_outline_defects_survive_ingestion() {
         let source = r#"(kicad_pcb (version 20260206) (layers (0 "F.Cu" signal) (2 "B.Cu" signal))
             (footprint "Chamfer" (at 0 0) (layer "F.Cu")

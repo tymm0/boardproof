@@ -36,6 +36,12 @@ pub struct PadGeometry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pad {
     #[serde(default)]
+    pub remove_unused_layers: bool,
+    #[serde(default)]
+    pub keep_end_layers: bool,
+    #[serde(default)]
+    pub zone_connections: Vec<String>,
+    #[serde(default)]
     pub uuid: Option<String>,
     #[serde(default)]
     pub kind: String,

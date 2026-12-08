@@ -26,6 +26,8 @@ pub struct Surface {
     pub net: Option<String>,
     pub region: Region,
     boundary: Option<Boundary>,
+    bounds: AABB<[f64; 2]>,
+    vertices: usize,
 }
 impl Surface {
     fn contains(&self, p: PointNm) -> bool {
@@ -40,24 +42,30 @@ impl Surface {
         )
     }
     pub fn touches(&self, other: &Self) -> bool {
-        if self
-            .region
-            .iter()
-            .filter_map(|r| r.first())
-            .any(|&p| other.contains(p))
-            || other
-                .region
-                .iter()
-                .filter_map(|r| r.first())
-                .any(|&p| self.contains(p))
-        {
-            return true;
-        }
-        let (probe, target) = if other.boundary.is_some() {
+        let (probe, target) = if self.vertices <= other.vertices {
             (self, other)
         } else {
             (other, self)
         };
+        if probe
+            .region
+            .iter()
+            .filter_map(|r| r.first())
+            .any(|&p| target.contains(p))
+        {
+            return true;
+        }
+        let enclosed = match &target.boundary {
+            Some(index) => index.seeds_in(&probe.bounds).any(|p| probe.contains(p)),
+            None => target
+                .region
+                .iter()
+                .filter_map(|r| r.first())
+                .any(|&p| probe.contains(p)),
+        };
+        if enclosed {
+            return true;
+        }
         probe.region.iter().flat_map(|r| edges(r)).any(|(a, b)| {
             target.boundary.as_ref().map_or_else(
                 || {
@@ -173,6 +181,8 @@ impl SpatialIndex {
                 .or_default()
                 .insert(Entry { bounds, index });
             self.surfaces.push(Surface {
+                bounds,
+                vertices: region.iter().map(Vec::len).sum(),
                 boundary: Boundary::build(&region),
                 feature,
                 layer: layer.into(),
@@ -195,6 +205,66 @@ impl SpatialIndex {
             .collect();
         ids.sort_unstable();
         ids
+    }
+
+    /// Decide connectivity against all candidate annuli before removing any,
+    /// so the decision is independent of pad/via serialization order.
+    fn remove_unused_rings(&mut self, graph: &DesignGraph) {
+        let mut remove = std::collections::BTreeSet::new();
+        for (i, surface) in self.surfaces.iter().enumerate() {
+            let layer = &surface.layer;
+            let (keep_end, at_end, zones) = match surface.feature {
+                Feature::Pad(p) if graph.pads[p].plated && graph.pads[p].remove_unused_layers => {
+                    let p = &graph.pads[p];
+                    (
+                        p.keep_end_layers,
+                        matches!(layer.as_str(), "F.Cu" | "B.Cu"),
+                        &p.zone_connections,
+                    )
+                }
+                Feature::Via(v) if graph.vias[v].remove_unused_layers => {
+                    let v = &graph.vias[v];
+                    (
+                        v.keep_end_layers,
+                        Some(layer) == v.layers.first() || Some(layer) == v.layers.last(),
+                        &v.zone_connections,
+                    )
+                }
+                _ => continue,
+            };
+            if (keep_end && at_end) || zones.contains(layer) {
+                continue;
+            }
+            let connected = surface.net.is_some()
+                && self.layers[layer]
+                    .locate_in_envelope_intersecting(&surface.bounds)
+                    .any(|entry| {
+                        let other = &self.surfaces[entry.index];
+                        entry.index != i && other.net == surface.net && surface.touches(other)
+                    });
+            if !connected {
+                remove.insert(i);
+            }
+        }
+        if remove.is_empty() {
+            return;
+        }
+        self.layers.clear();
+        let mut next = 0;
+        self.surfaces.retain(|_| {
+            let keep = !remove.contains(&next);
+            next += 1;
+            keep
+        });
+        for (index, s) in self.surfaces.iter().enumerate() {
+            self.layers
+                .entry(s.layer.clone())
+                .or_default()
+                .insert(Entry {
+                    bounds: s.bounds,
+                    index,
+                });
+        }
     }
 
     pub fn build(graph: &DesignGraph) -> Result<Self, &'static str> {
@@ -280,31 +350,11 @@ impl SpatialIndex {
                     .flatten()
                     .collect()
                 };
-                let mut keep = !v.remove_unused_layers
-                    || (v.keep_end_layers
-                        && (Some(layer) == v.layers.first() || Some(layer) == v.layers.last()))
-                    || v.zone_connections.contains(layer);
-                if !keep && v.net.is_some() && !annulus.is_empty() {
-                    for id in index.query(layer, annulus.iter().flatten().copied()) {
-                        let s = &index.surfaces[id];
-                        if s.net == v.net
-                            && matches!(
-                                s.feature,
-                                Feature::Pad(_) | Feature::Track(_) | Feature::Graphic(_)
-                            )
-                            && !boolean(&annulus, &s.region, Boolean::Intersection)?.is_empty()
-                        {
-                            keep = true;
-                            break;
-                        }
-                    }
-                }
-                if keep {
-                    index.insert(Feature::Via(i), layer, v.net.as_deref(), annulus);
-                }
+                index.insert(Feature::Via(i), layer, v.net.as_deref(), annulus);
                 index.insert(Feature::Hole, layer, None, hole.clone());
             }
         }
+        index.remove_unused_rings(graph);
         for outer in boolean(&graph.board_outline.loops, &[], Boolean::Normalize)? {
             for hole in outer.into_iter().skip(1) {
                 for layer in graph.stackup.copper.keys() {
@@ -314,7 +364,8 @@ impl SpatialIndex {
         }
         let conflicts = index.add_zones(graph)?;
         index.verified_ties = ties::verified(&index, graph);
-        let mut exempt = std::collections::BTreeSet::new();
+        let mut bridges = Vec::new();
+        let mut exemptions = BTreeMap::new();
         for group in &index.verified_ties {
             let nets: std::collections::BTreeSet<_> = group
                 .iter()
@@ -325,18 +376,42 @@ impl SpatialIndex {
                         .flatten()
                 })
                 .collect();
+            // Only copper belonging to the verified pad group defines the
+            // bridge area. A connected route may extend well beyond it.
+            let bridge: Region = group
+                .iter()
+                .map(|&i| &index.surfaces[i])
+                .filter(|s| matches!(s.feature, Feature::Pad(_) | Feature::Graphic(_)))
+                .flat_map(|s| s.region.iter().cloned())
+                .collect();
+            let bridge_id = bridges.len();
+            bridges.push(union(&bridge)?);
             for &i in group {
                 for net in &nets {
-                    exempt.insert((i, net.as_str()));
+                    exemptions
+                        .entry((i, net.as_str()))
+                        .or_insert_with(Vec::new)
+                        .push(bridge_id);
                 }
             }
         }
-        for (zone, id) in conflicts {
-            if !graph.zones[zone]
+        for (zone, id, mut overlap) in conflicts {
+            if let Some(ids) = graph.zones[zone]
                 .net
                 .as_deref()
-                .is_some_and(|net| exempt.contains(&(id, net)))
+                .and_then(|net| exemptions.get(&(id, net)))
             {
+                for &bridge in ids {
+                    overlap = boolean(&overlap, &bridges[bridge], Boolean::Difference)?
+                        .into_iter()
+                        .flatten()
+                        .collect();
+                    if overlap.is_empty() {
+                        break;
+                    }
+                }
+            }
+            if !overlap.is_empty() {
                 index.zone_states[zone] = FillState::StaleFillDetected;
             }
         }
@@ -344,7 +419,10 @@ impl SpatialIndex {
         Ok(index)
     }
 
-    fn add_zones(&mut self, graph: &DesignGraph) -> Result<Vec<(usize, usize)>, &'static str> {
+    fn add_zones(
+        &mut self,
+        graph: &DesignGraph,
+    ) -> Result<Vec<(usize, usize, Region)>, &'static str> {
         let mut conflicts = vec![];
         let mut groups = BTreeMap::<(String, Option<String>, bool), Region>::new();
         for (zone_id, zone) in graph.zones.iter().enumerate() {
@@ -382,17 +460,23 @@ impl SpatialIndex {
                             );
                         } else if s.net != zone.net {
                             let overlap = match &boundary {
-                                Some(index) if !index.intersects_box(&s.region) => s
-                                    .region
-                                    .iter()
-                                    .filter_map(|r| r.first())
-                                    .any(|&p| index.contains(p)),
-                                _ => {
-                                    !boolean(&region, &s.region, Boolean::Intersection)?.is_empty()
+                                Some(index) if !index.intersects_box(&s.region) => {
+                                    if !index.contains(s.region[0][0]) {
+                                        continue;
+                                    }
+                                    s.region.clone()
                                 }
+                                _ => boolean(&region, &s.region, Boolean::Intersection)?
+                                    .into_iter()
+                                    .flatten()
+                                    .collect(),
                             };
-                            if overlap {
-                                conflicts.push((zone_id, id));
+                            if !overlap.is_empty() {
+                                if graph.net_ties.is_empty() {
+                                    state = FillState::StaleFillDetected;
+                                } else {
+                                    conflicts.push((zone_id, id, overlap));
+                                }
                             }
                         }
                     }
@@ -487,4 +571,51 @@ fn allowed_outline(
         }
     }
     union(&allowed)
+}
+
+#[cfg(test)]
+mod contact_tests {
+    use super::*;
+    fn square(x: i64, y: i64, size: i64) -> Ring {
+        [(x, y), (x + size, y), (x + size, y + size), (x, y + size)]
+            .map(|(x, y)| PointNm::new(x, y))
+            .to_vec()
+    }
+
+    #[test]
+    fn detailed_pour_checks_only_local_ring_seeds() {
+        let mut index = SpatialIndex::default();
+        let mut rings = vec![square(0, 0, 6000)];
+        for i in 0..500 {
+            rings.push(square(10 * i + 10, 10 * i + 10, 6));
+        }
+        index.insert(Feature::Island, "F.Cu", None, rings);
+        for i in 0..500 {
+            let x = 10 * i as i64 + 12;
+            index.insert(Feature::Pad(i), "F.Cu", None, vec![square(x, x, 2)]);
+        }
+        let pour = &index.surfaces[0];
+        for cutout_pad in &index.surfaces[1..] {
+            assert_eq!(
+                pour.boundary
+                    .as_ref()
+                    .unwrap()
+                    .seeds_in(&cutout_pad.bounds)
+                    .count(),
+                0
+            );
+            assert!(!pour.touches(cutout_pad) && !cutout_pad.touches(pour));
+        }
+        for (ring, expected) in [
+            (square(3, 3, 2), true),
+            (square(6000, 0, 2), true),
+            (square(6001, 0, 2), false),
+            (square(-1, -1, 6002), true),
+        ] {
+            index.insert(Feature::Graphic(0), "F.Cu", None, vec![ring]);
+            let probe = index.surfaces.last().unwrap();
+            assert_eq!(index.surfaces[0].touches(probe), expected);
+            assert_eq!(probe.touches(&index.surfaces[0]), expected);
+        }
+    }
 }

@@ -284,6 +284,10 @@ expression: summaries
       }
     }
   },
+  "ignored": {
+    "diagnostics": [],
+    "fill": null
+  },
   "marked10": {
     "diagnostics": [
       [
@@ -398,6 +402,43 @@ expression: summaries
       }
     }
   },
+  "selected": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "unpoured_void",
+        "e0ca29703d5caf39",
+        {
+          "entry_ref_net": null,
+          "exit_ref_net": null,
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 4.0,
+          "gap_topology": "wholly_unreferenced",
+          "net": "DATA_A",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "unpoured_void"
+        }
+      ],
+      [
+        "RP-001",
+        "unpoured_void",
+        "049f20f276af71fd",
+        {
+          "entry_ref_net": null,
+          "exit_ref_net": null,
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 4.0,
+          "gap_topology": "wholly_unreferenced",
+          "net": "SENSOR_B",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "unpoured_void"
+        }
+      ]
+    ],
+    "fill": null
+  },
   "split": {
     "diagnostics": [
       [
@@ -445,6 +486,37 @@ expression: summaries
     "fill": {
       "00000000-0000-4000-8000-000000000006": {
         "B.Cu": "unverified_cached_fill"
+      }
+    }
+  },
+  "track_outside_tie": {
+    "diagnostics": [
+      [
+        "RP-001",
+        "unpoured_void",
+        "d7b98c007eef3d9b",
+        {
+          "entry_ref_net": "GND",
+          "exit_ref_net": "GND",
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 2.0,
+          "gap_topology": "interior_crossing",
+          "net": "USB_DP",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "unpoured_void"
+        }
+      ],
+      [
+        "RP-003",
+        "stale_fill_detected",
+        "bf3daf14602f29a5",
+        {}
+      ]
+    ],
+    "fill": {
+      "00000000-0000-4000-8000-000000000003": {
+        "B.Cu": "stale_fill_detected"
       }
     }
   },

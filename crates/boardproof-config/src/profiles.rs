@@ -226,10 +226,22 @@ impl FabProfile {
     }
 }
 
-/// Convert a millimeter value from configuration into exact integer nanometers.
+/// Round to nanometers if the result is representable without saturation.
+pub(crate) fn try_mm_to_nm(mm: f64) -> Option<i64> {
+    let nm = (mm * 1_000_000.0).round();
+    // The signed upper bound rounds up to 2^63 in f64.
+    (i64::MIN as f64..-(i64::MIN as f64))
+        .contains(&nm)
+        .then_some(nm as i64)
+}
+
+/// Convert a validated millimeter value from configuration into integer nanometers.
+///
+/// # Panics
+/// Panics if the rounded result is outside the signed nanometer range.
 #[must_use]
 pub fn mm_to_nm(mm: f64) -> i64 {
-    (mm * 1_000_000.0).round() as i64
+    try_mm_to_nm(mm).expect("validated millimeter dimension must fit in i64 nanometers")
 }
 
 /// Return all 5 versioned built-in 2-layer fabricator profiles in canonical order.

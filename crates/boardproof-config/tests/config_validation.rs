@@ -254,3 +254,56 @@ fn exported_json_schema_covers_all_top_level_sections() {
         assert!(props.contains_key(key), "missing schema property `{key}`");
     }
 }
+
+#[test]
+fn fab_dimensions_reject_invalid_nanometer_limits() {
+    let custom = "[dfm.custom_profiles.test]\nmin_pth_drill_mm=0.3\nmin_copper_spacing_mm=0.15\nmin_pth_annular_ring_mm=0.12";
+    for section in ["[dfm.overrides]", custom] {
+        for value in ["nan", "inf", "-inf", "-0.2", "0.0", "0.0000001", "1e20"] {
+            let source = format!("{section}\nmin_trace_width_mm={value}");
+            let err = load_config_from_str("limit.toml", &source).unwrap_err();
+            assert!(err.to_string().contains("min_trace_width_mm"), "{err}");
+        }
+        let valid = format!("{section}\nmin_trace_width_mm=0.127\ndrill_toolsize_offset_mm=0.0");
+        let parsed = load_config_from_str("limit.toml", &valid).unwrap();
+        let selected = if section == custom {
+            "test"
+        } else {
+            "jlcpcb-2l-1oz"
+        };
+        let cfg = EffectiveConfig::resolve(
+            &parsed,
+            &CliOverrides {
+                fab_profiles: Some(vec![selected.into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(cfg.resolved_fab_profiles[0].min_trace_width_nm, 127_000);
+        assert_eq!(cfg.resolved_fab_profiles[0].drill_toolsize_offset_nm, 0);
+    }
+}
+
+#[test]
+fn nonfinite_and_unrepresentable_analysis_limits_are_rejected() {
+    for (section, key, value) in [
+        ("return_path", "max_loop_area_mm2", "nan"),
+        ("return_path", "error_loop_area_mm2", "-2"),
+        ("return_path", "pad_escape_margin_mm", "1e20"),
+        ("net_classes.power", "current_a", "inf"),
+        ("net_classes.power", "max_temp_rise_c", "0"),
+        ("rules.EE-002", "max_trace_mm", "1e20"),
+        ("rules.EE-006", "min_ohms", "nan"),
+    ] {
+        let err = load_config_from_str("limits.toml", &format!("[{section}]\n{key}={value}"))
+            .unwrap_err();
+        assert!(err.to_string().contains(key), "{err}");
+    }
+    let src = "[[return_path.diff_pairs]]\npos='D+'\nneg='D-'\nmax_length_mismatch_mm=nan";
+    assert!(
+        load_config_from_str("limits.toml", src)
+            .unwrap_err()
+            .to_string()
+            .contains("max_length_mismatch_mm")
+    );
+}

@@ -27,6 +27,8 @@ impl InlineWaiver {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ProjectSettings {
     #[serde(default)]
+    pub text_variables: Properties,
+    #[serde(default)]
     pub bus_aliases: BTreeMap<String, Vec<String>>,
     pub net_classes: BTreeMap<String, Properties>,
     #[serde(default)]
@@ -37,6 +39,60 @@ pub struct ProjectSettings {
     pub erc_exclusions: Vec<String>,
     pub drc_exclusions: Vec<String>,
     pub custom_rules: Vec<CustomRule>,
+}
+
+impl ProjectSettings {
+    /// All assigned and pattern-based classes, including the implicit default
+    /// for a net with no assignments.
+    pub fn net_classes_for(&self, net: &str) -> BTreeSet<&str> {
+        let mut classes: BTreeSet<_> = self
+            .net_class_assignments
+            .get(net)
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        classes.extend(
+            self.net_class_patterns
+                .iter()
+                .filter(|(pattern, _)| net_pattern_matches(pattern, net))
+                .map(|(_, class)| class.as_str()),
+        );
+        if classes.is_empty() {
+            classes.insert("Default");
+        }
+        classes
+    }
+}
+
+// Match '*' and '?' on Unicode characters. Only the last star needs a retry
+// position, so matching needs neither recursion nor exponential backtracking.
+fn net_pattern_matches(mut pattern: &str, mut net: &str) -> bool {
+    let mut star = None;
+    while !net.is_empty() {
+        match pattern.chars().next() {
+            Some('*') => {
+                pattern = &pattern[1..];
+                star = Some((pattern, net));
+            }
+            Some(c) if c == '?' || net.starts_with(c) => {
+                pattern = &pattern[c.len_utf8()..];
+                net = &net[net.chars().next().unwrap().len_utf8()..];
+            }
+            _ => {
+                let Some((retry, tail)) = star else {
+                    return false;
+                };
+                let Some(c) = tail.chars().next() else {
+                    return false;
+                };
+                net = &tail[c.len_utf8()..];
+                pattern = retry;
+                star = Some((retry, net));
+            }
+        }
+    }
+    pattern.trim_matches('*').is_empty()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -224,6 +280,20 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
                     reference: key.0.clone(),
                     number: key.1.clone(),
                 });
+            }
+        }
+        // Use the PCB spelling for equivalent generated nets so exact-name
+        // annotations and per-net lookups share one key across both domains.
+        let aliases: BTreeMap<_, _> = compared
+            .into_iter()
+            .filter(|((s, p), equal)| {
+                *equal && s != p && (s.starts_with("Net-(") || s.starts_with("unconnected-("))
+            })
+            .map(|((s, p), _)| (s.as_str(), p.as_str()))
+            .collect();
+        for pin in g.components.iter_mut().flat_map(|c| &mut c.pins) {
+            if let Some(&canonical) = aliases.get(pin.net.as_str()) {
+                pin.net = canonical.to_owned();
             }
         }
     }

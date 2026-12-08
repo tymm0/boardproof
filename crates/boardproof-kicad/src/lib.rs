@@ -17,6 +17,11 @@ use thiserror::Error;
 /// Errors returned when discovering or parsing KiCad design files.
 #[derive(Debug, Error)]
 pub enum KicadLoadError {
+    #[error("unknown design variant '{requested}'. Available variants: {available}")]
+    UnknownVariant {
+        requested: String,
+        available: String,
+    },
     #[error("multiple KiCad targets in {}: {candidates}. Pass a specific file.",path.display())]
     Ambiguous { path: PathBuf, candidates: String },
     #[error("failed to read project settings in {}: {source}", path.display())]

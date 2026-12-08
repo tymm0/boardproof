@@ -96,6 +96,7 @@ fn fields(v: Option<&Value>) -> Properties {
 }
 fn settings(v: &Value) -> ProjectSettings {
     ProjectSettings {
+        text_variables: fields(v.get("text_variables")),
         bus_aliases: v
             .pointer("/schematic/bus_aliases")
             .and_then(Value::as_object)
@@ -242,7 +243,23 @@ pub fn load_design(
     if dru.is_file() {
         g.settings.custom_rules = rules(&read(&dru)?).map_err(|e| syntax_error(&dru, e))?;
     }
-    g.metadata.variant = variant.unwrap_or("default").into();
+    let requested = variant.unwrap_or("default");
+    g.metadata.variant = if requested.eq_ignore_ascii_case("default") {
+        "default".to_owned()
+    } else {
+        g.settings
+            .variants
+            .iter()
+            .find(|v| v.eq_ignore_ascii_case(requested))
+            .cloned()
+            .ok_or_else(|| Error::UnknownVariant {
+                requested: requested.into(),
+                available: std::iter::once("default")
+                    .chain(g.settings.variants.iter().map(String::as_str))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            })?
+    };
     if mode != LoadMode::Board {
         let mut roots = BTreeMap::new();
         for row in items(project.pointer("/schematic/top_level_sheets")) {

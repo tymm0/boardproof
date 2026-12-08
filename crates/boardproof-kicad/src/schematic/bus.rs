@@ -12,7 +12,7 @@ fn group(name: &str) -> Option<(&str, &str)> {
     let mut depth = 0;
     for (i, ch) in end.char_indices() {
         match ch {
-            '{' if depth == 0 && !end[..i].ends_with(['~', '^', '_']) => {
+            '{' if depth == 0 && !end[..i].ends_with(['~', '^', '_', '$']) => {
                 return Some((&end[..i], &end[i + 1..]));
             }
             '{' => depth += 1,
