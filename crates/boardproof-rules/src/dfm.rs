@@ -217,7 +217,15 @@ impl VerificationEngine for DfmEngine {
         }
         let mut out = vec![];
         let profiles = &ctx.config.resolved_fab_profiles;
-        fabrication::spacing(ctx, &mut out);
+        let mut tied_pads = std::collections::BTreeSet::new();
+        for group in &ctx.graph.net_ties {
+            for (k, &a) in group.iter().enumerate() {
+                for &b in &group[..k] {
+                    tied_pads.insert((a.min(b), a.max(b)));
+                }
+            }
+        }
+        fabrication::spacing(ctx, &mut out, &tied_pads);
         let mask = assembly::MaskIndex::new(ctx.graph);
         for p in profiles {
             let mut check = Check {
@@ -269,7 +277,7 @@ impl VerificationEngine for DfmEngine {
             if applicable {
                 fabrication::run(&mut check);
             }
-            assembly::run(&mut check, &mask, applicable);
+            assembly::run(&mut check, &mask, applicable, &tied_pads);
         }
         out
     }

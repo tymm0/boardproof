@@ -21,7 +21,11 @@ fn surface_site<'a>(site: Site<'a>, ctx: &AnalysisContext<'_>, s: &Surface, id: 
     }
     site
 }
-pub(super) fn spacing(ctx: &AnalysisContext<'_>, out: &mut Vec<Diagnostic>) {
+pub(super) fn spacing(
+    ctx: &AnalysisContext<'_>,
+    out: &mut Vec<Diagnostic>,
+    declared: &BTreeSet<(usize, usize)>,
+) {
     if !ctx.config.is_rule_enabled("DFM-002", "dfm") {
         return;
     }
@@ -109,14 +113,6 @@ pub(super) fn spacing(ctx: &AnalysisContext<'_>, out: &mut Vec<Diagnostic>) {
         for (k, &a) in local.iter().enumerate() {
             for &b in &local[..k] {
                 tied.insert((a.min(b), a.max(b)));
-            }
-        }
-    }
-    let mut declared = BTreeSet::new();
-    for group in &ctx.graph.net_ties {
-        for (k, &a) in group.iter().enumerate() {
-            for &b in &group[..k] {
-                declared.insert((a.min(b), a.max(b)));
             }
         }
     }

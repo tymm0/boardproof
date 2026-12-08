@@ -384,6 +384,27 @@ fn abutting_net_tie_exempts_only_a_route_landing_on_its_own_pad() {
 }
 
 #[test]
+fn shared_mask_openings_only_exempt_declared_tie_partners() {
+    for side in ["F", "B"] {
+        let board = add_to_clean_board(
+            &ABUTTING_TIE
+                .replace("F.Cu", &format!("{side}.Cu"))
+                .replace("F.Mask", &format!("{side}.Mask")),
+        );
+        assert_eq!(
+            board_diagnostics(&board, JLC, &[7], "")["diagnostics"],
+            json!([])
+        );
+        let control = board.replace(r#"(net_tie_pad_groups "1,2")"#, "");
+        let report = board_diagnostics(&control, JLC, &[7], "");
+        let ds = report["diagnostics"].as_array().unwrap();
+        assert_eq!(ds.len(), 1);
+        assert_eq!(ds[0]["metrics"]["measured_mm"], 0.0);
+        assert_eq!(ds[0]["location"]["scope"], format!("{side}.Mask"));
+    }
+}
+
+#[test]
 fn missing_copper_on_retained_plated_layers_reports_total_breakout() {
     let via = r#"(via (at -10 10) (size 0.39) (drill 0.4) (layers "F.Cu" "B.Cu")
         (net "GNDA") (remove_unused_layers yes) (keep_end_layers yes))"#;

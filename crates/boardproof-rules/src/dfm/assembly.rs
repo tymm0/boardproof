@@ -49,9 +49,14 @@ impl MaskIndex {
         ids
     }
 }
-pub(super) fn run(c: &mut Check<'_, '_>, mask: &MaskIndex, fab: bool) {
+pub(super) fn run(
+    c: &mut Check<'_, '_>,
+    mask: &MaskIndex,
+    fab: bool,
+    tied_pads: &BTreeSet<(usize, usize)>,
+) {
     if fab && c.enabled("DFM-007") {
-        mask_dams(c, mask)
+        mask_dams(c, mask, tied_pads)
     }
     if fab && c.enabled("DFM-011") {
         via_in_pad(c)
@@ -80,7 +85,7 @@ fn mask_shape<'a>(pad: &'a boardproof_ir::Pad, side: &str) -> Shape<'a> {
     }
     Shape::region(&pad.mask_openings[side])
 }
-fn mask_dams(c: &mut Check<'_, '_>, index: &MaskIndex) {
+fn mask_dams(c: &mut Check<'_, '_>, index: &MaskIndex, tied_pads: &BTreeSet<(usize, usize)>) {
     let g = c.ctx.graph;
     let limit = c.p.min_solder_mask_dam_nm;
     let flag = c
@@ -98,7 +103,7 @@ fn mask_dams(c: &mut Check<'_, '_>, index: &MaskIndex) {
                 .filter(|&j| j > i)
             {
                 let q = &g.pads[j];
-                if p.net.is_some() && p.net == q.net {
+                if (p.net.is_some() && p.net == q.net) || tied_pads.contains(&(i, j)) {
                     continue;
                 }
                 let Some(gap) = mask_shape(p, side).gap(&mask_shape(q, side), limit) else {
