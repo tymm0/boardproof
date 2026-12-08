@@ -362,6 +362,76 @@ const COINCIDENT: &str =
     include_str!("../../../tests/fixtures/thm/thm002_coincident_pour/coincident.kicad_pcb");
 
 #[test]
+fn via_clusters_keep_physical_members_waivers_and_precise_source_lines() {
+    let base = include_str!("../../../tests/fixtures/thm/thm004_single_via_3a/parallel.kicad_pcb");
+    let prefix = base
+        .split("  (via")
+        .next()
+        .unwrap()
+        .replace("(end 2 0)", "(end 5 0)");
+    let cfg = "[nets.RAIL_3A]\ncurrent_a=9";
+    let pcb = |xs: [&str; 3], order: [usize; 3], sep: &str| {
+        let vias=order.map(|i|format!(r#"(via (at {} 0) (size 0.8) (drill {}) (layers "F.Cu" "B.Cu") (net "RAIL_3A") (uuid "12345678-1234-4234-8234-12345678900{i}"))"#,xs[i],["0.2","0.3","0.4"][i]));
+        format!("{prefix}{})", vias.join(sep))
+    };
+    let xs = ["0", "2", "4"];
+    let original = pcb(xs, [0, 1, 2], " ");
+    let expected = board_report(&original, "THM-004", cfg);
+    let ds = expected["diagnostics"].as_array().unwrap();
+    assert_eq!(ds.len(), 2);
+    let pair = ds.iter().find(|d| d["metrics"]["via_count"] == 2).unwrap();
+    assert_eq!(pair["location"]["x_mm"], 0.0);
+    assert_eq!(pair["metrics"]["via_drill_mm"], 0.2);
+    assert_eq!(
+        pair["kicad_uuids"],
+        json!([
+            "12345678-1234-4234-8234-123456789000",
+            "12345678-1234-4234-8234-123456789001"
+        ])
+    );
+    let waiver = format!(
+        "{cfg}\n[[waivers]]\nrule='THM-004'\nfingerprint='{}'\nreason='Characterized via pair'",
+        pair["fingerprint"].as_str().unwrap()
+    );
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        assert_eq!(board_report(&pcb(xs, order, " "), "THM-004", cfg), expected);
+        let multiline = pcb(xs, order, "\n");
+        let mut moved = board_report(&multiline, "THM-004", cfg);
+        for d in moved["diagnostics"].as_array_mut().unwrap() {
+            let uuid = d["kicad_uuids"][0].as_str().unwrap();
+            let line = multiline.lines().position(|s| s.contains(uuid)).unwrap() + 1;
+            assert_eq!(d["location"]["line"], line);
+            d["location"]["line"] = pair["location"]["line"].clone();
+        }
+        assert_eq!(moved, expected);
+        let w = board_report(&multiline, "THM-004", &waiver);
+        assert_eq!(w["diagnostics"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            w["waived_diagnostics"][0]["fingerprint"],
+            pair["fingerprint"]
+        );
+    }
+    for (x, size) in [("3", 2), ("3.000001", 1)] {
+        let d = board_report(&pcb(["0", x, "5"], [2, 1, 0], " "), "THM-004", cfg)["diagnostics"]
+            .clone();
+        let seed = d
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["location"]["x_mm"] == 0.0)
+            .unwrap();
+        assert_eq!(seed["metrics"]["via_count"], size);
+    }
+}
+
+#[test]
 fn via_demand_distinguishes_stitching_from_branch_and_series_transitions() {
     let board = include_str!(
         "../../../tests/fixtures/thm/thm004_series_down_and_back_vias/board.kicad_pcb"

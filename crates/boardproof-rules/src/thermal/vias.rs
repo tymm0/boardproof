@@ -1,5 +1,5 @@
 use super::*;
-use boardproof_ir::{Feature, geometry::distance};
+use boardproof_ir::Feature;
 use petgraph::unionfind::UnionFind;
 use topology::{Counts, Mode, Network, Part};
 
@@ -22,16 +22,18 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network) -> Vec<Diagnostic> {
     for (i, count) in net.counts().into_iter().enumerate() {
         counts[regions.find(i)].add(count)
     }
-    let mut spans = BTreeMap::new();
-    let mut groups = BTreeMap::<[usize; 2], BTreeSet<usize>>::new();
+    let mut groups = BTreeMap::<_, BTreeSet<usize>>::new();
     let mut transitions = vec![];
     for link in &net.links {
         let mut pair = link.ends.map(|i| regions.find(i));
         pair.sort_unstable();
         match link.part {
             Part::Barrel { via, from, to } => {
-                spans.insert((pair, via), (from, to));
-                groups.entry(pair).or_default().insert(via);
+                let layers = &g.vias[via].layers;
+                groups
+                    .entry((pair, layers[from].as_str(), layers[to].as_str()))
+                    .or_default()
+                    .insert(via);
             }
             Part::PlatedPad => {
                 transitions.push(pair);
@@ -43,15 +45,38 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network) -> Vec<Diagnostic> {
     // A terminal-free auxiliary plane demands no transition, even if multiple
     // geographically separate stitches join it to the rail.
     let plated = transitions.len();
-    transitions.extend(groups.keys().copied());
+    transitions.extend(groups.keys().map(|k| k.0));
     let demand = topology::modes(&counts, &transitions);
     let mut measured = vec![];
-    for ((pair, mut remaining), &mode) in groups.into_iter().zip(&demand[plated..]) {
+    let key = |i: usize| {
+        let v = &g.vias[i];
+        (
+            v.center,
+            v.drill_nm,
+            v.diameter_nm,
+            &v.layer_diameters,
+            &v.layers,
+            &v.uuid,
+            v.source_line,
+        )
+    };
+    let near = |a: P, b: P| {
+        let dx = i128::from(a.x) - i128::from(b.x);
+        let dy = i128::from(a.y) - i128::from(b.y);
+        let r = i128::from(radius);
+        dx.abs() <= r && dy.abs() <= r && dx * dx + dy * dy <= r * r
+    };
+    for (((pair, from, to), mut remaining), &mode) in groups.into_iter().zip(&demand[plated..]) {
         if pair[0] == pair[1] || mode == Mode::Tap {
             continue;
         }
         let mut clusters = vec![];
-        while let Some(seed) = remaining.pop_first() {
+        let mut seeds = remaining.iter().copied().collect::<Vec<_>>();
+        seeds.sort_unstable_by_key(|&i| key(i));
+        for seed in seeds {
+            if !remaining.remove(&seed) {
+                continue;
+            }
             let mut cluster = vec![seed];
             let center = g.vias[seed].center;
             let lo = P::new(
@@ -62,16 +87,24 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network) -> Vec<Diagnostic> {
                 center.x.saturating_add(radius),
                 center.y.saturating_add(radius),
             );
-            for f in c.ctx.spatial.drills_in_box(lo, hi) {
-                if let Feature::Via(i) = f {
-                    if remaining.contains(&i)
-                        && cluster
-                            .iter()
-                            .all(|&j| distance(g.vias[i].center, g.vias[j].center) <= radius as f64)
-                    {
-                        remaining.remove(&i);
-                        cluster.push(i)
-                    }
+            let mut neighbors = c
+                .ctx
+                .spatial
+                .drills_in_box(lo, hi)
+                .into_iter()
+                .filter_map(|f| match f {
+                    Feature::Via(i) if remaining.contains(&i) => Some(i),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            neighbors.sort_unstable_by_key(|&i| key(i));
+            for i in neighbors {
+                if cluster
+                    .iter()
+                    .all(|&j| near(g.vias[i].center, g.vias[j].center))
+                {
+                    remaining.remove(&i);
+                    cluster.push(i);
                 }
             }
             clusters.push(cluster);
@@ -81,10 +114,14 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network) -> Vec<Diagnostic> {
         } else {
             Mode::Bound
         };
-        measured.extend(clusters.into_iter().map(|cluster| (cluster, mode, pair)));
+        measured.extend(
+            clusters
+                .into_iter()
+                .map(|cluster| (cluster, mode, from, to)),
+        );
     }
     let mut out = vec![];
-    for (cluster, mode, pair) in measured {
+    for (cluster, mode, from, to) in measured {
         let plating = c.ctx.config.default_via_plating_um;
         let capacities = cluster.iter().map(|&i| {
             physics::capacity(
@@ -100,8 +137,7 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network) -> Vec<Diagnostic> {
         }
         let v = &g.vias[cluster[0]];
         let required = libm::ceil(amps / (0.85 * single)) as i64;
-        let (from, to) = spans[&(pair, cluster[0])];
-        let span = format!("{}–{}", v.layers[from], v.layers[to]);
+        let span = format!("{from}–{to}");
         let mut d = c.finding(
             "THM-004",
             mode.label(),
