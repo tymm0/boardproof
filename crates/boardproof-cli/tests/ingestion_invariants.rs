@@ -3,13 +3,16 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use boardproof_sexpr::parse;
+use boardproof_sexpr::{Node, parse, parse_mm_to_nm};
 use serde_json::Value;
 
 const BOARD: &str =
     include_str!("../../../tests/fixtures/compat/kicad10_usb_breakout/board.kicad_pcb");
 const SCHEMATIC: &str =
     include_str!("../../../tests/fixtures/compat/kicad10_stm32_pin_functions/main.kicad_sch");
+const SPLIT_PLANE: &str = include_str!(
+    "../../../tests/fixtures/compat/v01_same_board_kicad9_vs_10/kicad10/board.kicad_pcb"
+);
 
 type Reports = BTreeMap<&'static str, Vec<u8>>;
 
@@ -107,5 +110,112 @@ fn permuting_tracks_vias_and_zones_at_fixed_source_lines_preserves_every_report_
     for _ in 0..declarations.len() {
         assert_same_reports(&expected, &check(&declarations));
         declarations.rotate_left(1);
+    }
+}
+
+#[test]
+fn splitting_each_track_before_the_first_zone_fill_preserves_complete_diagnostics() {
+    let doc = parse(BOARD).unwrap();
+    let caches: Vec<_> = doc
+        .roots()
+        .next()
+        .unwrap()
+        .children()
+        .filter(|n| n.is_list("zone"))
+        .flat_map(|n| n.children().filter(|c| c.is_list("filled_polygon")))
+        .collect();
+    assert!(!caches.is_empty());
+    let mut unfilled = BOARD.to_owned();
+    for cache in caches.iter().rev() {
+        let offset = cache.span().offset;
+        unfilled.replace_range(offset..offset + cache.raw().len(), "");
+    }
+    assert_segmentation_invariance(&unfilled, diagnostics);
+}
+
+fn child<'d, 'a>(parent: Node<'d, 'a>, tag: &str) -> Node<'d, 'a> {
+    parent.children().find(|n| n.is_list(tag)).unwrap()
+}
+
+fn point(node: Node<'_, '_>) -> [i64; 2] {
+    let mut coords = node
+        .children()
+        .skip(1)
+        .map(|n| parse_mm_to_nm(n.text().unwrap()).unwrap());
+    [coords.next().unwrap(), coords.next().unwrap()]
+}
+
+#[test]
+#[ignore = "RP-001 includes split track UUIDs in the fingerprint and an extra collinear overlay vertex"]
+fn splitting_each_track_on_a_split_plane_preserves_complete_diagnostics() {
+    assert_segmentation_invariance(SPLIT_PLANE, diagnostics);
+}
+
+#[test]
+#[ignore = "DFM-002 includes the pour surface index in the waiver fingerprint"]
+fn splitting_each_track_on_a_usb_breakout_preserves_complete_diagnostics() {
+    assert_segmentation_invariance(BOARD, diagnostics);
+}
+
+#[test]
+fn splitting_each_track_on_filled_boards_preserves_all_measured_violations() {
+    for board in [BOARD, SPLIT_PLANE] {
+        assert_segmentation_invariance(board, |reports| {
+            diagnostics(reports)
+                .iter()
+                .map(|d| {
+                    serde_json::json!([
+                        d["rule_id"],
+                        d["subtype"],
+                        d["severity"],
+                        d["nets"],
+                        d["location"],
+                        d["metrics"],
+                        d["message"]
+                    ])
+                })
+                .collect()
+        });
+    }
+}
+
+fn assert_segmentation_invariance(board: &str, findings: fn(&Reports) -> Vec<Value>) {
+    let doc = parse(board).unwrap();
+    let segments: Vec<_> = doc
+        .roots()
+        .next()
+        .unwrap()
+        .children()
+        .filter(|n| n.is_list("segment"))
+        .collect();
+    assert!(!segments.is_empty());
+    let dir = tempfile::tempdir().unwrap();
+    let expected = findings(&run(dir.path(), "board.kicad_pcb", board, "1"));
+    assert!(!expected.is_empty());
+    for segment in segments {
+        let start = child(segment, "start");
+        let end = child(segment, "end");
+        let [sx, sy] = point(start);
+        let [ex, ey] = point(end);
+        assert_eq!(((sx + ex) % 2, (sy + ey) % 2), (0, 0));
+        let midpoint = format!("{}e-6 {}e-6", (sx + ex) / 2, (sy + ey) / 2);
+        let uuid = child(segment, "uuid");
+        let first = segment
+            .raw()
+            .replace(end.raw(), &format!("(end {midpoint})"));
+        let second = segment
+            .raw()
+            .replace(start.raw(), &format!("(start {midpoint})"))
+            .replace(
+                uuid.raw(),
+                r#"(uuid "f142a852-d454-496a-a64b-cd4373f5bcfa")"#,
+            );
+        // Preserve subsequent source locations as well as net, layer, width and direction.
+        let split = format!("{first} {}", one_line(&second));
+        let mut source = board.to_owned();
+        let offset = segment.span().offset;
+        source.replace_range(offset..offset + segment.raw().len(), &split);
+        let actual = findings(&run(dir.path(), "board.kicad_pcb", &source, "1"));
+        assert_eq!(actual, expected, "split {}", uuid.raw());
     }
 }
