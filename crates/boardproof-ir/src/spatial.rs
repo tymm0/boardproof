@@ -571,7 +571,7 @@ impl SpatialIndex {
             group.dedup();
             index.verified_ties.push(group);
         }
-        index.physical_nets = physical::build(graph, &index);
+        index.physical_nets = physical::build(graph, &index)?;
         Ok(index)
     }
 

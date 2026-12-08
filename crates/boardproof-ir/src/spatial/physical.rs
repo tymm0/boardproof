@@ -83,7 +83,74 @@ fn station(
         })
 }
 
-pub(super) fn build(g: &DesignGraph, index: &SpatialIndex) -> BTreeMap<String, CopperGraph> {
+fn track_junctions(
+    a: &[PointNm],
+    b: &[PointNm],
+    edges: Option<&RTree<OutlineEdge>>,
+    sa: &Surface,
+    sb: &Surface,
+) -> Result<Vec<PointNm>, &'static str> {
+    let mut sites = Vec::new();
+    for w in a.windows(2) {
+        if let Some(tree) = edges {
+            let bounds = AABB::from_corners(
+                [w[0].x as f64, w[0].y as f64],
+                [w[1].x as f64, w[1].y as f64],
+            );
+            for e in tree.locate_in_envelope_intersecting(&bounds) {
+                segment_contacts(w[0], w[1], e.data.0, e.data.1, &mut sites);
+            }
+        } else {
+            for v in b.windows(2) {
+                segment_contacts(w[0], w[1], v[0], v[1], &mut sites);
+            }
+        }
+    }
+    sites.sort_unstable();
+    sites.dedup();
+    // Two straight strokes are convex. Curves may meet again by width alone.
+    if a.len() == 2 && b.len() == 2 && !sites.is_empty() {
+        return Ok(sites);
+    }
+    let overlaps = boolean(&sa.region, &sb.region, Boolean::Intersection)?;
+    if overlaps.is_empty() && sites.is_empty() {
+        return Ok(sa.copper_contacts(sb));
+    }
+    for overlap in overlaps {
+        if !sites.iter().any(|&p| contains(&overlap, p)) {
+            if let Some(&point) = overlap.iter().flatten().min() {
+                sites.push(point);
+            }
+        }
+    }
+    Ok(sites)
+}
+
+pub(super) fn build(
+    g: &DesignGraph,
+    index: &SpatialIndex,
+) -> Result<BTreeMap<String, CopperGraph>, &'static str> {
+    let center_edges: Vec<_> = index
+        .centerlines
+        .iter()
+        .map(|path| {
+            (path.len() > 8).then(|| {
+                RTree::bulk_load(
+                    path.windows(2)
+                        .map(|w| {
+                            GeomWithData::new(
+                                Line::new(
+                                    [w[0].x as f64, w[0].y as f64],
+                                    [w[1].x as f64, w[1].y as f64],
+                                ),
+                                (w[0], w[1]),
+                            )
+                        })
+                        .collect(),
+                )
+            })
+        })
+        .collect();
     let mut nets = BTreeMap::<String, CopperGraph>::new();
     let mut stations = Stations::new();
     let mut barrels = BTreeMap::<Feature, Vec<(String, NodeIndex)>>::new();
@@ -130,82 +197,45 @@ pub(super) fn build(g: &DesignGraph, index: &SpatialIndex) -> BTreeMap<String, C
             if other.net != s.net || !s.touches(other) {
                 continue;
             }
-            let point_for = |surface: &Surface| match surface.feature {
-                Feature::Pad(p) => g.pads[p].center,
-                Feature::Via(v) => g.vias[v].center,
-                _ => surface.region[0][0],
+            if let (Feature::Track(t), Feature::Track(u)) = (s.feature, other.feature) {
+                let a = &index.centerlines[t];
+                let b = &index.centerlines[u];
+                for p in track_junctions(a, b, center_edges[u].as_ref(), s, other)? {
+                    let x = station(t, closest(a, p), &mut stations, net);
+                    let y = station(u, closest(b, p), &mut stations, net);
+                    net.update_edge(x, y, CopperEdge::Contact);
+                }
+                continue;
+            }
+            let (track, copper, node) = match (s.feature, other.feature) {
+                (Feature::Track(t), _) => (t, other, nodes[&j]),
+                (_, Feature::Track(t)) => (t, s, nodes[&i]),
+                _ => {
+                    net.update_edge(nodes[&i], nodes[&j], CopperEdge::Contact);
+                    continue;
+                }
             };
-            let attach = |i: usize,
-                          s: &Surface,
-                          other: &Surface,
-                          stations: &mut Stations,
-                          net: &mut CopperGraph| {
-                if let Feature::Track(t) = s.feature {
-                    let path = &index.centerlines[t];
+            let path = &index.centerlines[track];
+            let contacts = match copper.feature {
+                Feature::Pad(p) => vec![g.pads[p].center],
+                Feature::Via(v) => vec![g.vias[v].center],
+                _ => {
                     let mut contacts = Vec::new();
                     for w in path.windows(2) {
-                        for (a, b) in other.intervals(w[0], w[1]) {
+                        for (a, b) in copper.intervals(w[0], w[1]) {
                             contacts
                                 .extend([interpolate(w[0], w[1], a), interpolate(w[0], w[1], b)]);
                         }
                     }
-                    if matches!(
-                        other.feature,
-                        Feature::Island | Feature::Floating | Feature::Graphic(_)
-                    ) {
-                        if contacts.is_empty() {
-                            // Only the stroke edge meets the copper. Project actual
-                            // contact locations onto this centerline.
-                            contacts = s.copper_contacts(other);
-                        }
-                    } else {
-                        // Shared endpoints and T taps retain their saved station even when
-                        // the finite widths overlap on either side of the junction.
-                        let junction = if let Feature::Track(other_id) = other.feature {
-                            let t = &g.tracks[t];
-                            let u = &g.tracks[other_id];
-                            [t.start, t.end]
-                                .into_iter()
-                                .find(|&p| p == u.start || p == u.end)
-                                .or_else(|| {
-                                    [u.start, u.end]
-                                        .into_iter()
-                                        .find(|&p| closest(path, p).point == p)
-                                })
-                                .or_else(|| {
-                                    [t.start, t.end].into_iter().find(|&p| {
-                                        closest(&index.centerlines[other_id], p).point == p
-                                    })
-                                })
-                        } else {
-                            None
-                        };
-                        let contact = if let Some(p) = junction {
-                            p
-                        } else if matches!(other.feature, Feature::Track(_)) && !contacts.is_empty()
-                        {
-                            interpolate(contacts[0], *contacts.last().unwrap(), 0.5)
-                        } else {
-                            point_for(other)
-                        };
-                        contacts = vec![contact];
+                    if contacts.is_empty() {
+                        contacts = s.copper_contacts(other);
                     }
                     contacts
-                        .into_iter()
-                        .map(|p| station(t, closest(path, p), stations, net))
-                        .collect()
-                } else {
-                    vec![nodes[&i]]
                 }
             };
-            let a = attach(i, s, other, &mut stations, net);
-            let b = attach(j, other, s, &mut stations, net);
-            for &x in &a {
-                for &y in &b {
-                    if x != y {
-                        net.update_edge(x, y, CopperEdge::Contact);
-                    }
-                }
+            for p in contacts {
+                let x = station(track, closest(path, p), &mut stations, net);
+                net.update_edge(x, node, CopperEdge::Contact);
             }
         }
     }
@@ -291,5 +321,5 @@ pub(super) fn build(g: &DesignGraph, index: &SpatialIndex) -> BTreeMap<String, C
             prev = Some((s, node));
         }
     }
-    nets
+    Ok(nets)
 }

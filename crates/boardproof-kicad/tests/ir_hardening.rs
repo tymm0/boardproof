@@ -135,6 +135,64 @@ fn stale_pour_cannot_verify_its_own_bridge() {
 }
 
 #[test]
+fn track_junctions_pair_every_crossing_locally() {
+    use boardproof_ir::CopperNode;
+    let upper =
+        r#"(arc (start 1 10) (mid 6 5) (end 11 10) (width 0.2) (layer "F.Cu") (net "PAIR"))"#;
+    let lower =
+        r#"(arc (start 1 10) (mid 6 15) (end 11 10) (width 0.2) (layer "F.Cu") (net "PAIR"))"#;
+    let chord = r#"(segment (start 0 7) (end 12 7) (width 0.2) (layer "F.Cu") (net "PAIR"))"#;
+    let split = r#"(segment (start 0 7) (end 6 7) (width 0.2) (layer "F.Cu") (net "PAIR")) (segment (start 6 7) (end 12 7) (width 0.2) (layer "F.Cu") (net "PAIR"))"#;
+    for other in [lower, chord, split] {
+        for pair in [format!("{upper} {other}"), format!("{other} {upper}")] {
+            let g = board(&USB.replacen("(segment", &format!("{pair} (segment"), 1));
+            let idx = SpatialIndex::build(&g).unwrap();
+            let net = &idx.physical_nets["PAIR"];
+            let mut cross = Vec::new();
+            let mut length = 0;
+            for e in net.edge_indices() {
+                match net[e] {
+                    CopperEdge::Contact => {
+                        let (a, b) = net.edge_endpoints(e).unwrap();
+                        let (
+                            CopperNode::TrackPoint { at: p, track: t },
+                            CopperNode::TrackPoint { at: q, track: u },
+                        ) = (net[a], net[b])
+                        else {
+                            panic!("expected two tracks")
+                        };
+                        assert!(distance(p, q) <= 2., "nonlocal contact: {p:?} {q:?}");
+                        if g.tracks[t].mid.is_some() || g.tracks[u].mid.is_some() {
+                            cross.push(p);
+                        }
+                    }
+                    CopperEdge::Track { length_nm, .. } => length += length_nm,
+                    _ => unreachable!(),
+                }
+            }
+            cross.sort();
+            assert_eq!(cross.len(), 2);
+            if other == lower {
+                assert_eq!(
+                    cross,
+                    [
+                        P::new(1_000_000, 10_000_000),
+                        P::new(11_000_000, 10_000_000)
+                    ]
+                );
+                assert_eq!(length, 31_415_926);
+            } else {
+                assert!(
+                    distance(cross[0], P::new(2_000_000, 7_000_000)) < 10_000.
+                        && distance(cross[1], P::new(10_000_000, 7_000_000)) < 10_000.
+                );
+                assert_eq!(length, 27_707_963);
+            }
+        }
+    }
+}
+
+#[test]
 fn track_taps_follow_local_copper_under_winding_and_vertex_changes() {
     use boardproof_ir::{CopperGraphic, CopperNode};
     let source = USB.replacen(
