@@ -358,6 +358,38 @@ fn battery_source_evidence_and_source_overrides() {
 const NECK: &str =
     include_str!("../../../tests/fixtures/thm/thm003_unknown_curr_split_neck/single.kicad_pcb");
 
+const COINCIDENT: &str =
+    include_str!("../../../tests/fixtures/thm/thm002_coincident_pour/coincident.kicad_pcb");
+
+#[test]
+fn coincident_fill_is_redundant_across_straight_and_curved_track_surfaces() {
+    let route = r#"(segment (start 0 0) (end 100 0) (width 0.15) (layer "F.Cu") (net "PWR_2A"))"#;
+    let part = |a: usize, b: usize| {
+        route
+            .replace("start 0", &format!("start {a}"))
+            .replace("end 100", &format!("end {b}"))
+    };
+    let via = r#"(via (at 50 0) (size 0.5) (drill 0.2) (layers "F.Cu" "B.Cu") (net "PWR_2A"))"#;
+    let split = format!("{} {} {via}", part(50, 0), part(100, 50));
+    let pcb = COINCIDENT.replace(route, &split);
+    let test = |pcb: &str| board_report(pcb, "THM-002", "")["diagnostics"][0].clone();
+    assert_eq!(test(&pcb)["subtype"], "nodal_effective");
+    assert_eq!(test(&pcb)["metrics"], test(COINCIDENT)["metrics"]);
+    let curved = COINCIDENT.replace(
+        route,
+        &route
+            .replace("segment", "arc")
+            .replace("(end 100", "(mid 50 -50) (end 100"),
+    );
+    let fill = curved.replace(
+        "0 -0.075) (xy 100 -0.075) (xy 100 0.075) (xy 0 0.075",
+        "49.8 -50.02) (xy 50.2 -50.02) (xy 50.2 -49.98) (xy 49.8 -49.98",
+    );
+    let bare = format!("{})", curved.split("  (zone").next().unwrap());
+    assert_eq!(test(&fill)["subtype"], "nodal_effective");
+    assert_eq!(test(&fill)["metrics"], test(&bare)["metrics"]);
+}
+
 #[test]
 fn multi_pin_power_banks_split_the_solved_current_between_four_branches() {
     let board = |count: usize, load_pin: &str| {

@@ -150,7 +150,7 @@ impl Network {
         term: &Terminals<'_>,
         sources: &[String],
     ) -> Self {
-        // A fill entirely inside one straight (convex) track adds no copper.
+        // Regions wholly inside the union of routed copper add no sheet conductance.
         // Other extended surfaces establish connectivity but have no sheet-resistance model.
         let mut redundant = BTreeSet::new();
         let mut surfaces = Vec::new();
@@ -159,15 +159,22 @@ impl Network {
                 continue;
             };
             let s = &ctx.spatial.surfaces[id];
-            let Some(&seed) = s.region.iter().flatten().next() else {
-                continue;
-            };
-            if ctx.spatial.query(&s.layer, [seed].into_iter()).into_iter().any(|i| {
-                let candidate = &ctx.spatial.surfaces[i];
-                matches!(candidate.feature, Feature::Track(t) if ctx.graph.tracks[t].mid.is_none())
-                    && candidate.net == s.net
-                    && s.region.iter().flatten().all(|&p| candidate.contains(p))
-            }) {
+            let copper = ctx
+                .spatial
+                .query(&s.layer, s.search_box(0).into_iter())
+                .into_iter()
+                .map(|i| &ctx.spatial.surfaces[i])
+                .filter(|t| matches!(t.feature, Feature::Track(_)) && t.net == s.net)
+                .flat_map(|t| t.region.iter().cloned())
+                .collect::<Vec<_>>();
+            if !copper.is_empty()
+                && boardproof_ir::geometry::boolean(
+                    &s.region,
+                    &copper,
+                    boardproof_ir::geometry::Boolean::Difference,
+                )
+                .is_ok_and(|remaining| remaining.is_empty())
+            {
                 redundant.insert(n);
             } else {
                 surfaces.push(n);
