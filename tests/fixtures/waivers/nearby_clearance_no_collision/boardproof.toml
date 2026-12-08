@@ -1,0 +1,7 @@
+[rules."RP-002"]
+enabled = false
+
+[[waivers]]
+rule = "RP-001"
+fingerprint = "b6852daf9963cfa5"
+reason = "The first routed trace was measured on this revision."

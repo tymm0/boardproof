@@ -155,6 +155,25 @@ pub fn apply_config_and_waivers(
 
     let mut matcher = WaiverMatcher::new(&ctx.config.waivers, as_of);
 
+    let mut inline = BTreeMap::<(&str, &str), &boardproof_ir::InlineWaiver>::new();
+    for (reference, waiver) in ctx
+        .graph
+        .footprints
+        .iter()
+        .map(|f| (&f.reference, &f.inline_waiver))
+        .chain(
+            ctx.graph
+                .components
+                .iter()
+                .map(|c| (&c.reference, &c.inline_waiver)),
+        )
+    {
+        if let Some(waiver) = waiver {
+            for rule in &waiver.rule_ids {
+                inline.entry((reference, rule)).or_insert(waiver);
+            }
+        }
+    }
     for diag in &mut filtered {
         if diag.waiver.is_some() {
             continue;
@@ -173,6 +192,20 @@ pub fn apply_config_and_waivers(
                 reason: matched.reason,
                 author: matched.author,
                 expires: matched.expires,
+            });
+        } else if let Some((reference, waiver)) = diag.refs.iter().find_map(|r| {
+            inline
+                .get(&(r.as_str(), diag.rule_id.as_str()))
+                .map(|w| (r, w))
+        }) {
+            diag.waiver = Some(AppliedWaiver {
+                source: WaiverSource::InlineProperty,
+                reason: waiver
+                    .reason
+                    .clone()
+                    .unwrap_or_else(|| format!("BoardProof_Ignore on {reference}")),
+                author: None,
+                expires: None,
             });
         }
     }

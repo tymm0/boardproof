@@ -104,7 +104,7 @@ fn return_path_fixtures() {
             "rp001_agnd_dgnd_domain_split",
             "declared_only",
             1,
-            &["disconnected_island"],
+            &["disconnected_island", "disconnected"],
         ),
         ("rp001_floating_island_excluded", "pth_terminal", 0, &[]),
         (
@@ -170,13 +170,13 @@ fn return_path_fixtures() {
             "rp001_agnd_dgnd_domain_split",
             "domains",
             1,
-            &["domain_split"],
+            &["domain_split", "disconnected"],
         ),
         (
             "rp001_agnd_dgnd_domain_split",
             "disconnected",
             1,
-            &["disconnected_island"],
+            &["disconnected_island", "disconnected"],
         ),
     ];
     let mut summaries = BTreeMap::new();

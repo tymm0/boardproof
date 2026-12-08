@@ -77,6 +77,18 @@ pub fn union(rings: &[Ring]) -> Result<Region, &'static str> {
 pub fn distance(a: P, b: P) -> f64 {
     libm::hypot(b.x as f64 - a.x as f64, b.y as f64 - a.y as f64)
 }
+/// The inscribed angle at B determines the length of the circular arc
+/// A–B–C, including major arcs. Degenerate triples follow the saved polyline.
+pub fn arc_length(a: P, b: P, c: P) -> f64 {
+    let cross = (orient(a, b, c) as f64).abs();
+    if cross == 0.0 {
+        return distance(a, b) + distance(b, c);
+    }
+    let dot = (a.x - b.x) as f64 * (c.x - b.x) as f64 + (a.y - b.y) as f64 * (c.y - b.y) as f64;
+    let diameter = distance(a, b) * distance(b, c) * distance(a, c) / cross;
+    diameter * libm::atan2(cross, -dot)
+}
+
 pub fn interpolate(a: P, b: P, t: f64) -> P {
     P::new(
         libm::round(a.x as f64 + (b.x as f64 - a.x as f64) * t) as i64,

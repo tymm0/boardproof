@@ -307,3 +307,12 @@ fn nonfinite_and_unrepresentable_analysis_limits_are_rejected() {
             .contains("max_length_mismatch_mm")
     );
 }
+
+#[test]
+fn detour_search_bound_covers_twice_the_length_budget() {
+    for (bound, valid) in [(19.999999, false), (20.0, true)] {
+        let source =
+            format!("[return_path]\nmax_detour_length_mm=10.0\nmax_detour_search_mm={bound}");
+        assert_eq!(load_config_from_str("limits.toml", &source).is_ok(), valid);
+    }
+}

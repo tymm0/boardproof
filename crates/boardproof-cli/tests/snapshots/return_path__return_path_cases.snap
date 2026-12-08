@@ -175,6 +175,16 @@ expression: summaries
           "signal_layer": "F.Cu",
           "split_type": "disconnected_island"
         }
+      ],
+      [
+        "RP-002",
+        "disconnected",
+        "37a4ce8348f59439",
+        {
+          "detour_status": "disconnected",
+          "gap_length_mm": 2.0,
+          "islands_disconnected": true
+        }
       ]
     ],
     "fill": {
@@ -215,6 +225,16 @@ expression: summaries
           "signal_layer": "F.Cu",
           "split_type": "disconnected_island"
         }
+      ],
+      [
+        "RP-002",
+        "disconnected",
+        "37a4ce8348f59439",
+        {
+          "detour_status": "disconnected",
+          "gap_length_mm": 2.0,
+          "islands_disconnected": true
+        }
       ]
     ],
     "fill": {
@@ -239,6 +259,16 @@ expression: summaries
           "reference_layer": "B.Cu",
           "signal_layer": "F.Cu",
           "split_type": "domain_split"
+        }
+      ],
+      [
+        "RP-002",
+        "disconnected",
+        "37a4ce8348f59439",
+        {
+          "detour_status": "disconnected",
+          "gap_length_mm": 2.0,
+          "islands_disconnected": true
         }
       ]
     ],
@@ -407,7 +437,7 @@ expression: summaries
       [
         "RP-001",
         "unpoured_void",
-        "e0ca29703d5caf39",
+        "fc2a4411bfe699e0",
         {
           "entry_ref_net": null,
           "exit_ref_net": null,
@@ -423,7 +453,7 @@ expression: summaries
       [
         "RP-001",
         "unpoured_void",
-        "049f20f276af71fd",
+        "50b444a52f733f48",
         {
           "entry_ref_net": null,
           "exit_ref_net": null,

@@ -1,4 +1,6 @@
 mod connectivity;
+mod detour;
+mod nets;
 use crate::*;
 use boardproof_ir::{Feature, FillState, PointNm as P, geometry::*, nm_to_mm};
 use connectivity::References;
@@ -6,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub struct ReturnPathEngine;
 
-static RULES: [RuleDescriptor; 2] = [
+static RULES: [RuleDescriptor; 4] = [
     RuleDescriptor {
         id: "RP-001",
         engine: "rp",
@@ -15,11 +17,25 @@ static RULES: [RuleDescriptor; 2] = [
         description: "Project the signal centerline onto terminal-connected opposite-layer ground copper.",
     },
     RuleDescriptor {
+        id: "RP-002",
+        engine: "rp",
+        default_severity: Severity::Warning,
+        summary: "Ground return detour exceeds its budget",
+        description: "Measure the bounded shortest return path across physically connected copper.",
+    },
+    RuleDescriptor {
         id: "RP-003",
         engine: "rp",
         default_severity: Severity::Warning,
-        summary: "Ground zone fill needs attention",
+        summary: "Insufficient opposite-side ground coverage",
         description: "Check the saved reference zone fill before analyzing return paths.",
+    },
+    RuleDescriptor {
+        id: "RP-004",
+        engine: "rp",
+        default_severity: Severity::Warning,
+        summary: "Differential pair has asymmetric routing",
+        description: "Check intra-pair routed length and return-path continuity.",
     },
 ];
 
@@ -43,9 +59,18 @@ fn ground(net: &str, ctx: &AnalysisContext<'_>) -> bool {
             "GND" | "AGND" | "DGND" | "PGND" | "VSS" | "0V"
         )
 }
+fn excluded(net: &str, ctx: &AnalysisContext<'_>) -> bool {
+    ground(net, ctx)
+        || ctx.config.return_path.ignore_nets.iter().any(|n| n == net)
+        || ctx
+            .graph
+            .nets
+            .get(net)
+            .is_some_and(|n| n.role == boardproof_ir::NetRole::PowerRail)
+}
 fn signal(net: &str, ctx: &AnalysisContext<'_>) -> bool {
     let cfg = &ctx.config.return_path;
-    if cfg.ignore_nets.iter().any(|n| n == net) || ground(net, ctx) {
+    if excluded(net, ctx) {
         return false;
     }
     let annotated_role = ctx.config.nets.get(net).and_then(|n| n.role);
@@ -62,31 +87,39 @@ fn signal(net: &str, ctx: &AnalysisContext<'_>) -> bool {
     {
         return true;
     }
+    if let Some(role) = ctx.graph.nets.get(net).map(|n| n.role) {
+        use boardproof_ir::NetRole::*;
+        if cfg.auto_detect_nets && matches!(role, Clock | UsbDp | UsbDm | Spi | HighSpeedGeneric) {
+            return true;
+        }
+    }
+    cfg.auto_detect_nets && fast_name(net)
+}
+fn fast_name(net: &str) -> bool {
     let name = net.rsplit('/').next().unwrap_or(net).to_ascii_uppercase();
-    cfg.auto_detect_nets
-        && (matches!(
-            name.as_str(),
-            "USB_D+"
-                | "USB_D-"
-                | "USB_DP"
-                | "USB_DM"
-                | "D+"
-                | "D-"
-                | "DP"
-                | "DM"
-                | "USBDM"
-                | "USBDP"
-                | "SWDIO"
-                | "CANH"
-                | "CANL"
-                | "MDIO"
-                | "MDC"
-        ) || ["CLK", "SCK", "XTAL", "OSC", "HSE"]
+    matches!(
+        name.as_str(),
+        "USB_D+"
+            | "USB_D-"
+            | "USB_DP"
+            | "USB_DM"
+            | "D+"
+            | "D-"
+            | "DP"
+            | "DM"
+            | "USBDM"
+            | "USBDP"
+            | "SWDIO"
+            | "CANH"
+            | "CANL"
+            | "MDIO"
+            | "MDC"
+    ) || ["CLK", "SCK", "XTAL", "OSC", "HSE"]
+        .iter()
+        .any(|w| name.contains(w))
+        || ["SPI_", "QSPI_", "SDIO_", "MOSI", "MISO", "RMII_"]
             .iter()
-            .any(|w| name.contains(w))
-            || ["SPI_", "QSPI_", "SDIO_", "MOSI", "MISO", "RMII_"]
-                .iter()
-                .any(|w| name.starts_with(w)))
+            .any(|w| name.starts_with(w))
 }
 
 struct Route<'a> {
@@ -96,15 +129,41 @@ struct Route<'a> {
 }
 /// Walk through degree-two vertices and straight through a branch when
 /// exactly one collinear continuation exists on each side.
-fn routes<'a>(ctx: &AnalysisContext<'a>) -> Vec<Route<'a>> {
+fn routes<'a>(ctx: &AnalysisContext<'a>, pairs: &[nets::Pair]) -> Vec<Route<'a>> {
     let mut groups = BTreeMap::<(&str, &str), Vec<usize>>::new();
+    let pair_nets: BTreeSet<_> = pairs
+        .iter()
+        .flat_map(|p| [p.pos.as_str(), p.neg.as_str()])
+        .collect();
+    let mut pin_nets = BTreeSet::new();
+    if ctx.config.return_path.auto_detect_nets {
+        let mut pads = BTreeMap::<_, Vec<_>>::new();
+        for p in &ctx.graph.pads {
+            if let Some(net) = p.net.as_deref() {
+                pads.entry((p.footprint, p.number.as_str()))
+                    .or_default()
+                    .push(net);
+            }
+        }
+        for c in &ctx.graph.components {
+            for pin in c.pins.iter().filter(|p| fast_name(&p.name)) {
+                if let Some(fp) = c.footprint {
+                    if let Some(nets) = pads.get(&(fp, pin.number.as_str())) {
+                        pin_nets.extend(nets.iter().copied());
+                    }
+                }
+            }
+        }
+    }
     let mut selected = BTreeMap::new();
     for (i, t) in ctx.graph.tracks.iter().enumerate() {
-        if let Some(net) = t
-            .net
-            .as_deref()
-            .filter(|&n| *selected.entry(n).or_insert_with(|| signal(n, ctx)))
-        {
+        if let Some(net) = t.net.as_deref().filter(|&n| {
+            *selected.entry(n).or_insert_with(|| {
+                signal(n, ctx)
+                    || pair_nets.contains(n)
+                    || (pin_nets.contains(n) && !excluded(n, ctx))
+            })
+        }) {
             if matches!(t.layer.as_str(), "F.Cu" | "B.Cu") {
                 groups.entry((net, &t.layer)).or_default().push(i);
             }
@@ -310,6 +369,38 @@ fn trim(pieces: &mut [Piece], margin: f64, from_end: bool) {
         }
     }
 }
+struct Items {
+    keys: Vec<String>,
+    uuids: Vec<String>,
+}
+impl Items {
+    fn tracks(ctx: &AnalysisContext<'_>, indices: impl IntoIterator<Item = usize>) -> Self {
+        let mut keys = BTreeSet::new();
+        let mut uuids = BTreeSet::new();
+        for id in indices {
+            let t = &ctx.graph.tracks[id];
+            if let Some(uuid) = &t.uuid {
+                uuids.insert(uuid.clone());
+                keys.insert(uuid.clone());
+            } else {
+                let point = |p: P| {
+                    format!(
+                        "{},{}",
+                        quantize_to_0_1mm(Some(p.x)),
+                        quantize_to_0_1mm(Some(p.y))
+                    )
+                };
+                let (a, b) = (t.start.min(t.end), t.start.max(t.end));
+                let mid = t.mid.map(point).unwrap_or_default();
+                keys.insert(format!("track:{}:{}-{mid}-{}", t.layer, point(a), point(b)));
+            }
+        }
+        Self {
+            keys: keys.into_iter().collect(),
+            uuids: uuids.into_iter().collect(),
+        }
+    }
+}
 fn diagnostic(
     ctx: &AnalysisContext<'_>,
     rule: &RuleDescriptor,
@@ -317,7 +408,7 @@ fn diagnostic(
     layer: &str,
     net: &str,
     point: Option<P>,
-    keys: Vec<String>,
+    items: &Items,
 ) -> Diagnostic {
     let nets = vec![net.to_owned()];
     let x_nm = point.map(|p| p.x);
@@ -327,7 +418,7 @@ fn diagnostic(
         subtype,
         refs: &[],
         nets: &nets,
-        item_keys: &keys,
+        item_keys: &items.keys,
         scope: layer,
         x_nm,
         y_nm,
@@ -345,7 +436,7 @@ fn diagnostic(
         location: Location::from_nm(&ctx.graph.metadata.entry, None, layer, x_nm, y_nm),
         related_locations: vec![],
         overlay_geometry: vec![],
-        kicad_uuids: keys,
+        kicad_uuids: items.uuids.clone(),
         metrics: BTreeMap::new(),
         refs: vec![],
         nets,
@@ -385,12 +476,6 @@ fn gap(
         _ if floating > 0 => "floating_island",
         _ => "unpoured_void",
     };
-    let keys = parts
-        .iter()
-        .filter_map(|p| ctx.graph.tracks[p.track].uuid.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
     let mut d = diagnostic(
         ctx,
         &RULES[0],
@@ -398,7 +483,7 @@ fn gap(
         route.layer,
         route.net,
         Some(parts[0].a),
-        keys,
+        &Items::tracks(ctx, parts.iter().map(|p| p.track)),
     );
     d.location.line = ctx.graph.tracks[parts[0].track].source_line;
     d.message = format!(
@@ -485,7 +570,6 @@ fn near_edge(
             .ok()?
             .is_empty()
         {
-            let ids = ctx.graph.tracks[p.track].uuid.iter().cloned().collect();
             let mut d = diagnostic(
                 ctx,
                 &RULES[0],
@@ -493,7 +577,7 @@ fn near_edge(
                 route.layer,
                 route.net,
                 Some(p.a),
-                ids,
+                &Items::tracks(ctx, [p.track]),
             );
             d.location.line = ctx.graph.tracks[p.track].source_line;
             d.severity = Severity::Warning;
@@ -549,13 +633,17 @@ impl VerificationEngine for ReturnPathEngine {
             if notices.insert((&z.layer, reason)) {
                 let mut d = diagnostic(
                     ctx,
-                    &RULES[1],
+                    &RULES[2],
                     reason,
                     &z.layer,
                     net,
                     z.outline.first().and_then(|r| r.first()).copied(),
-                    vec![z.id.clone()],
+                    &Items {
+                        keys: vec![z.id.clone()],
+                        uuids: vec![z.id.clone()],
+                    },
                 );
+                d.title = "Ground zone fill needs attention".into();
                 d.location.line = z.source_line;
                 d.message = if state == FillState::Unfilled {
                     format!("Ground zone on {} has no saved fill.", z.layer)
@@ -572,75 +660,151 @@ impl VerificationEngine for ReturnPathEngine {
             }
         }
         let refs = References::build(ctx);
-        for route in routes(ctx) {
-            let layer = if route.layer == "F.Cu" {
-                "B.Cu"
-            } else {
-                "F.Cu"
-            };
-            if skipped.contains(layer) {
-                continue;
-            }
-            let mut parts = vec![];
-            for &(i, reverse) in &route.tracks {
-                let line = &ctx.spatial.centerlines[i];
-                if reverse {
-                    for p in line.windows(2).rev() {
-                        chord(ctx, &refs, layer, p[1], p[0], i, &mut parts);
-                    }
-                } else {
-                    for p in line.windows(2) {
-                        chord(ctx, &refs, layer, p[0], p[1], i, &mut parts);
-                    }
-                }
-            }
-            if parts.is_empty() {
-                continue;
-            }
-            let closed = parts.first().map(|p| p.a) == parts.last().map(|p| p.b);
-            let margin = ctx.config.return_path.pad_escape_margin_nm as f64;
-            if terminal(ctx, &route, parts[0].a) {
-                trim(&mut parts, margin, false);
-            }
-            if terminal(ctx, &route, parts.last().unwrap().b) {
-                trim(&mut parts, margin, true);
-            }
-            parts.retain(|p| p.length > 0.0);
-            if closed && parts.first().map(|p| p.a) == parts.last().map(|p| p.b) {
-                if let Some(anchor) = parts.iter().position(|p| p.reference.is_some()) {
-                    parts.rotate_left(anchor);
-                }
-            }
-            if let Some(d) = near_edge(ctx, &refs, &route, layer, &parts) {
-                out.push(d);
-            }
-            let mut start = 0;
-            while start < parts.len() {
-                if parts[start].reference.is_some() {
-                    start += 1;
-                    continue;
-                }
-                let mut end = start + 1;
-                while end < parts.len() && parts[end].reference.is_none() {
-                    end += 1;
-                }
-                let entry = start.checked_sub(1).and_then(|i| parts[i].reference);
-                let exit = parts
-                    .get(end)
-                    .or_else(|| {
-                        if closed && parts.first()?.a == parts.last()?.b {
-                            parts.first()
-                        } else {
-                            None
-                        }
-                    })
-                    .and_then(|p| p.reference);
-                if let Some(d) = gap(ctx, &refs, &route, layer, &parts[start..end], entry, exit) {
-                    out.push(d);
-                }
-                start = end;
-            }
+        let pairs = nets::pairs(ctx);
+        let selected = routes(ctx, &pairs);
+        let projected: Vec<_> = selected
+            .into_par_iter()
+            .map(|route| project(ctx, &refs, route, &skipped))
+            .collect();
+
+        let (detours, (coverage, symmetry)) = rayon::join(
+            || detour::findings(ctx, &refs, &projected),
+            || {
+                rayon::join(
+                    || nets::coverage(ctx, &projected),
+                    || nets::symmetry(ctx, &pairs, &projected),
+                )
+            },
+        );
+        out.extend(detours);
+        out.extend(coverage);
+        out.extend(symmetry);
+        for projection in projected {
+            out.extend(projection.edge);
+            out.extend(projection.crossings.into_iter().map(|c| c.finding));
         }
         out
+    }
+}
+
+struct Crossing {
+    range: std::ops::Range<usize>,
+    anchors: Option<(usize, usize)>,
+    finding: Diagnostic,
+}
+struct Projected<'a> {
+    route: Route<'a>,
+    parts: Vec<Piece>,
+    crossings: Vec<Crossing>,
+    edge: Option<Diagnostic>,
+    skipped: bool,
+}
+fn project<'a>(
+    ctx: &AnalysisContext<'a>,
+    refs: &References,
+    route: Route<'a>,
+    skipped: &BTreeSet<&str>,
+) -> Projected<'a> {
+    let layer = if route.layer == "F.Cu" {
+        "B.Cu"
+    } else {
+        "F.Cu"
+    };
+    if skipped.contains(layer) {
+        return Projected {
+            route,
+            parts: vec![],
+            crossings: vec![],
+            edge: None,
+            skipped: true,
+        };
+    }
+    let mut parts = vec![];
+    for &(i, reverse) in &route.tracks {
+        let first = parts.len();
+        let line = &ctx.spatial.centerlines[i];
+        if reverse {
+            for p in line.windows(2).rev() {
+                chord(ctx, refs, layer, p[1], p[0], i, &mut parts);
+            }
+        } else {
+            for p in line.windows(2) {
+                chord(ctx, refs, layer, p[0], p[1], i, &mut parts);
+            }
+        }
+
+        // Project against the bounded-error polygonal arc but retain its analytic routed length.
+        if let Some(mid) = ctx.graph.tracks[i].mid {
+            let track = &ctx.graph.tracks[i];
+            let chords: f64 = line.windows(2).map(|w| distance(w[0], w[1])).sum();
+            if chords > 0.0 {
+                let scale = arc_length(track.start, mid, track.end) / chords;
+                for p in &mut parts[first..] {
+                    p.length *= scale;
+                }
+            }
+        }
+    }
+    if parts.is_empty() {
+        return Projected {
+            route,
+            parts,
+            crossings: vec![],
+            edge: None,
+            skipped: false,
+        };
+    }
+    let closed = parts.first().map(|p| p.a) == parts.last().map(|p| p.b);
+    let margin = ctx.config.return_path.pad_escape_margin_nm as f64;
+    if terminal(ctx, &route, parts[0].a) {
+        trim(&mut parts, margin, false);
+    }
+    if terminal(ctx, &route, parts.last().unwrap().b) {
+        trim(&mut parts, margin, true);
+    }
+    parts.retain(|p| p.length > 0.0);
+    if closed && parts.first().map(|p| p.a) == parts.last().map(|p| p.b) {
+        if let Some(anchor) = parts.iter().position(|p| p.reference.is_some()) {
+            parts.rotate_left(anchor);
+        }
+    }
+    let edge = near_edge(ctx, refs, &route, layer, &parts);
+    let mut crossings = vec![];
+    let mut start = 0;
+    while start < parts.len() {
+        if parts[start].reference.is_some() {
+            start += 1;
+            continue;
+        }
+        let mut end = start + 1;
+        while end < parts.len() && parts[end].reference.is_none() {
+            end += 1;
+        }
+        let entry = start.checked_sub(1).and_then(|i| parts[i].reference);
+        let exit = parts
+            .get(end)
+            .or_else(|| {
+                if closed && parts.first()?.a == parts.last()?.b {
+                    parts.first()
+                } else {
+                    None
+                }
+            })
+            .and_then(|p| p.reference);
+        if let Some(d) = gap(ctx, refs, &route, layer, &parts[start..end], entry, exit) {
+            crossings.push(Crossing {
+                range: start..end,
+                anchors: entry.zip(exit),
+                finding: d,
+            });
+        }
+        start = end;
+    }
+    Projected {
+        route,
+        parts,
+        crossings,
+        edge,
+        skipped: false,
     }
 }

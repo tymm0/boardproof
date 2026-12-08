@@ -481,6 +481,8 @@ pub enum NetRoleConfig {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NetConfig {
+    /// Preferred opposite-side reference for measuring this signal's ground coverage.
+    pub primary_ref_net: Option<String>,
     /// Explicit net role override.
     pub role: Option<NetRoleConfig>,
     /// Nominal / startup voltage in Volts (used for `THM-002` IR-drop percentage).

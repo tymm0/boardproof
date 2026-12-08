@@ -61,6 +61,12 @@ impl Boundary {
             seeds,
         })
     }
+    pub fn edges_in_box(&self, bounds: &AABB<[f64; 2]>) -> Vec<(P, P)> {
+        self.edges
+            .locate_in_envelope_intersecting(bounds)
+            .map(|e| e.data)
+            .collect()
+    }
     pub fn seeds_in(&self, bounds: &AABB<[f64; 2]>) -> impl Iterator<Item = P> {
         self.seeds.locate_in_envelope(bounds).map(|seed| seed.data)
     }

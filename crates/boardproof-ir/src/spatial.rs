@@ -30,7 +30,24 @@ pub struct Surface {
     vertices: usize,
 }
 impl Surface {
-    fn contains(&self, p: PointNm) -> bool {
+    /// Boundary segments meeting a local search box. Detailed pours reuse their edge index.
+    pub fn edges_in_box(&self, a: PointNm, b: PointNm) -> Vec<(PointNm, PointNm)> {
+        let bounds = AABB::from_corners([a.x as f64, a.y as f64], [b.x as f64, b.y as f64]);
+        if let Some(index) = &self.boundary {
+            return index.edges_in_box(&bounds);
+        }
+        self.region
+            .iter()
+            .flat_map(|r| edges(r))
+            .filter(|&(p, q)| {
+                p.x.min(q.x) <= b.x
+                    && p.x.max(q.x) >= a.x
+                    && p.y.min(q.y) <= b.y
+                    && p.y.max(q.y) >= a.y
+            })
+            .collect()
+    }
+    pub fn contains(&self, p: PointNm) -> bool {
         self.boundary
             .as_ref()
             .map_or_else(|| contains(&self.region, p), |b| b.contains(p))

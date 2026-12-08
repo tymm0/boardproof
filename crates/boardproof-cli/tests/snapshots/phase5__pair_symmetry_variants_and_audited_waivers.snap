@@ -1,0 +1,211 @@
+---
+source: crates/boardproof-cli/tests/phase5.rs
+expression: "json!({\n    \"active\":findings, \"clean\":clean[\"diagnostics\"],\n    \"scoped\":summaries(&waived,\"waived_diagnostics\"),\n    \"inline\":summaries(&inline,\"waived_diagnostics\"),\n    \"nearby\":[nearby[\"diagnostics\"][0][\"fingerprint\"],nearby[\"waived_diagnostics\"][0][\"fingerprint\"]]\n})"
+---
+{
+  "active": [
+    [
+      "RP-001",
+      "unpoured_void",
+      "error",
+      {
+        "entry_ref_net": "GND",
+        "exit_ref_net": "GND",
+        "floating_overlap_mm": 0.0,
+        "gap_length_mm": 2.0,
+        "gap_topology": "interior_crossing",
+        "net": "DATA_P",
+        "reference_layer": "B.Cu",
+        "signal_layer": "F.Cu",
+        "split_type": "unpoured_void"
+      },
+      3,
+      null
+    ],
+    [
+      "RP-002",
+      "exact",
+      "warning",
+      {
+        "detour_status": "exact",
+        "excess_detour_mm": 12.0,
+        "gap_length_mm": 1.9999999999999996,
+        "islands_disconnected": false,
+        "loop_area_mm2": 12.0,
+        "return_detour_mm": 14.0
+      },
+      3,
+      null
+    ],
+    [
+      "RP-003",
+      "insufficient_coverage",
+      "warning",
+      {
+        "coverage_pct": 90.9090909090909,
+        "covered_length_mm": 20.0,
+        "min_coverage_pct": 95.0,
+        "net": "DATA_P",
+        "primary_ref_net": "GND",
+        "total_length_mm": 22.0
+      },
+      3,
+      null
+    ],
+    [
+      "RP-004",
+      "length_mismatch",
+      "warning",
+      {
+        "asymmetric_split": true,
+        "delta_length_mm": 4.0,
+        "max_delta_mm": 2.5,
+        "neg_length_mm": 18.0,
+        "neg_net": "DATA_N",
+        "pos_length_mm": 22.0,
+        "pos_net": "DATA_P"
+      },
+      3,
+      null
+    ],
+    [
+      "RP-004",
+      "asymmetric_split",
+      "warning",
+      {
+        "asymmetric_split": true,
+        "delta_length_mm": 4.0,
+        "max_delta_mm": 2.5,
+        "neg_length_mm": 18.0,
+        "neg_net": "DATA_N",
+        "pos_length_mm": 22.0,
+        "pos_net": "DATA_P"
+      },
+      3,
+      null
+    ]
+  ],
+  "clean": [],
+  "inline": [
+    [
+      "RP-004",
+      "length_mismatch",
+      "warning",
+      {
+        "asymmetric_split": false,
+        "delta_length_mm": 2.517783,
+        "max_delta_mm": 2.5,
+        "neg_length_mm": 20.517783,
+        "neg_net": "DATA_N",
+        "pos_length_mm": 18.0,
+        "pos_net": "DATA_P"
+      },
+      3,
+      {
+        "reason": "Receiver timing margin verified.",
+        "source": "inline_property"
+      }
+    ]
+  ],
+  "nearby": [
+    "c86eb2cc31a78165",
+    "b6852daf9963cfa5"
+  ],
+  "scoped": [
+    [
+      "RP-001",
+      "unpoured_void",
+      "error",
+      {
+        "entry_ref_net": "GND",
+        "exit_ref_net": "GND",
+        "floating_overlap_mm": 0.0,
+        "gap_length_mm": 2.0,
+        "gap_topology": "interior_crossing",
+        "net": "DATA_P",
+        "reference_layer": "B.Cu",
+        "signal_layer": "F.Cu",
+        "split_type": "unpoured_void"
+      },
+      3,
+      {
+        "reason": "Prototype routing was validated on the bench.",
+        "source": "config_file"
+      }
+    ],
+    [
+      "RP-002",
+      "exact",
+      "warning",
+      {
+        "detour_status": "exact",
+        "excess_detour_mm": 12.0,
+        "gap_length_mm": 1.9999999999999996,
+        "islands_disconnected": false,
+        "loop_area_mm2": 12.0,
+        "return_detour_mm": 14.0
+      },
+      3,
+      {
+        "reason": "Prototype routing was validated on the bench.",
+        "source": "config_file"
+      }
+    ],
+    [
+      "RP-003",
+      "insufficient_coverage",
+      "warning",
+      {
+        "coverage_pct": 90.9090909090909,
+        "covered_length_mm": 20.0,
+        "min_coverage_pct": 95.0,
+        "net": "DATA_P",
+        "primary_ref_net": "GND",
+        "total_length_mm": 22.0
+      },
+      3,
+      {
+        "reason": "Prototype routing was validated on the bench.",
+        "source": "config_file"
+      }
+    ],
+    [
+      "RP-004",
+      "length_mismatch",
+      "warning",
+      {
+        "asymmetric_split": true,
+        "delta_length_mm": 4.0,
+        "max_delta_mm": 2.5,
+        "neg_length_mm": 18.0,
+        "neg_net": "DATA_N",
+        "pos_length_mm": 22.0,
+        "pos_net": "DATA_P"
+      },
+      3,
+      {
+        "reason": "Prototype routing was validated on the bench.",
+        "source": "config_file"
+      }
+    ],
+    [
+      "RP-004",
+      "asymmetric_split",
+      "warning",
+      {
+        "asymmetric_split": true,
+        "delta_length_mm": 4.0,
+        "max_delta_mm": 2.5,
+        "neg_length_mm": 18.0,
+        "neg_net": "DATA_N",
+        "pos_length_mm": 22.0,
+        "pos_net": "DATA_P"
+      },
+      3,
+      {
+        "reason": "Prototype routing was validated on the bench.",
+        "source": "config_file"
+      }
+    ]
+  ]
+}

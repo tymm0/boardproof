@@ -443,6 +443,7 @@ const RETURN_PATH_KEYS: &[&str] = &[
 const DIFF_PAIR_KEYS: &[&str] = &["pos", "neg", "max_length_mismatch_mm"];
 
 const NET_KEYS: &[&str] = &[
+    "primary_ref_net",
     "role",
     "voltage_v",
     "max_voltage_v",
@@ -1012,6 +1013,32 @@ fn validate_semantics(
         source_name,
         source,
     )?;
+    if cfg.return_path.max_detour_search_mm < 2.0 * cfg.return_path.max_detour_length_mm {
+        let span = locate_span(source, &["return_path"], None, "max_detour_search_mm", true);
+        return Err(make_diag(
+            source_name,
+            source,
+            span,
+            "return_path.max_detour_search_mm must be at least twice max_detour_length_mm",
+            "increase the search limit or reduce the length threshold",
+            None,
+        ));
+    }
+    for pair in &cfg.return_path.diff_pairs {
+        check_non_negative_finite(
+            pair.max_length_mismatch_mm,
+            "max_length_mismatch_mm",
+            locate_span(
+                source,
+                &["return_path"],
+                None,
+                "max_length_mismatch_mm",
+                true,
+            ),
+            source_name,
+            source,
+        )?;
+    }
     if !(0.0..=100.0).contains(&cfg.return_path.min_coverage_pct) {
         let span = locate_span(source, &["return_path"], None, "min_coverage_pct", true);
         let (line, col) = byte_offset_to_line_col(source, span.start);

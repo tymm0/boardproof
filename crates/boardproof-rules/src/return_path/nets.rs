@@ -1,0 +1,498 @@
+use super::*;
+use boardproof_ir::{CopperEdge, CopperNode};
+use petgraph::{algo::dijkstra, graph::NodeIndex};
+use rstar::{
+    RTree,
+    primitives::{GeomWithData, Line},
+};
+
+pub(super) struct Pair {
+    pub pos: String,
+    pub neg: String,
+    limit_mm: f64,
+}
+
+pub(super) fn pairs(ctx: &AnalysisContext<'_>) -> Vec<Pair> {
+    let cfg = &ctx.config.return_path;
+    let routed: BTreeSet<_> = ctx
+        .graph
+        .tracks
+        .iter()
+        .filter_map(|t| t.net.as_deref())
+        .filter(|n| !excluded(n, ctx))
+        .collect();
+    let mut pairs = Vec::new();
+    let mut claimed = BTreeSet::new();
+    for p in &cfg.diff_pairs {
+        if routed.contains(p.pos.as_str()) && routed.contains(p.neg.as_str()) && p.pos != p.neg {
+            claimed.extend([p.pos.as_str(), p.neg.as_str()]);
+            pairs.push(Pair {
+                pos: p.pos.clone(),
+                neg: p.neg.clone(),
+                limit_mm: p.max_length_mismatch_mm,
+            });
+        }
+    }
+    for &pos in &routed {
+        if claimed.contains(pos) {
+            continue;
+        }
+        for (p, n) in [("_P", "_N"), ("+", "-"), ("DP", "DM"), ("CANH", "CANL")] {
+            let Some(prefix) = pos.strip_suffix(p) else {
+                continue;
+            };
+            let leaf = pos.rsplit('/').next().unwrap_or(pos);
+            if p == "DP" && !matches!(leaf, "DP" | "USBDP") && !leaf.ends_with("_DP") {
+                continue;
+            }
+            let neg = format!("{prefix}{n}");
+            if routed.contains(neg.as_str())
+                && !claimed.contains(neg.as_str())
+                && (cfg.auto_detect_nets || signal(pos, ctx) || signal(&neg, ctx))
+            {
+                pairs.push(Pair {
+                    pos: pos.into(),
+                    neg,
+                    limit_mm: 2.5,
+                });
+                break;
+            }
+        }
+    }
+    pairs
+}
+
+pub(super) fn coverage(ctx: &AnalysisContext<'_>, projected: &[Projected<'_>]) -> Vec<Diagnostic> {
+    if !ctx.config.is_rule_enabled("RP-003", "rp") {
+        return vec![];
+    }
+    let cfg = &ctx.config.return_path;
+    let min_length = ctx
+        .config
+        .rules
+        .get("RP-003")
+        .and_then(|r| r.min_net_length_mm)
+        .unwrap_or(10.0);
+    let mut by_net = BTreeMap::<_, Vec<_>>::new();
+    for route in projected {
+        by_net.entry(route.route.net).or_default().push(route);
+    }
+    let mut out = vec![];
+    for (net, routes) in by_net {
+        if routes.iter().any(|r| r.skipped) {
+            continue;
+        }
+        let mut total = 0.;
+        let mut covered = BTreeMap::<&str, f64>::new();
+        let mut anchor = None;
+        for piece in routes.iter().flat_map(|r| &r.parts) {
+            total += piece.length;
+            if let Some(id) = piece.reference {
+                if let Some(name) = ctx.spatial.surfaces[id].net.as_deref() {
+                    *covered.entry(name).or_default() += piece.length;
+                }
+            } else if anchor.is_none() {
+                anchor = Some(piece);
+            }
+        }
+        if total == 0.0 || total < min_length * 1e6 {
+            continue;
+        }
+        let primary = ctx
+            .config
+            .nets
+            .get(net)
+            .and_then(|n| n.primary_ref_net.as_deref())
+            .or_else(|| {
+                covered
+                    .iter()
+                    .max_by(|(a, x), (b, y)| x.total_cmp(y).then_with(|| b.cmp(a)))
+                    .map(|(&n, _)| n)
+            });
+        let length = primary.and_then(|n| covered.get(n)).copied().unwrap_or(0.);
+        let pct = 100.0 * length / total;
+        if pct >= cfg.min_coverage_pct {
+            continue;
+        }
+        let sample = anchor.unwrap_or_else(|| routes.iter().flat_map(|r| &r.parts).next().unwrap());
+        let track = &ctx.graph.tracks[sample.track];
+        let mut d = diagnostic(
+            ctx,
+            &RULES[2],
+            "insufficient_coverage",
+            &track.layer,
+            net,
+            Some(sample.a),
+            &Items::tracks(ctx, [sample.track]),
+        );
+        d.location.line = track.source_line;
+        d.message = format!(
+            "{net} has {pct:.1}% coverage by its primary reference (minimum {:.1}%).",
+            cfg.min_coverage_pct
+        );
+        d.remediation="Restore continuous ground beneath the signal or reroute it over its primary reference.".into();
+        d.metrics = BTreeMap::from([
+            ("net".into(), MetricValue::Text(net.into())),
+            (
+                "primary_ref_net".into(),
+                primary.map_or(MetricValue::Null, |n| MetricValue::Text(n.into())),
+            ),
+            ("total_length_mm".into(), MetricValue::Float(total / 1e6)),
+            ("covered_length_mm".into(), MetricValue::Float(length / 1e6)),
+            ("coverage_pct".into(), MetricValue::Float(pct)),
+            (
+                "min_coverage_pct".into(),
+                MetricValue::Float(cfg.min_coverage_pct),
+            ),
+        ]);
+        out.push(d);
+    }
+    out
+}
+
+type Segment = GeomWithData<Line<[f64; 2]>, bool>;
+struct Leg<'a> {
+    routes: Vec<&'a Projected<'a>>,
+    covered: RTree<Segment>,
+    terminals: BTreeMap<usize, Vec<NodeIndex>>,
+    drivers: BTreeSet<usize>,
+    length_nm: i64,
+}
+impl<'a> Leg<'a> {
+    fn new(
+        ctx: &AnalysisContext<'_>,
+        net: &str,
+        routes: Vec<&'a Projected<'a>>,
+        outputs: &BTreeSet<(usize, &str)>,
+    ) -> Self {
+        let covered = RTree::bulk_load(
+            routes
+                .iter()
+                .flat_map(|r| &r.parts)
+                .map(|p| {
+                    Segment::new(
+                        Line::new([p.a.x as f64, p.a.y as f64], [p.b.x as f64, p.b.y as f64]),
+                        p.reference.is_some(),
+                    )
+                })
+                .collect(),
+        );
+        let mut terminals = BTreeMap::<_, Vec<_>>::new();
+        let mut length_nm = 0;
+        let mut drivers = BTreeSet::new();
+        if let Some(graph) = ctx.spatial.physical_nets.get(net) {
+            for id in graph.node_indices() {
+                if let CopperNode::Pad(p) = graph[id] {
+                    let pad = &ctx.graph.pads[p];
+                    if outputs.contains(&(pad.footprint, pad.number.as_str())) {
+                        drivers.insert(pad.footprint);
+                    }
+                    terminals
+                        .entry(ctx.graph.pads[p].footprint)
+                        .or_default()
+                        .push(id);
+                }
+            }
+            length_nm = graph
+                .edge_weights()
+                .map(|e| match e {
+                    CopperEdge::Track { length_nm, .. } => *length_nm,
+                    _ => 0,
+                })
+                .sum();
+        }
+        Self {
+            covered,
+            routes,
+            terminals,
+            drivers,
+            length_nm,
+        }
+    }
+    fn lengths_from(
+        &self,
+        graph: &boardproof_ir::CopperGraph,
+        source: usize,
+    ) -> BTreeMap<usize, i64> {
+        let mut lengths = BTreeMap::<usize, i64>::new();
+        for &start in &self.terminals[&source] {
+            let paths = dijkstra(graph, start, None, |e| match e.weight() {
+                CopperEdge::Track { length_nm, .. } => *length_nm,
+                CopperEdge::Contact => 0,
+            });
+            for (&fp, ends) in &self.terminals {
+                if let Some(&length) = ends.iter().filter_map(|i| paths.get(i)).min() {
+                    lengths
+                        .entry(fp)
+                        .and_modify(|len| *len = (*len).min(length))
+                        .or_insert(length);
+                }
+            }
+        }
+        lengths
+    }
+    fn asymmetric(&self, other: &Self) -> Option<&Piece> {
+        // Compare the other leg at each local crossing. Two legs can each cross
+        // a different void, so a pair of net-wide crossing counts is insufficient.
+        for route in &self.routes {
+            for crossing in &route.crossings {
+                for p in &route.parts[crossing.range.clone()] {
+                    let mid = interpolate(p.a, p.b, 0.5);
+                    let point = [mid.x as f64, mid.y as f64];
+                    let mut nearest = other.covered.nearest_neighbor_iter_with_distance_2(&point);
+                    if let Some((first, dist)) = nearest.next() {
+                        if first.data
+                            && nearest.take_while(|(_, d)| *d == dist).all(|(s, _)| s.data)
+                        {
+                            return Some(p);
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+struct Measurement {
+    endpoints: Vec<usize>,
+    lengths: (i64, i64),
+}
+fn measurements(
+    ctx: &AnalysisContext<'_>,
+    pair: &Pair,
+    pos: &Leg<'_>,
+    neg: &Leg<'_>,
+    shared: &[usize],
+) -> Vec<Measurement> {
+    // A standalone point-to-point route can still be measured before the
+    // footprints are placed. Never sum arbitrary branches or unrelated stubs.
+    if shared.len() < 2
+        && pos.terminals.len() < 2
+        && neg.terminals.len() < 2
+        && pos.routes.len() == 1
+        && neg.routes.len() == 1
+    {
+        return vec![Measurement {
+            endpoints: shared.to_vec(),
+            lengths: (pos.length_nm, neg.length_nm),
+        }];
+    }
+    let sources: Vec<_> = if let [first, _] = shared {
+        vec![*first]
+    } else {
+        pos.drivers.intersection(&neg.drivers).copied().collect()
+    };
+    let mut result = vec![];
+    for source in sources {
+        let left = pos.lengths_from(&ctx.spatial.physical_nets[&pair.pos], source);
+        let right = neg.lengths_from(&ctx.spatial.physical_nets[&pair.neg], source);
+        for &receiver in shared {
+            if receiver == source
+                || (shared.len() > 2
+                    && (pos.drivers.contains(&receiver) || neg.drivers.contains(&receiver)))
+            {
+                continue;
+            }
+            if let Some((&p, &n)) = left.get(&receiver).zip(right.get(&receiver)) {
+                result.push(Measurement {
+                    endpoints: vec![source, receiver],
+                    lengths: (p, n),
+                });
+            }
+        }
+    }
+    result
+}
+pub(super) fn symmetry(
+    ctx: &AnalysisContext<'_>,
+    pairs: &[Pair],
+    projected: &[Projected<'_>],
+) -> Vec<Diagnostic> {
+    if !ctx.config.is_rule_enabled("RP-004", "rp") {
+        return vec![];
+    }
+    let mut outputs = BTreeSet::new();
+    for c in &ctx.graph.components {
+        if let Some(fp) = c.footprint {
+            outputs.extend(
+                c.pins
+                    .iter()
+                    .filter(|p| {
+                        matches!(
+                            p.electrical_type.as_str(),
+                            "output" | "tri_state" | "open_collector" | "open_emitter"
+                        )
+                    })
+                    .map(|p| (fp, p.number.as_str())),
+            );
+        }
+    }
+    let mut by_net = BTreeMap::<_, Vec<_>>::new();
+    for route in projected {
+        by_net.entry(route.route.net).or_default().push(route);
+    }
+    let mut out = vec![];
+    for pair in pairs {
+        let (Some(pos), Some(neg)) = (by_net.get(pair.pos.as_str()), by_net.get(pair.neg.as_str()))
+        else {
+            continue;
+        };
+        let pos = Leg::new(ctx, &pair.pos, pos.clone(), &outputs);
+        let neg = Leg::new(ctx, &pair.neg, neg.clone(), &outputs);
+        let shared: Vec<_> = pos
+            .terminals
+            .keys()
+            .filter(|id| neg.terminals.contains_key(id))
+            .copied()
+            .collect();
+        let measurements = measurements(ctx, pair, &pos, &neg, &shared);
+        let asymmetric = if pos.routes.iter().chain(&neg.routes).any(|r| r.skipped) {
+            None
+        } else {
+            pos.asymmetric(&neg).or_else(|| neg.asymmetric(&pos))
+        };
+        let mut findings = Vec::new();
+        for m in &measurements {
+            let delta = nm_to_mm((m.lengths.0 - m.lengths.1).abs());
+            if delta > pair.limit_mm {
+                let t = pos.routes[0].route.tracks[0].0;
+                findings.push((
+                    "length_mismatch",
+                    t,
+                    ctx.graph.tracks[t].start,
+                    Some(m.lengths),
+                    &m.endpoints,
+                    format!(
+                        "{} and {} differ by {delta:.3} mm (limit {:.3} mm).",
+                        pair.pos, pair.neg, pair.limit_mm
+                    ),
+                ));
+            }
+        }
+        if let Some(p) = asymmetric {
+            let lengths = match measurements.as_slice() {
+                [m] => Some(m.lengths),
+                _ => None,
+            };
+            findings.push(("asymmetric_split",p.track,p.a,lengths,&shared,format!("One leg of {}/{} crosses a ground gap while the other stays over reference copper.",pair.pos,pair.neg)));
+        }
+        for (subtype, id, point, lengths, endpoints, message) in findings {
+            let t = &ctx.graph.tracks[id];
+            let items = Items::tracks(ctx, [id]);
+            let mut d = diagnostic(
+                ctx,
+                &RULES[3],
+                subtype,
+                &t.layer,
+                &pair.pos,
+                Some(point),
+                &items,
+            );
+            d.location.line = t.source_line;
+            d.nets = vec![pair.pos.clone(), pair.neg.clone()];
+            d.nets.sort();
+            d.refs = endpoints
+                .iter()
+                .map(|&i| ctx.graph.footprints[i].reference.clone())
+                .filter(|s| !s.is_empty())
+                .collect();
+            d.refs.sort();
+            d.refs.dedup();
+            d.fingerprint = compute_fingerprint(&FingerprintInput {
+                rule_id: "RP-004",
+                subtype,
+                refs: &d.refs,
+                nets: &d.nets,
+                item_keys: &items.keys,
+                scope: &t.layer,
+                x_nm: Some(point.x),
+                y_nm: Some(point.y),
+            });
+            d.message = message;
+            d.remediation =
+                "Route the legs over the same continuous reference and match their copper lengths."
+                    .into();
+            let metric =
+                |v: Option<i64>| v.map_or(MetricValue::Null, |n| MetricValue::Float(nm_to_mm(n)));
+            d.metrics = BTreeMap::from([
+                ("pos_net".into(), MetricValue::Text(pair.pos.clone())),
+                ("neg_net".into(), MetricValue::Text(pair.neg.clone())),
+                ("pos_length_mm".into(), metric(lengths.map(|v| v.0))),
+                ("neg_length_mm".into(), metric(lengths.map(|v| v.1))),
+                (
+                    "delta_length_mm".into(),
+                    metric(lengths.map(|(p, n)| (p - n).abs())),
+                ),
+                ("max_delta_mm".into(), MetricValue::Float(pair.limit_mm)),
+                (
+                    "asymmetric_split".into(),
+                    MetricValue::Bool(asymmetric.is_some()),
+                ),
+            ]);
+            out.push(d);
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use boardproof_ir::{CopperGraph, DesignGraph};
+
+    #[test]
+    fn multi_drop_lengths_follow_matching_receivers_and_exclude_stubs() {
+        let mut spatial = SpatialIndex::default();
+        let mut make_leg = |name: &str, last: i64| {
+            let mut g = CopperGraph::default();
+            let nodes: Vec<_> = (0..4).map(|i| g.add_node(CopperNode::Pad(i))).collect();
+            for (a, b, length_nm) in [(0, 1, 5), (1, 2, last), (1, 3, 1000)] {
+                g.add_edge(
+                    nodes[a],
+                    nodes[b],
+                    CopperEdge::Track {
+                        track: 0,
+                        length_nm,
+                        width_nm: 100,
+                        layer: "F.Cu".into(),
+                        thickness_nm: 35000,
+                    },
+                );
+            }
+            spatial.physical_nets.insert(name.into(), g);
+            Leg {
+                routes: vec![],
+                covered: RTree::new(),
+                terminals: BTreeMap::from([
+                    (0, vec![nodes[0]]),
+                    (1, vec![nodes[1]]),
+                    (2, vec![nodes[2]]),
+                ]),
+                drivers: BTreeSet::from([0]),
+                length_nm: 1005 + last,
+            }
+        };
+        let pos = make_leg("D+", 15);
+        let neg = make_leg("D-", 25);
+        let pair = Pair {
+            pos: "D+".into(),
+            neg: "D-".into(),
+            limit_mm: 2.5,
+        };
+        let config = boardproof_config::EffectiveConfig::default();
+        let ctx = AnalysisContext {
+            graph: &DesignGraph::default(),
+            spatial: &spatial,
+            config: &config,
+            run: &RunMetadata::default(),
+        };
+        let paths = measurements(&ctx, &pair, &pos, &neg, &[0, 1, 2]);
+        assert_eq!(
+            paths
+                .iter()
+                .map(|p| (&p.endpoints[..], p.lengths))
+                .collect::<Vec<_>>(),
+            [(&[0, 1][..], (5, 5)), (&[0, 2][..], (20, 30))]
+        );
+    }
+}

@@ -57,18 +57,6 @@ fn closest(path: &Ring, p: PointNm) -> Attachment {
     }
     result
 }
-// The inscribed angle at B determines the length of the circular arc
-// A–B–C, including major arcs. Degenerate triples follow the saved polyline.
-fn arc_length(a: PointNm, b: PointNm, c: PointNm) -> f64 {
-    let cross = (orient(a, b, c) as f64).abs();
-    if cross == 0.0 {
-        return distance(a, b) + distance(b, c);
-    }
-    let dot = (a.x - b.x) as f64 * (c.x - b.x) as f64 + (a.y - b.y) as f64 * (c.y - b.y) as f64;
-    let diameter = distance(a, b) * distance(b, c) * distance(a, c) / cross;
-    diameter * libm::atan2(cross, -dot)
-}
-
 type Stations = BTreeMap<usize, BTreeMap<i64, NodeIndex>>;
 fn station(
     track: usize,

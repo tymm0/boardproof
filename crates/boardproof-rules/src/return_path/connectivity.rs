@@ -23,6 +23,7 @@ impl Components {
 
 pub(super) struct References {
     pub component: Vec<usize>,
+    pub ties: BTreeMap<usize, BTreeSet<usize>>,
     pub grounded: BTreeSet<usize>,
 }
 impl References {
@@ -61,11 +62,17 @@ impl References {
             }
         }
 
-        for group in &index.verified_ties {
-            let mut conductors = group.iter().copied().filter(|&id| eligible(id));
-            if let Some(first) = conductors.next() {
-                for id in conductors {
-                    components.link(first, id);
+        let mut ties = BTreeMap::<usize, BTreeSet<usize>>::new();
+        for (group_id, group) in index.verified_ties.iter().enumerate() {
+            if let Some(first) = group.iter().copied().find(|&id| eligible(id)) {
+                for &id in group {
+                    if eligible(id)
+                        || matches!(surfaces[id].feature, Feature::Graphic(_))
+                            && surfaces[id].net.is_none()
+                    {
+                        ties.entry(id).or_default().insert(group_id);
+                        components.link(first, id);
+                    }
                 }
             }
         }
@@ -75,6 +82,7 @@ impl References {
         let grounded = pads.into_iter().map(|p| component[p]).collect();
         Self {
             component,
+            ties,
             grounded,
         }
     }

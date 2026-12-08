@@ -1,0 +1,9 @@
+[project]
+entry = "../../rp/rp004_pair_asymmetry/board.kicad_pcb"
+[return_path]
+min_coverage_pct = 95.0
+[[waivers]]
+rule = "RP-*"
+nets = ["DATA_P"]
+variants = ["Prototype"]
+reason = "Prototype routing was validated on the bench."

@@ -11,9 +11,19 @@ repository.workspace = true
 boardproof-config.workspace = true
 boardproof-ir.workspace = true
 libm.workspace = true
+petgraph.workspace = true
+rstar.workspace = true
 rayon.workspace = true
 serde.workspace = true
 sha2.workspace = true
+
+[dev-dependencies]
+boardproof-kicad.workspace = true
+criterion = { version = "0.5", default-features = false }
+
+[[bench]]
+name = "return_path"
+harness = false
 
 [lints]
 workspace = true
