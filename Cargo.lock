@@ -166,6 +166,7 @@ dependencies = [
  "boardproof-kicad",
  "boardproof-report",
  "boardproof-rules",
+ "boardproof-sexpr",
  "clap",
  "insta",
  "miette",
