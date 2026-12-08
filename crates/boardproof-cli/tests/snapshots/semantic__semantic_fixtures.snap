@@ -1,0 +1,630 @@
+---
+source: crates/boardproof-cli/tests/semantic.rs
+expression: results
+---
+{
+  "01/ee001_dnp_bypass/default": [
+    [
+      "missing_decoupling",
+      "warning",
+      "high",
+      [
+        "U1"
+      ],
+      [
+        "VDD"
+      ],
+      {
+        "ic_ref": "U1",
+        "pin_count": 1,
+        "power_net": "VDD"
+      },
+      []
+    ]
+  ],
+  "01/ee001_ferrite_bypass/default": [],
+  "02/ee002_beyond_search/default": [
+    [
+      "decoupling_placement",
+      "warning",
+      "high",
+      [
+        "C1",
+        "U1"
+      ],
+      [
+        "VDD"
+      ],
+      {
+        "euclidean_distance_mm": 60.0,
+        "pin": "1",
+        "trace_distance_min_mm": 50.0,
+        "trace_distance_status": "exceeds_search_bound"
+      },
+      [
+        {
+          "dashed": true,
+          "kind": "polyline",
+          "points_mm": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              60.0,
+              0.0
+            ]
+          ],
+          "style": "warning",
+          "width_mm": 0.15
+        }
+      ]
+    ]
+  ],
+  "02/ee002_closer_2via_vs_valid_0via/default": [],
+  "02/ee002_ineligible_6mm_vs_4mm_7mm/default": [],
+  "02/ee002_solid_pour/default": [],
+  "02/ee002_two_via_failure/default": [
+    [
+      "decoupling_placement",
+      "warning",
+      "high",
+      [
+        "C1",
+        "U1"
+      ],
+      [
+        "VDD"
+      ],
+      {
+        "euclidean_distance_mm": 2.0,
+        "pin": "1",
+        "trace_distance_mm": 2.0,
+        "trace_distance_status": "measured",
+        "via_count": 2
+      },
+      [
+        {
+          "dashed": true,
+          "kind": "polyline",
+          "points_mm": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.5,
+              0.0
+            ],
+            [
+              1.5,
+              0.0
+            ],
+            [
+              2.0,
+              0.0
+            ]
+          ],
+          "style": "warning",
+          "width_mm": 0.15
+        }
+      ]
+    ]
+  ],
+  "03/ee003_generic_sense_ic/default": [
+    [
+      "invalid_cc_termination",
+      "error",
+      "high",
+      [
+        "J1"
+      ],
+      [
+        "CC1",
+        "CC2"
+      ],
+      {
+        "cc1_ohms": null,
+        "cc1_tolerance_pct": 10,
+        "cc2_ohms": null,
+        "cc2_tolerance_pct": 10,
+        "cc_shared": false,
+        "connector_ref": "J1",
+        "tolerance_pct": 10
+      },
+      []
+    ]
+  ],
+  "03/ee003_pd_controller_cc_short/default": [
+    [
+      "shared_cc",
+      "error",
+      "high",
+      [
+        "J1"
+      ],
+      [
+        "CC1"
+      ],
+      {
+        "cc_shared": true,
+        "connector_ref": "J1"
+      },
+      []
+    ]
+  ],
+  "03/ee003_usbc_20pct_vs_10pct_network/default": [],
+  "03/ee003_usbc_20pct_vs_10pct_network/detect.toml": [
+    [
+      "invalid_cc_termination",
+      "error",
+      "high",
+      [
+        "J1"
+      ],
+      [
+        "CC1",
+        "CC2"
+      ],
+      {
+        "cc1_ohms": 5400.0,
+        "cc1_tolerance_pct": 10,
+        "cc2_ohms": 6000.0,
+        "cc2_tolerance_pct": 10,
+        "cc_shared": false,
+        "connector_ref": "J1",
+        "tolerance_pct": 10
+      },
+      []
+    ]
+  ],
+  "03/ee003_usbc_independent_cc/default": [],
+  "03/ee003_usbc_pd_controller/default": [],
+  "03/ee003_usbc_shared_cc/default": [
+    [
+      "shared_cc",
+      "error",
+      "high",
+      [
+        "J1"
+      ],
+      [
+        "CC1"
+      ],
+      {
+        "cc_shared": true,
+        "connector_ref": "J1"
+      },
+      []
+    ]
+  ],
+  "04/ee004_clamp_at_port/default": [],
+  "04/ee004_clamp_behind_mcu/default": [
+    [
+      "clamp_after_receiver",
+      "warning",
+      "medium",
+      [
+        "D1",
+        "J1"
+      ],
+      [
+        "DP"
+      ],
+      {
+        "trace_distance_mm": 10.0
+      },
+      [
+        {
+          "dashed": true,
+          "kind": "polyline",
+          "points_mm": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              8.0,
+              0.0
+            ],
+            [
+              10.0,
+              0.0
+            ]
+          ],
+          "style": "warning",
+          "width_mm": 0.15
+        }
+      ]
+    ],
+    [
+      "clamp_after_receiver",
+      "warning",
+      "medium",
+      [
+        "D1",
+        "J1"
+      ],
+      [
+        "DM"
+      ],
+      {
+        "trace_distance_mm": 10.0
+      },
+      [
+        {
+          "dashed": true,
+          "kind": "polyline",
+          "points_mm": [
+            [
+              0.0,
+              2.0
+            ],
+            [
+              8.0,
+              2.0
+            ],
+            [
+              10.0,
+              2.0
+            ]
+          ],
+          "style": "warning",
+          "width_mm": 0.15
+        }
+      ]
+    ]
+  ],
+  "04/ee004_no_protection/default": [
+    [
+      "missing_esd_clamp",
+      "warning",
+      "medium",
+      [
+        "J1"
+      ],
+      [
+        "DM"
+      ],
+      {},
+      []
+    ],
+    [
+      "missing_esd_clamp",
+      "warning",
+      "medium",
+      [
+        "J1"
+      ],
+      [
+        "DP"
+      ],
+      {},
+      []
+    ]
+  ],
+  "04/ee004_separate_branch/default": [],
+  "05/ee005_006_clean/default": [],
+  "05/ee005_missing_pullup/default": [
+    [
+      "missing_pullup",
+      "error",
+      "high",
+      [
+        "U1"
+      ],
+      [
+        "SDA0"
+      ],
+      {},
+      []
+    ]
+  ],
+  "05/ee005_missing_pullup/offboard.toml": [],
+  "06/ee005_006_clean/default": [],
+  "06/ee006_parallel_domain/default": [
+    [
+      "voltage_domain_mismatch",
+      "warning",
+      "high",
+      [
+        "R3"
+      ],
+      [
+        "SCL0",
+        "SDA0"
+      ],
+      {
+        "scl_rails": "+5V",
+        "sda_rails": "+3V3"
+      },
+      []
+    ],
+    [
+      "pullup_resistance",
+      "warning",
+      "high",
+      [
+        "R1",
+        "R2"
+      ],
+      [
+        "SCL0"
+      ],
+      {
+        "bus_net": "SCL0",
+        "effective_pullup_ohms": 750.0,
+        "pullup_rail": "+5V",
+        "resistor_refs": "R1, R2"
+      },
+      []
+    ]
+  ],
+  "07/ee007_flyback/default": [],
+  "07/ee007_hbridge_clamps/default": [],
+  "07/ee007_integrated_driver/default": [],
+  "07/ee007_l298_missing_diodes/default": [
+    [
+      "missing_flyback_path",
+      "error",
+      "medium",
+      [
+        "M1"
+      ],
+      [
+        "OUT1",
+        "OUT2"
+      ],
+      {},
+      []
+    ]
+  ],
+  "07/ee007_reverse_diode/default": [
+    [
+      "missing_flyback_path",
+      "error",
+      "medium",
+      [
+        "K1"
+      ],
+      [
+        "+12V",
+        "COIL"
+      ],
+      {},
+      []
+    ]
+  ],
+  "07/ee007_uln2003_com_tied/default": [],
+  "07/ee007_uln2003_floating_com/default": [
+    [
+      "clamp_common_disconnected",
+      "error",
+      "medium",
+      [
+        "K1",
+        "U1"
+      ],
+      [
+        "+12V",
+        "COIL"
+      ],
+      {},
+      []
+    ]
+  ],
+  "07/ee007_unswitched/default": [],
+  "08/ee008_active_oscillator/default": [],
+  "08/ee008_long_trace/default": [
+    [
+      "long_crystal_trace",
+      "warning",
+      "high",
+      [
+        "Y1"
+      ],
+      [
+        "XI"
+      ],
+      {
+        "pin": "1",
+        "trace_distance_mm": 20.0
+      },
+      [
+        {
+          "dashed": true,
+          "kind": "polyline",
+          "points_mm": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              20.0,
+              0.0
+            ]
+          ],
+          "style": "warning",
+          "width_mm": 0.15
+        }
+      ]
+    ]
+  ],
+  "08/ee008_missing_load/default": [
+    [
+      "missing_load_cap",
+      "warning",
+      "high",
+      [
+        "Y1"
+      ],
+      [
+        "XO"
+      ],
+      {
+        "pin": "2"
+      },
+      []
+    ]
+  ],
+  "08/ee008_short_trace/default": [],
+  "09/ee009_buck_clean/default": [],
+  "09/ee009_buck_output/default": [
+    [
+      "missing_output_bypass",
+      "warning",
+      "high",
+      [
+        "U1"
+      ],
+      [
+        "SW"
+      ],
+      {},
+      []
+    ]
+  ],
+  "10/ee010_debug_reset/default": [
+    [
+      "debug_header_bias",
+      "info",
+      "medium",
+      [
+        "U1"
+      ],
+      [
+        "RESET"
+      ],
+      {
+        "pin": "1"
+      },
+      []
+    ]
+  ],
+  "10/ee010_floating_reset/default": [
+    [
+      "floating_input",
+      "warning",
+      "medium",
+      [
+        "U1"
+      ],
+      [
+        "RESET"
+      ],
+      {
+        "pin": "1"
+      },
+      []
+    ]
+  ],
+  "10/ee010_reset_bias/default": [],
+  "11/ee011_clean/default": [],
+  "11/ee011_fixed_margin/default": [
+    [
+      "low_voltage_margin",
+      "warning",
+      "medium",
+      [
+        "C1"
+      ],
+      [
+        "+5V"
+      ],
+      {
+        "cap_ref": "C1",
+        "margin_ratio": 1.26,
+        "rail_max_voltage_v": 5.0,
+        "rated_voltage_v": 6.3,
+        "voltage_source": "inferred_from_name"
+      },
+      []
+    ]
+  ],
+  "11/ee011_usbc_pd_vbus_20v_max_volt/default": [
+    [
+      "voltage_rating_exceeded",
+      "error",
+      "high",
+      [
+        "C1"
+      ],
+      [
+        "VBUS"
+      ],
+      {
+        "cap_ref": "C1",
+        "margin_ratio": 0.5,
+        "rail_max_voltage_v": 20.0,
+        "rated_voltage_v": 10.0,
+        "voltage_source": "explicit_config"
+      },
+      []
+    ]
+  ],
+  "11/ee011_variable_unrated/default": [
+    [
+      "missing_max_voltage",
+      "info",
+      "high",
+      [],
+      [
+        "VBUS",
+        "VIN"
+      ],
+      {},
+      []
+    ]
+  ],
+  "12/ee012_clean/default": [],
+  "12/ee012_drift/default": [
+    [
+      "missing_symbol",
+      "error",
+      "exact",
+      [
+        "J9"
+      ],
+      [],
+      {},
+      []
+    ],
+    [
+      "missing_footprint",
+      "error",
+      "exact",
+      [
+        "R2"
+      ],
+      [],
+      {},
+      []
+    ],
+    [
+      "pad_net_mismatch",
+      "error",
+      "exact",
+      [
+        "R1"
+      ],
+      [],
+      {
+        "pin": "1"
+      },
+      []
+    ],
+    [
+      "pad_net_mismatch",
+      "error",
+      "exact",
+      [
+        "R1"
+      ],
+      [],
+      {
+        "pin": "2"
+      },
+      []
+    ]
+  ]
+}

@@ -1,0 +1,363 @@
+use super::*;
+use boardproof_ir::{CopperEdge, CopperGraph, CopperNode, geometry::distance, nm_to_mm};
+use petgraph::{graph::NodeIndex, visit::EdgeRef};
+use std::{cmp::Reverse, collections::BinaryHeap};
+
+type ContactTree = rstar::RTree<rstar::primitives::GeomWithData<[f64; 2], NodeIndex>>;
+pub(super) struct Routes<'a> {
+    ctx: &'a AnalysisContext<'a>,
+    nodes: BTreeMap<usize, Vec<NodeIndex>>,
+    via_layers: BTreeMap<usize, Vec<NodeIndex>>,
+    pour_contacts: BTreeMap<usize, ContactTree>,
+}
+pub(super) struct Route {
+    pub pad: usize,
+    pub length: i64,
+    pub vias: u32,
+    points: Vec<PointNm>,
+}
+pub(super) fn nm(mm: f64) -> i64 {
+    libm::round(mm * 1e6) as i64
+}
+pub(super) fn overlay(
+    ctx: &AnalysisContext<'_>,
+    d: &mut Diagnostic,
+    src: usize,
+    dst: usize,
+    route: Option<&Route>,
+) {
+    let pad = &ctx.graph.pads[src];
+    let file = std::path::Path::new(&ctx.graph.metadata.entry).with_extension("kicad_pcb");
+    d.location = Location::from_nm(
+        file.to_string_lossy(),
+        pad.source_line,
+        pad.layers.first().map_or("board", String::as_str),
+        Some(pad.center.x),
+        Some(pad.center.y),
+    );
+    let direct = [pad.center, ctx.graph.pads[dst].center];
+    let points = route.map_or(direct.as_slice(), |r| r.points.as_slice());
+    d.overlay_geometry.push(OverlayPrimitive::Polyline {
+        points_mm: points
+            .iter()
+            .map(|p| (nm_to_mm(p.x), nm_to_mm(p.y)))
+            .collect(),
+        dashed: true,
+        width_mm: 0.15,
+        style: OverlayStyle::Warning,
+    });
+}
+impl<'a> Routes<'a> {
+    pub fn new(ctx: &'a AnalysisContext<'a>) -> Self {
+        let mut routes = Self {
+            ctx,
+            nodes: BTreeMap::new(),
+            via_layers: BTreeMap::new(),
+            pour_contacts: BTreeMap::new(),
+        };
+        if ["EE-002", "EE-004", "EE-008"]
+            .iter()
+            .any(|r| ctx.config.is_rule_enabled(r, "ee"))
+        {
+            for net in ctx.spatial.physical_nets.values() {
+                for n in net.node_indices() {
+                    match net[n] {
+                        CopperNode::Pad(p) => routes.nodes.entry(p).or_default().push(n),
+                        CopperNode::Via(v) if net.neighbors(n).next().is_some() => {
+                            routes.via_layers.entry(v).or_default().push(n)
+                        }
+                        CopperNode::Surface(i) => {
+                            let contacts = net
+                                .neighbors(n)
+                                .filter_map(|j| {
+                                    let at = routes.point(net, j)?;
+                                    Some(rstar::primitives::GeomWithData::new(
+                                        [at.x as f64, at.y as f64],
+                                        j,
+                                    ))
+                                })
+                                .collect();
+                            routes
+                                .pour_contacts
+                                .insert(i, ContactTree::bulk_load(contacts));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        routes
+    }
+    /// Return the pad and track junctions physically touching the receiver.
+    pub fn receiver_junctions(&self, pads: &BTreeSet<usize>) -> BTreeSet<NodeIndex> {
+        let mut blocked = BTreeSet::new();
+        for &pad in pads {
+            let Some(g) = self.ctx.graph.pads[pad]
+                .net
+                .as_ref()
+                .and_then(|n| self.ctx.spatial.physical_nets.get(n))
+            else {
+                continue;
+            };
+            let mut pending = self.nodes.get(&pad).cloned().unwrap_or_default();
+            while let Some(n) = pending.pop() {
+                if !blocked.insert(n) {
+                    continue;
+                }
+                pending.extend(
+                    g.edges(n)
+                        .filter(|e| {
+                            matches!(e.weight(), CopperEdge::Contact)
+                                && !matches!(g[e.target()], CopperNode::Surface(_))
+                        })
+                        .map(|e| e.target()),
+                );
+            }
+        }
+        blocked
+    }
+    fn point(&self, g: &CopperGraph, n: NodeIndex) -> Option<PointNm> {
+        match g[n] {
+            CopperNode::Pad(p) => Some(self.ctx.graph.pads[p].center),
+            CopperNode::TrackPoint { at, .. } => Some(at),
+            CopperNode::Via(v) => Some(self.ctx.graph.vias[v].center),
+            CopperNode::Surface(_) => None,
+        }
+    }
+    /// Search from this specific pad. At a junction keep all nondominated
+    /// (length, via count) labels; a longer path can still use fewer vias.
+    pub fn find(
+        &self,
+        start: usize,
+        target: impl Fn(usize) -> bool,
+        limit: i64,
+        max_vias: u32,
+    ) -> Option<Route> {
+        self.find_avoiding(start, target, limit, max_vias, &BTreeSet::new())
+    }
+    pub fn find_avoiding(
+        &self,
+        start: usize,
+        target: impl Fn(usize) -> bool,
+        limit: i64,
+        max_vias: u32,
+        blocked: &BTreeSet<NodeIndex>,
+    ) -> Option<Route> {
+        let g = self
+            .ctx
+            .spatial
+            .physical_nets
+            .get(self.ctx.graph.pads[start].net.as_deref()?)?;
+        let mut queue = BinaryHeap::new();
+        let mut labels = BTreeMap::<NodeIndex, Vec<(i64, u32)>>::new();
+        let mut parent = BTreeMap::new();
+        for &n in self.nodes.get(&start)? {
+            queue.push(Reverse((0, 0, n)));
+            labels.insert(n, vec![(0, 0)]);
+        }
+        while let Some(Reverse((dist, vias, n))) = queue.pop() {
+            if blocked.contains(&n) || !labels[&n].contains(&(dist, vias)) {
+                continue;
+            }
+            if let CopperNode::Pad(p) = g[n] {
+                if target(p) {
+                    let mut points = vec![];
+                    let mut state = (dist, vias, n);
+                    loop {
+                        points.extend(self.point(g, state.2));
+                        let Some(&prev) = parent.get(&state) else {
+                            break;
+                        };
+                        state = prev;
+                    }
+                    points.reverse();
+                    points.dedup();
+                    return Some(Route {
+                        pad: p,
+                        length: dist,
+                        vias,
+                        points,
+                    });
+                }
+            }
+            let mut visit = |next: NodeIndex, length: i64, count: u32| {
+                let d = dist.saturating_add(length);
+                let v = vias.saturating_add(count);
+                if d > limit || v > max_vias {
+                    return;
+                }
+                let front = labels.entry(next).or_default();
+                if front.iter().any(|&(l, k)| l <= d && k <= v) {
+                    return;
+                }
+                front.retain(|&(l, k)| l < d || k < v);
+                front.push((d, v));
+                parent.insert((d, v, next), (dist, vias, n));
+                queue.push(Reverse((d, v, next)));
+            };
+            // Crossing any number of internal annuli in one physical barrel uses one via.
+            if let CopperNode::Via(v) = g[n] {
+                for &layer in self.via_layers.get(&v).into_iter().flatten() {
+                    if layer != n {
+                        visit(layer, 0, 1)
+                    }
+                }
+            }
+            for edge in g.edges(n) {
+                let next = edge.target();
+                if let CopperNode::Surface(i) = g[next] {
+                    // The connectivity graph contracts each filled copper island. Only
+                    // use a straight shortcut when copper covers its entire centerline.
+                    let Some(a) = self.point(g, n) else { continue };
+                    let surface = &self.ctx.spatial.surfaces[i];
+                    let radius = (limit - dist) as f64;
+                    let at = [a.x as f64, a.y as f64];
+                    let window =
+                        rstar::AABB::from_corners(at.map(|x| x - radius), at.map(|x| x + radius));
+                    for contact in self.pour_contacts[&i].locate_in_envelope(&window) {
+                        let exit = contact.data;
+                        if exit == n {
+                            continue;
+                        }
+                        let Some(b) = self.point(g, exit) else {
+                            continue;
+                        };
+                        let len = libm::round(distance(a, b)) as i64;
+                        if len <= limit - dist
+                            && (a == b
+                                || surface
+                                    .intervals(a, b)
+                                    .iter()
+                                    .any(|&(lo, hi)| lo <= 1e-9 && hi >= 1. - 1e-9))
+                        {
+                            visit(exit, len, 0);
+                        }
+                    }
+                } else {
+                    let (length, count) = match edge.weight() {
+                        CopperEdge::Track { length_nm, .. } => (*length_nm, 0),
+                        CopperEdge::Barrel {
+                            feature: boardproof_ir::Feature::Via(_),
+                            ..
+                        } => continue,
+                        CopperEdge::Barrel { .. } | CopperEdge::Contact => (0, 0),
+                    };
+                    visit(next, length, count)
+                }
+            }
+        }
+        None
+    }
+}
+pub(super) struct CapPads {
+    by_net: BTreeMap<String, rstar::RTree<rstar::primitives::GeomWithData<[f64; 2], usize>>>,
+    ids: BTreeSet<usize>,
+}
+impl CapPads {
+    pub fn new(c: &Circuit<'_>, ctx: &AnalysisContext<'_>) -> Self {
+        let mut by_net = BTreeMap::<_, Vec<_>>::new();
+        let mut ids = BTreeSet::new();
+        for d in c.parts.iter().filter(|d| {
+            d.c.role == Role::Capacitor
+                && super::power::bypass(d)
+                && ctx
+                    .config
+                    .components
+                    .get(&d.c.reference)
+                    .is_none_or(|o| o.bulk_only != Some(true))
+        }) {
+            for pin in &d.pins {
+                if !d.other(&pin.net).is_some_and(|other| c.ground(other)) {
+                    continue;
+                }
+                for &i in c.pin_pads(d, pin) {
+                    let p = &c.g.pads[i];
+                    if let Some(net) = &p.net {
+                        by_net.entry(net.clone()).or_default().push(
+                            rstar::primitives::GeomWithData::new(
+                                [p.center.x as f64, p.center.y as f64],
+                                i,
+                            ),
+                        );
+                        ids.insert(i);
+                    }
+                }
+            }
+        }
+        Self {
+            by_net: by_net
+                .into_iter()
+                .map(|(k, v)| (k, rstar::RTree::bulk_load(v)))
+                .collect(),
+            ids,
+        }
+    }
+    pub fn check(
+        &self,
+        ctx: &AnalysisContext<'_>,
+        routes: &Routes<'_>,
+        dev: &Device<'_>,
+        pin: &Pin,
+        src: usize,
+    ) -> Option<Diagnostic> {
+        let p = &ctx.graph.pads[src];
+        let tree = self.by_net.get(p.net.as_ref()?)?;
+        let pos = [p.center.x as f64, p.center.y as f64];
+        let cfg = setting(ctx, "EE-002");
+        let radius = nm(cfg.max_euclidean_mm.unwrap_or(5.));
+        let trace = nm(cfg.max_trace_mm.unwrap_or(8.));
+        let max_vias = cfg.max_vias.unwrap_or(1);
+        let envelope = rstar::AABB::from_corners(
+            pos.map(|v| v - radius as f64),
+            pos.map(|v| v + radius as f64),
+        );
+        let candidates: BTreeSet<_> = tree
+            .locate_in_envelope(&envelope)
+            .filter(|e| distance(p.center, ctx.graph.pads[e.data].center) <= radius as f64)
+            .map(|e| e.data)
+            .collect();
+        if !candidates.is_empty()
+            && routes
+                .find(src, |i| candidates.contains(&i), trace, max_vias)
+                .is_some()
+        {
+            return None;
+        }
+        let bound = nm(cfg.report_search_limit_mm.unwrap_or(50.));
+        let measured = routes.find(src, |i| self.ids.contains(&i), bound, u32::MAX);
+        let dst = if let Some(r) = &measured {
+            r.pad
+        } else {
+            tree.nearest_neighbor(&pos)?.data
+        };
+        let cap = &ctx.graph.footprints[ctx.graph.pads[dst].footprint].reference;
+        let mut d = finding(
+            "EE-002",
+            "decoupling_placement",
+            dev.c,
+            &[&pin.net],
+            format!(
+                "{} pin {} has no decoupling capacitor within the placement and routing limits on {}. Checked {cap}.",
+                dev.c.reference, pin.number, pin.net
+            ),
+        );
+        d.refs.push(cap.clone());
+        label(&mut d, "pin", &pin.number);
+        metric(
+            &mut d,
+            "euclidean_distance_mm",
+            distance(p.center, ctx.graph.pads[dst].center) / 1e6,
+        );
+        if let Some(r) = &measured {
+            label(&mut d, "trace_distance_status", "measured");
+            metric(&mut d, "trace_distance_mm", nm_to_mm(r.length));
+            d.metrics
+                .insert("via_count".into(), MetricValue::Int(r.vias.into()));
+        } else {
+            label(&mut d, "trace_distance_status", "exceeds_search_bound");
+            metric(&mut d, "trace_distance_min_mm", nm_to_mm(bound));
+        }
+        overlay(ctx, &mut d, src, dst, measured.as_ref());
+        Some(d)
+    }
+}

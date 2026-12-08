@@ -143,6 +143,8 @@ pub struct Component {
     pub inline_waiver: Option<InlineWaiver>,
     pub role: ComponentRole,
     pub value: EngineeringValue,
+    #[serde(default)]
+    pub exclude_from_bom: bool,
     pub on_board: bool,
     pub fitted: bool,
     pub footprint: Option<usize>,

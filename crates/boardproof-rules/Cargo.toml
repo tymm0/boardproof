@@ -29,5 +29,9 @@ harness = false
 name = "thermal"
 harness = false
 
+[[bench]]
+name = "semantic"
+harness = false
+
 [lints]
 workspace = true

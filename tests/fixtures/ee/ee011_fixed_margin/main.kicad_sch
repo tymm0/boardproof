@@ -1,0 +1,13 @@
+(kicad_sch (version 20260101) (generator "eeschema") (uuid 9e65958f-aa6e-524c-8a89-4f726b587a68) (paper "A4")
+  (lib_symbols
+    (symbol "Test:Capacitor_C1" (in_bom yes) (on_board yes) (property "Reference" "C" (at 0 0 0) (effects (font (size 1 1)))) (property "Value" "1uF 6.3V" (at 0 0 0) (effects (font (size 1 1))))
+      (symbol "Capacitor_C1_1_1"
+        (pin passive line (at 0 0 0) (length 0) (name "1" (effects (font (size 1 1)))) (number "1" (effects (font (size 1 1)))))
+        (pin passive line (at 2 0 0) (length 0) (name "2" (effects (font (size 1 1)))) (number "2" (effects (font (size 1 1)))))))
+  )
+  (global_label "+5V" (shape input) (at 20 20 0) (effects (font (size 1 1))) (uuid 64c79577-5681-5a3c-a85f-09ab7bd2e446))
+  (global_label "GND" (shape input) (at 22 20 0) (effects (font (size 1 1))) (uuid 82a7a413-aa22-572a-b953-34afda22a036))
+  (symbol (lib_id "Test:Capacitor_C1") (at 20 20 0) (unit 1) (in_bom yes) (on_board yes) (dnp no) (uuid c7b841c4-2641-502b-81c2-c2565c02c29c)
+    (property "Reference" "C1" (at 0 0 0) (effects (font (size 1 1)))) (property "Value" "1uF 6.3V" (at 0 0 0) (effects (font (size 1 1)))) (property "Footprint" "Test:Capacitor" (at 0 0 0) (effects (font (size 1 1))))
+    (instances (project "main" (path "/9e65958f-aa6e-524c-8a89-4f726b587a68" (reference "C1") (unit 1)))))
+  (sheet_instances (path "/" (page "1"))))

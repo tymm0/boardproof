@@ -223,6 +223,7 @@ struct Sheet {
     name: String,
     ancestors: Vec<PathBuf>,
     dnp: bool,
+    in_bom: bool,
     on_board: bool,
 }
 fn instance<'d, 'a>(n: Node<'d, 'a>, project: &str, path: &str) -> Option<Node<'d, 'a>> {
@@ -444,6 +445,7 @@ impl Decoder<'_> {
             properties: props,
             reference,
             on_board,
+            exclude_from_bom: !sheet.in_bom || !attr(n, over, "in_bom", true),
             fitted: !sheet.dnp && !attr(n, over, "dnp", false) && (on_board || !self.board),
             footprint: None,
             pins: vec![],
@@ -697,6 +699,7 @@ impl Decoder<'_> {
                         name,
                         ancestors: sheet.ancestors.clone(),
                         dnp: sheet.dnp || attr(n, over, "dnp", false),
+                        in_bom: sheet.in_bom && attr(n, over, "in_bom", true),
                         on_board: sheet.on_board && attr(n, over, "on_board", true),
                     });
                 }
@@ -728,6 +731,7 @@ pub(super) fn load(
             },
             ancestors: vec![],
             dnp: false,
+            in_bom: true,
             on_board: true,
         })
         .collect();

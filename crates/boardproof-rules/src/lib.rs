@@ -4,6 +4,8 @@
 //! filesystem, environment, network, or wall-clock access.
 
 pub mod catalog;
+mod ee;
+pub use ee::SemanticEngine;
 mod thermal;
 pub use thermal::ThermalEngine;
 mod dfm;

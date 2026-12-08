@@ -1,0 +1,17 @@
+(kicad_sch (version 20260101) (generator "eeschema") (uuid 9e65958f-aa6e-524c-8a89-4f726b587a68) (paper "A4")
+  (lib_symbols
+    (symbol "Test:Oscillator_Y1" (in_bom yes) (on_board yes) (property "Reference" "Y" (at 0 0 0) (effects (font (size 1 1)))) (property "Value" "Oscillator" (at 0 0 0) (effects (font (size 1 1))))
+      (symbol "Oscillator_Y1_1_1"
+        (pin passive line (at 0 0 0) (length 0) (name "VDD" (effects (font (size 1 1)))) (number "1" (effects (font (size 1 1)))))
+        (pin output line (at 2 0 0) (length 0) (name "OUT" (effects (font (size 1 1)))) (number "2" (effects (font (size 1 1)))))
+        (pin passive line (at 4 0 0) (length 0) (name "GND" (effects (font (size 1 1)))) (number "3" (effects (font (size 1 1)))))
+        (pin input line (at 6 0 0) (length 0) (name "OE" (effects (font (size 1 1)))) (number "4" (effects (font (size 1 1)))))))
+  )
+  (global_label "+3V3" (shape input) (at 20 20 0) (effects (font (size 1 1))) (uuid 86b85bcd-90d5-53c3-995d-21a68a549eb6))
+  (global_label "CLK" (shape input) (at 22 20 0) (effects (font (size 1 1))) (uuid 0a80c2df-d756-5ea4-b706-49d64910bc5b))
+  (global_label "GND" (shape input) (at 24 20 0) (effects (font (size 1 1))) (uuid 4f1a8578-cb94-591d-9551-6a4f4a3530f5))
+  (global_label "EN" (shape input) (at 26 20 0) (effects (font (size 1 1))) (uuid 53b9563b-d90c-544b-9422-f2392d79fe11))
+  (symbol (lib_id "Test:Oscillator_Y1") (at 20 20 0) (unit 1) (in_bom yes) (on_board yes) (dnp no) (uuid d8fd7497-3dcf-55e8-b970-c7ad3c32069f)
+    (property "Reference" "Y1" (at 0 0 0) (effects (font (size 1 1)))) (property "Value" "Oscillator" (at 0 0 0) (effects (font (size 1 1)))) (property "Footprint" "Test:Oscillator" (at 0 0 0) (effects (font (size 1 1))))
+    (instances (project "main" (path "/9e65958f-aa6e-524c-8a89-4f726b587a68" (reference "Y1") (unit 1)))))
+  (sheet_instances (path "/" (page "1"))))

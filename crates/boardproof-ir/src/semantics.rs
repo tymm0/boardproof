@@ -24,7 +24,9 @@ pub enum ComponentRole {
 impl ComponentRole {
     pub fn classify(reference: &str, library: &str) -> Self {
         let lib = library.to_ascii_lowercase();
-        if lib.contains("usb_c") || lib.contains("usb-c") {
+        if (lib.contains("usb_c") || lib.contains("usb-c") || lib.contains("type-c"))
+            && (lib.contains("receptacle") || reference.starts_with(['J', 'P']))
+        {
             return Self::UsbC;
         }
         if lib.contains("regulator") {
@@ -42,10 +44,10 @@ impl ComponentRole {
             "L" => Self::Inductor,
             "D" => Self::Diode,
             "Q" => Self::Transistor,
-            "U" => Self::Ic,
-            "Y" | "X" => Self::Crystal,
+            "U" | "IC" => Self::Ic,
+            "Y" | "X" | "XTAL" => Self::Crystal,
             "J" | "P" => Self::Connector,
-            "K" => Self::RelayOrSolenoid,
+            "K" | "RLY" | "SOL" => Self::RelayOrSolenoid,
             "M" => Self::Motor,
             "TP" => Self::TestPoint,
             "H" => Self::MountingHole,

@@ -1,0 +1,589 @@
+use super::*;
+use layout::{CapPads, Routes};
+
+pub(super) fn bypass(d: &Device<'_>) -> bool {
+    d.c.value
+        .capacitance_f
+        .is_none_or(|c| (1e-9..=100e-6).contains(&c))
+}
+fn supply(p: &Pin, c: &Circuit<'_>) -> bool {
+    !c.ground(&p.net)
+        && !["VREF", "VSENSE", "COMP", "FB"]
+            .iter()
+            .any(|prefix| p.name.to_ascii_uppercase().starts_with(prefix))
+        && (p.electrical_type == "power_in"
+            || named(
+                p,
+                &[
+                    "VDD", "VCC", "AVDD", "DVDD", "VCCA", "VCCD", "VIO", "VDDIO", "VDDA", "VBAT",
+                    "VSYS", "PVDD", "V+",
+                ],
+            ))
+}
+fn caps_to_ground<'a>(c: &'a Circuit<'_>) -> BTreeMap<&'a str, Vec<&'a Device<'a>>> {
+    let mut caps = BTreeMap::<_, Vec<_>>::new();
+    for d in c.parts.iter().filter(|d| d.c.role == Role::Capacitor) {
+        for pin in &d.pins {
+            if d.other(&pin.net).is_some_and(|n| c.ground(n)) {
+                caps.entry(pin.net.as_str()).or_default().push(d)
+            }
+        }
+    }
+    caps
+}
+type Caps<'a> = BTreeMap<&'a str, Vec<&'a Device<'a>>>;
+fn regulator(c: &Circuit<'_>, dev: &Device<'_>, caps: &Caps<'_>, out: &mut Vec<Diagnostic>) {
+    for (pin, sub) in [
+        (dev.named(&["IN", "VIN"]), "missing_input_bypass"),
+        (
+            dev.named(&["VOUT", "OUT", "SW", "LX"]),
+            "missing_output_bypass",
+        ),
+    ] {
+        let Some(p) = pin else { continue };
+        let valid = |net: &str| {
+            caps.get(net).is_some_and(|v| {
+                v.iter().any(|d| {
+                    sub == "missing_output_bypass"
+                        || d.c.value.capacitance_f.is_none_or(|f| f >= 1e-7)
+                })
+            })
+        };
+        let switch = named(p, &["SW", "LX"]);
+        let ok = if switch {
+            c.attached(&p.net)
+                .filter(|d| d.c.role == Role::Inductor)
+                .filter_map(|d| d.other(&p.net))
+                .any(valid)
+        } else {
+            valid(&p.net)
+        };
+        if !ok {
+            out.push(finding(
+                "EE-009",
+                sub,
+                dev.c,
+                &[&p.net],
+                format!(
+                    "{} has no suitable bypass capacitor on its {} supply path.",
+                    dev.c.reference, p.name
+                ),
+            ))
+        }
+    }
+}
+fn reset(c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<Diagnostic>) {
+    for p in &d.pins {
+        let name = p
+            .name
+            .trim_start_matches(['~', '{'])
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_uppercase();
+        if !matches!(
+            name.as_str(),
+            "RST"
+                | "NRST"
+                | "RESET"
+                | "NRESET"
+                | "MR"
+                | "EN"
+                | "ENABLE"
+                | "SHDN"
+                | "CE"
+                | "CHIP_EN"
+        ) || !matches!(p.electrical_type.as_str(), "input" | "bidirectional")
+            || p.no_connect
+            || c.power(&p.net)
+            || c.ground(&p.net)
+        {
+            continue;
+        }
+        let biased = c.attached(&p.net).any(|other| {
+            (other.c.role == Role::Resistor
+                && other
+                    .other(&p.net)
+                    .is_some_and(|n| c.ground(n) || c.power(n)))
+                || (other.c.reference != d.c.reference
+                    && other.pins.iter().any(|q| {
+                        q.net == p.net
+                            && matches!(q.electrical_type.as_str(), "output" | "power_out")
+                    }))
+        });
+        if biased {
+            continue;
+        }
+        let debug = c.attached(&p.net).any(|other| {
+            other.c.role == Role::Connector
+                && ["SWD", "JTAG"].iter().any(|k| other.identity().contains(k))
+        });
+        let mut diag = finding(
+            "EE-010",
+            if debug {
+                "debug_header_bias"
+            } else {
+                "floating_input"
+            },
+            d.c,
+            &[&p.net],
+            format!(
+                "{} pin {} ({}) has no fitted bias or driving output.",
+                d.c.reference, p.number, p.name
+            ),
+        );
+        label(&mut diag, "pin", &p.number);
+        if debug {
+            diag.severity = Severity::Info
+        }
+        out.push(diag);
+    }
+}
+fn crystal(
+    ctx: &AnalysisContext<'_>,
+    c: &Circuit<'_>,
+    d: &Device<'_>,
+    caps: &Caps<'_>,
+    routes: &Routes<'_>,
+    out: &mut Vec<Diagnostic>,
+) {
+    if d.named(&["VCC", "VDD", "V+", "VIN"]).is_some() || !matches!(d.pins.len(), 2 | 4) {
+        return;
+    }
+    let clock_pin = |q: &Pin| {
+        let name = q.name.to_ascii_uppercase();
+        ["OSC", "XTAL", "XIN", "XOUT", "CLK", "EXTAL"]
+            .iter()
+            .any(|s| name.contains(s))
+            || named(q, &["XI", "XO"])
+    };
+    let cfg = setting(ctx, "EE-008");
+    let lo = cfg.min_load_pf.unwrap_or(4.) * 1e-12;
+    let hi = cfg.max_load_pf.unwrap_or(47.) * 1e-12;
+    for p in d.pins.iter().filter(|p| {
+        !c.ground(&p.net)
+            && !p.no_connect
+            && !named(p, &["NC", "GND", "CASE"])
+            && !p.net.starts_with("unconnected-(")
+    }) {
+        if !caps.get(p.net.as_str()).is_some_and(|v| {
+            v.iter().any(|cap| {
+                cap.c
+                    .value
+                    .capacitance_f
+                    .is_some_and(|f| (lo..=hi).contains(&f))
+            })
+        }) {
+            let mut diag = finding(
+                "EE-008",
+                "missing_load_cap",
+                d.c,
+                &[&p.net],
+                format!(
+                    "{} pin {} lacks a crystal load capacitor in the configured range.",
+                    d.c.reference, p.number
+                ),
+            );
+            label(&mut diag, "pin", &p.number);
+            out.push(diag)
+        }
+        let dest: BTreeSet<_> = c
+            .attached(&p.net)
+            .filter(|ic| ic.c.role == Role::Ic)
+            .flat_map(|ic| {
+                ic.pins
+                    .iter()
+                    .filter(|q| q.net == p.net && clock_pin(q))
+                    .flat_map(|q| c.pin_pads(ic, q))
+            })
+            .copied()
+            .collect();
+        if dest.is_empty() {
+            continue;
+        }
+        let best = c
+            .pin_pads(d, p)
+            .iter()
+            .filter_map(|&src| {
+                Some((
+                    src,
+                    routes.find(src, |i| dest.contains(&i), i64::MAX, u32::MAX)?,
+                ))
+            })
+            .min_by_key(|(_, r)| r.length);
+        if let Some((src, r)) = best {
+            if r.length > layout::nm(cfg.max_trace_mm.unwrap_or(15.)) {
+                let mut diag = finding(
+                    "EE-008",
+                    "long_crystal_trace",
+                    d.c,
+                    &[&p.net],
+                    format!(
+                        "{} pin {} has {:.3} mm of copper to the IC.",
+                        d.c.reference,
+                        p.number,
+                        boardproof_ir::nm_to_mm(r.length)
+                    ),
+                );
+                label(&mut diag, "pin", &p.number);
+                metric(
+                    &mut diag,
+                    "trace_distance_mm",
+                    boardproof_ir::nm_to_mm(r.length),
+                );
+                layout::overlay(ctx, &mut diag, src, r.pad, Some(&r));
+                out.push(diag)
+            }
+        }
+    }
+}
+fn diode(c: &Circuit<'_>, anode: &str, cathode: &str) -> bool {
+    c.attached(anode)
+        .filter(|d| d.c.role == Role::Diode)
+        .any(|d| {
+            let pin = |name: &str, num: &str| {
+                d.named(&[name])
+                    .or_else(|| d.pins.iter().copied().find(|p| p.number == num))
+            };
+            pin("A", "2").is_some_and(|p| p.net == anode)
+                && pin("K", "1").is_some_and(|p| p.net == cathode)
+        })
+}
+fn inductive(c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<Diagnostic>) {
+    let coil = match (
+        d.named(&["A1", "COIL+", "COIL1"])
+            .or_else(|| d.pins.iter().copied().find(|p| p.number == "A1")),
+        d.named(&["A2", "COIL-", "COIL2"])
+            .or_else(|| d.pins.iter().copied().find(|p| p.number == "A2")),
+    ) {
+        (Some(a), Some(b)) => [a, b],
+        _ => {
+            let [a, b] = d.pins.as_slice() else { return };
+            [*a, *b]
+        }
+    };
+    let [a, b] = coil.map(|p| p.net.as_str());
+    let mut drivers = BTreeMap::new();
+    for n in [a, b].into_iter().filter(|n| !c.power(n) && !c.ground(n)) {
+        for ic in c.attached(n) {
+            if ic.regulator()
+                && ic
+                    .pins
+                    .iter()
+                    .any(|p| p.net == n && named(p, &["SW", "LX"]))
+            {
+                return;
+            }
+            if ic.pins.iter().any(|p| {
+                p.net == n
+                    && ((ic.c.role == Role::Transistor
+                        && named(p, &["D", "C", "DRAIN", "COLLECTOR", "S", "E"]))
+                        || (ic.c.role == Role::Ic
+                            && (matches!(
+                                p.electrical_type.as_str(),
+                                "output" | "open_collector" | "open_emitter"
+                            ) || p.name.to_ascii_uppercase().starts_with("OUT"))))
+            }) {
+                drivers.insert(ic.c.reference.as_str(), ic);
+            }
+        }
+    }
+    if drivers.is_empty() {
+        return;
+    }
+    let rail = [a, b].into_iter().find(|n| c.power(n));
+    let ground = [a, b].into_iter().find(|n| c.ground(n));
+    let family = |ic: &Device<'_>, prefix: &str| {
+        ic.identity()
+            .split(|x: char| !x.is_ascii_alphanumeric())
+            .any(|s| s.starts_with(prefix))
+    };
+    let mut unclamped = false;
+    for ic in drivers.values() {
+        if ["DRV88", "TB6612", "TMC22"].iter().any(|p| family(ic, p)) {
+            continue;
+        }
+        if ["ULN2003", "ULN2803"].iter().any(|p| family(ic, p)) {
+            if ic
+                .named(&["COM", "COMMON"])
+                .is_some_and(|p| !p.no_connect && Some(p.net.as_str()) == rail)
+            {
+                continue;
+            }
+            let mut diag = finding(
+                "EE-007",
+                "clamp_common_disconnected",
+                d.c,
+                &[a, b],
+                format!(
+                    "{} COM must connect to the positive supply of {}.",
+                    ic.c.reference, d.c.reference
+                ),
+            );
+            diag.refs.push(ic.c.reference.clone());
+            out.push(diag);
+            return;
+        }
+        unclamped = true;
+    }
+    if !unclamped {
+        return;
+    }
+    let valid = if let Some(pos) = rail {
+        diode(c, if a == pos { b } else { a }, pos)
+    } else if let Some(neg) = ground {
+        diode(c, neg, if a == neg { b } else { a })
+    } else {
+        let supply: BTreeSet<_> = drivers
+            .values()
+            .flat_map(|ic| {
+                ic.pins
+                    .iter()
+                    .filter(|p| {
+                        named(p, &["VS", "VM", "VMOT", "VBAT", "VBB", "VCC2", "VPOWER"])
+                            && c.power(&p.net)
+                    })
+                    .map(|p| p.net.as_str())
+            })
+            .collect();
+        [a, b].into_iter().all(|n| {
+            supply.iter().any(|s| diode(c, n, s))
+                && c.attached(n).any(|d| {
+                    d.pins
+                        .iter()
+                        .any(|p| c.ground(&p.net) && diode(c, &p.net, n))
+                })
+        })
+    };
+    if !valid {
+        out.push(finding(
+            "EE-007",
+            "missing_flyback_path",
+            d.c,
+            &[a, b],
+            format!(
+                "{} lacks a correctly polarized freewheeling path for its switched winding.",
+                d.c.reference
+            ),
+        ))
+    }
+}
+fn derating(
+    ctx: &AnalysisContext<'_>,
+    c: &Circuit<'_>,
+    caps: &Caps<'_>,
+    out: &mut Vec<Diagnostic>,
+) {
+    let mut missing = vec![];
+    for (&name, items) in caps {
+        let Some(rail) = c.g.nets.get(name) else {
+            continue;
+        };
+        let explicit = ctx
+            .config
+            .nets
+            .get(name)
+            .and_then(|v| v.max_voltage_v)
+            .or_else(|| {
+                c.g.settings
+                    .net_classes_for(name)
+                    .iter()
+                    .filter_map(|k| ctx.config.net_classes.get(*k)?.max_voltage_v)
+                    .max_by(f64::total_cmp)
+            });
+        if !c.power(name) && explicit.is_none() {
+            continue;
+        }
+        let inferred = boardproof_ir::Net::classify(name).max_voltage_v;
+        let max = explicit.or(if rail.variable_voltage {
+            None
+        } else {
+            inferred
+        });
+        for cap in items {
+            let Some(rated) = cap.c.value.rating_v else {
+                continue;
+            };
+            let Some(max) = max else {
+                if rail.variable_voltage {
+                    missing.push((name, cap.c));
+                }
+                continue;
+            };
+            let factor = setting(ctx, "EE-011").min_derating_factor.unwrap_or(1.5);
+            if max <= 0. || (rated > max && rated >= max * factor) {
+                continue;
+            }
+            let mut d = finding(
+                "EE-011",
+                if rated <= max {
+                    "voltage_rating_exceeded"
+                } else {
+                    "low_voltage_margin"
+                },
+                cap.c,
+                &[name],
+                format!(
+                    "{} is rated {rated} V on {name}, which can reach {max} V.",
+                    cap.c.reference
+                ),
+            );
+            if rated <= max {
+                d.severity = Severity::Error
+            }
+            if explicit.is_none() {
+                d.confidence = Confidence::Medium
+            }
+            label(
+                &mut d,
+                "voltage_source",
+                if explicit.is_some() {
+                    "explicit_config"
+                } else {
+                    "inferred_from_name"
+                },
+            );
+            label(&mut d, "cap_ref", &cap.c.reference);
+            metric(&mut d, "rated_voltage_v", rated);
+            metric(&mut d, "rail_max_voltage_v", max);
+            metric(&mut d, "margin_ratio", rated / max);
+            out.push(d)
+        }
+    }
+    if let Some(&(_, cap)) = missing.first() {
+        let nets: Vec<_> = missing
+            .iter()
+            .map(|v| v.0)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let mut d = finding(
+            "EE-011",
+            "missing_max_voltage",
+            cap,
+            &nets,
+            format!(
+                "Declare max_voltage_v for {} to check capacitor ratings.",
+                nets.join(", ")
+            ),
+        );
+        d.severity = Severity::Info;
+        d.refs.clear();
+        out.push(d)
+    }
+}
+pub(super) fn check(
+    ctx: &AnalysisContext<'_>,
+    c: &Circuit<'_>,
+    routes: &Routes<'_>,
+    out: &mut Vec<Diagnostic>,
+) {
+    let enabled = |id: &str| ctx.config.is_rule_enabled(id, "ee");
+    let caps = caps_to_ground(c);
+    let direct: BTreeSet<_> = caps
+        .iter()
+        .filter(|(_, v)| v.iter().any(|d| bypass(d)))
+        .map(|(&n, _)| n)
+        .collect();
+    let mut bypassed = direct.clone();
+    for d in &c.parts {
+        if d.c.reference.starts_with("FB") || d.c.value.resistance_ohm == Some(0.) {
+            for p in &d.pins {
+                if d.other(&p.net).is_some_and(|n| direct.contains(n)) {
+                    bypassed.insert(&p.net);
+                }
+            }
+        }
+    }
+    let cap_pads = enabled("EE-002").then(|| CapPads::new(c, ctx));
+    for d in &c.parts {
+        if d.c.role == Role::Ic
+            && d.pins.len() >= 4
+            && !d.c.exclude_from_bom
+            && !d.regulator()
+            && !["OPTO", "RESISTOR", "CAPACITOR", "CONNECTOR"]
+                .iter()
+                .any(|s| d.c.library_id.to_ascii_uppercase().contains(s))
+        {
+            let mut rails = BTreeMap::<_, usize>::new();
+            for p in d.pins.iter().filter(|p| supply(p, c)) {
+                *rails.entry(p.net.as_str()).or_default() += 1;
+                if ctx
+                    .config
+                    .nets
+                    .get(&p.net)
+                    .is_some_and(|n| n.bulk_only == Some(true))
+                {
+                    continue;
+                }
+                if ctx
+                    .config
+                    .components
+                    .get(&d.c.reference)
+                    .is_some_and(|o| o.bulk_only == Some(true))
+                {
+                    continue;
+                }
+                if let Some(index) = &cap_pads {
+                    for &src in c.pin_pads(d, p) {
+                        out.extend(index.check(ctx, routes, d, p, src));
+                    }
+                }
+            }
+            if enabled("EE-001") {
+                for (n, count) in rails {
+                    if !bypassed.contains(n) {
+                        let mut diag = finding(
+                            "EE-001",
+                            "missing_decoupling",
+                            d.c,
+                            &[n],
+                            format!(
+                                "{} has {count} power pin(s) on {n} without a fitted bypass capacitor.",
+                                d.c.reference
+                            ),
+                        );
+                        label(&mut diag, "ic_ref", &d.c.reference);
+                        label(&mut diag, "power_net", n);
+                        diag.metrics
+                            .insert("pin_count".into(), MetricValue::Int(count as i64));
+                        out.push(diag)
+                    }
+                }
+            }
+        }
+        if enabled("EE-007")
+            && (matches!(d.c.role, Role::RelayOrSolenoid | Role::Motor)
+                || ctx
+                    .config
+                    .components
+                    .get(&d.c.reference)
+                    .is_some_and(|o| o.inductive_load == Some(true)))
+            && !d.c.reference.starts_with("FB")
+        {
+            inductive(c, d, out)
+        }
+        if enabled("EE-008")
+            && (d.c.role == Role::Crystal
+                || d.c.library_id.to_ascii_lowercase().contains("crystal"))
+        {
+            crystal(ctx, c, d, &caps, routes, out)
+        }
+        if enabled("EE-009") && d.regulator() {
+            regulator(c, d, &caps, out)
+        }
+        if enabled("EE-010")
+            && matches!(d.c.role, Role::Ic | Role::Regulator)
+            && ctx
+                .config
+                .components
+                .get(&d.c.reference)
+                .is_none_or(|o| o.internal_pullup != Some(true))
+        {
+            reset(c, d, out)
+        }
+    }
+    if enabled("EE-011") {
+        derating(ctx, c, &caps, out)
+    }
+}

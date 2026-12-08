@@ -1,0 +1,2 @@
+[nets.SDA0]
+offboard_pullups = true

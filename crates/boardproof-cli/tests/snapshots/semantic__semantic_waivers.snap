@@ -1,0 +1,54 @@
+---
+source: crates/boardproof-cli/tests/semantic.rs
+expression: waivers
+---
+{
+  "1": {
+    "reason": "Intentional electrical fixture violation.",
+    "source": "config_file"
+  },
+  "2": {
+    "reason": "Intentional electrical fixture violation.",
+    "source": "config_file"
+  },
+  "3": {
+    "reason": "Intentional electrical fixture violation.",
+    "source": "config_file"
+  },
+  "4": {
+    "reason": "Intentional electrical fixture violation.",
+    "source": "config_file"
+  },
+  "5": {
+    "reason": "Intentional electrical fixture violation.",
+    "source": "config_file"
+  },
+  "6": {
+    "reason": "Intentional electrical fixture violation.",
+    "source": "config_file"
+  },
+  "7": {
+    "reason": "Intentional electrical fixture violation.",
+    "source": "config_file"
+  },
+  "8": {
+    "reason": "Intentional electrical fixture violation.",
+    "source": "config_file"
+  },
+  "9": {
+    "reason": "Intentional electrical fixture violation.",
+    "source": "config_file"
+  },
+  "10": {
+    "reason": "Intentional electrical fixture violation.",
+    "source": "config_file"
+  },
+  "11": {
+    "reason": "Intentional electrical fixture violation.",
+    "source": "config_file"
+  },
+  "12": {
+    "reason": "Intentional electrical fixture violation.",
+    "source": "config_file"
+  }
+}

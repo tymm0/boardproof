@@ -8,7 +8,10 @@ Local-first, deterministic PCB electrical, thermal, return-path, and DFM verific
 
 BoardProof parses native KiCad `.kicad_pro`, `.kicad_sch` (including hierarchical sheets), and `.kicad_pcb` files directly on your machine or CI runner. Proprietary schematics and layouts never leave your environment.
 
-### Core Verification Engines (Planned v1.0)
+### Core Verification Engines
+
+Run all 33 rules with `boardproof check path/to/project.kicad_pro`, or select the electrical checks with `--engines ee`.
+
 - **Semantic EE Linter:** Cross-domain schematic + PCB checks (decoupling capacitor proximity, USB-C independent 5.1 kΩ CC pull-downs & ESD, I²C pull-ups, switched inductive flyback diodes, crystal load caps/length, regulator bypass caps, MLCC voltage derating, and schematic-to-PCB drift).
 - **Multi-Fab Pre-Flight DFM:** Standard 2-layer capability profiles for JLCPCB, PCBWay, OSH Park, and Eurocircuits plus assembly-yield checks (solder-mask slivers, silkscreen-over-pad, acid traps, small passive tombstoning asymmetry, via-in-pad).
 - **Open-Physics Steady-State Trace & Via Thermal Check:** Transparent first-principles Joule heating and empirical steady-state $\Delta T$, DC IR-drop, narrow neck-down, and single-via bottleneck checks.

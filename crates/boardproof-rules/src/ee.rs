@@ -1,0 +1,323 @@
+//! Schematic and cross-domain electrical checks on the fitted circuit.
+mod interfaces;
+mod layout;
+mod power;
+use crate::*;
+use boardproof_ir::{
+    Component, ComponentRole as Role, DesignGraph, NetRole, Pin, PointNm, SyncIssue,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::LazyLock,
+};
+
+pub struct SemanticEngine;
+static RULES: LazyLock<Vec<RuleDescriptor>> = LazyLock::new(|| {
+    all_rule_catalog()
+        .iter()
+        .filter(|r| r.engine == "ee")
+        .map(RuleCatalogEntry::as_descriptor)
+        .collect()
+});
+
+struct Device<'a> {
+    c: &'a Component,
+    pins: Vec<&'a Pin>,
+}
+impl Device<'_> {
+    fn named(&self, names: &[&str]) -> Option<&Pin> {
+        self.pins.iter().copied().find(|p| named(p, names))
+    }
+    fn identity(&self) -> String {
+        format!(
+            "{} {} {}",
+            self.c.library_id,
+            self.c.properties.get("Value").map_or("", String::as_str),
+            self.c
+                .properties
+                .get("Footprint")
+                .map_or("", String::as_str)
+        )
+        .to_ascii_uppercase()
+    }
+    fn other(&self, net: &str) -> Option<&str> {
+        if let [a, b] = self.pins.as_slice() {
+            if a.net != b.net {
+                if a.net == net {
+                    return Some(&b.net);
+                }
+                if b.net == net {
+                    return Some(&a.net);
+                }
+            }
+        }
+        None
+    }
+    fn usb_c(&self) -> bool {
+        self.c.role == Role::UsbC
+            || matches!(self.c.role, Role::Connector | Role::Unknown)
+                && ["CC1", "CC2", "VBUS", "GND"]
+                    .iter()
+                    .all(|n| self.named(&[n]).is_some())
+    }
+    fn regulator(&self) -> bool {
+        self.c.role == Role::Regulator
+            || (self.c.role == Role::Ic
+                && self.named(&["VIN", "IN"]).is_some()
+                && self.named(&["VOUT", "OUT", "SW", "LX"]).is_some()
+                && self.named(&["GND", "VSS"]).is_some())
+    }
+}
+fn named(pin: &Pin, names: &[&str]) -> bool {
+    names.iter().any(|n| pin.name.eq_ignore_ascii_case(n))
+}
+struct Circuit<'a> {
+    parts: Vec<Device<'a>>,
+    nets: BTreeMap<&'a str, Vec<usize>>,
+    pads: BTreeMap<usize, BTreeMap<&'a str, Vec<usize>>>,
+    drift: BTreeSet<(&'a str, &'a str)>,
+    g: &'a DesignGraph,
+}
+impl<'a> Circuit<'a> {
+    fn new(g: &'a DesignGraph) -> Self {
+        let mut units = BTreeMap::<&str, Vec<&Component>>::new();
+        for c in g.components.iter().filter(|c| c.on_board && c.fitted) {
+            units.entry(&c.reference).or_default().push(c);
+        }
+        let mut parts = vec![];
+        let mut nets = BTreeMap::<&str, Vec<usize>>::new();
+        for (_, group) in units {
+            let c = group[0];
+            let mut pins: Vec<_> = group.iter().flat_map(|u| &u.pins).collect();
+            pins.sort_by_key(|p| (&p.number, &p.net));
+            pins.dedup_by_key(|p| (&p.number, &p.net));
+            for n in pins.iter().map(|p| p.net.as_str()).collect::<BTreeSet<_>>() {
+                nets.entry(n).or_default().push(parts.len());
+            }
+            parts.push(Device { c, pins })
+        }
+        let mut pads = BTreeMap::<_, BTreeMap<_, Vec<_>>>::new();
+        for (i, p) in g.pads.iter().enumerate() {
+            pads.entry(p.footprint)
+                .or_default()
+                .entry(p.number.as_str())
+                .or_default()
+                .push(i)
+        }
+        let drift = g
+            .sync_issues
+            .iter()
+            .filter_map(|issue| match issue {
+                SyncIssue::PinMismatch { reference, number } => {
+                    Some((reference.as_str(), number.as_str()))
+                }
+                _ => None,
+            })
+            .collect();
+        Self {
+            parts,
+            nets,
+            pads,
+            drift,
+            g,
+        }
+    }
+    fn attached(&self, n: &str) -> impl Iterator<Item = &Device<'a>> {
+        self.nets
+            .get(n)
+            .into_iter()
+            .flatten()
+            .map(|&i| &self.parts[i])
+    }
+    fn ground(&self, n: &str) -> bool {
+        self.g
+            .nets
+            .get(n)
+            .is_some_and(|r| r.role == NetRole::Ground)
+    }
+    fn power(&self, n: &str) -> bool {
+        self.g
+            .nets
+            .get(n)
+            .is_some_and(|r| r.role == NetRole::PowerRail)
+    }
+    fn pin_pads(&self, d: &Device<'_>, pin: &Pin) -> &[usize] {
+        if self
+            .drift
+            .contains(&(d.c.reference.as_str(), pin.number.as_str()))
+        {
+            return &[];
+        }
+        d.c.footprint
+            .and_then(|fp| self.pads.get(&fp)?.get(pin.number.as_str()))
+            .map_or(&[], Vec::as_slice)
+    }
+}
+fn setting<'a>(
+    ctx: &'a AnalysisContext<'_>,
+    id: &str,
+) -> &'a boardproof_config::RuleOverrideConfig {
+    static DEFAULT: LazyLock<boardproof_config::RuleOverrideConfig> =
+        LazyLock::new(Default::default);
+    ctx.config.rules.get(id).unwrap_or(&DEFAULT)
+}
+fn finding(id: &str, subtype: &str, c: &Component, nets: &[&str], message: String) -> Diagnostic {
+    let entry = find_rule_catalog(id).unwrap();
+    Diagnostic {
+        fingerprint: String::new(),
+        rule_id: id.into(),
+        subtype: subtype.into(),
+        engine: "ee".into(),
+        severity: entry.default_severity,
+        confidence: entry.confidence,
+        title: entry.summary.into(),
+        message,
+        remediation: entry.remediation.into(),
+        location: Location::from_nm(&c.file, c.source_line, &c.instance_path, None, None),
+        related_locations: vec![],
+        overlay_geometry: vec![],
+        kicad_uuids: vec![],
+        metrics: BTreeMap::new(),
+        refs: vec![c.reference.clone()],
+        nets: nets.iter().map(|n| n.to_string()).collect(),
+        waiver: None,
+    }
+}
+fn metric(d: &mut Diagnostic, key: &str, v: f64) {
+    d.metrics
+        .insert(key.into(), MetricValue::Float(libm::round(v * 1e6) / 1e6));
+}
+fn label(d: &mut Diagnostic, key: &str, v: &str) {
+    d.metrics.insert(key.into(), MetricValue::Text(v.into()));
+}
+fn parity(ctx: &AnalysisContext<'_>) -> Vec<Diagnostic> {
+    let g = ctx.graph;
+    let comps: BTreeMap<_, _> = g
+        .components
+        .iter()
+        .map(|c| (c.reference.as_str(), c))
+        .collect();
+    let fps: BTreeMap<_, _> = g
+        .footprints
+        .iter()
+        .map(|f| (f.reference.as_str(), f))
+        .collect();
+    let entry = find_rule_catalog("EE-012").unwrap();
+    g.sync_issues
+        .iter()
+        .map(|s| {
+            let (r, sub, msg, pin) = match s {
+                SyncIssue::MissingFootprint(r) => (
+                    r,
+                    "missing_footprint",
+                    format!("{r} requires a PCB footprint."),
+                    None,
+                ),
+                SyncIssue::MissingSymbol(r) => (
+                    r,
+                    "missing_symbol",
+                    format!("PCB footprint {r} has no matching schematic symbol."),
+                    None,
+                ),
+                SyncIssue::PinMismatch {
+                    reference: r,
+                    number,
+                } => (
+                    r,
+                    "pad_net_mismatch",
+                    format!("{r} pad {number} and its schematic pin have different connectivity."),
+                    Some(number),
+                ),
+            };
+            let location = if let Some(c) = comps.get(r.as_str()) {
+                Location::from_nm(&c.file, c.source_line, &c.instance_path, None, None)
+            } else {
+                Location::from_nm(
+                    std::path::Path::new(&g.metadata.entry)
+                        .with_extension("kicad_pcb")
+                        .to_string_lossy(),
+                    fps.get(r.as_str()).and_then(|f| f.source_line),
+                    "board",
+                    None,
+                    None,
+                )
+            };
+            let mut metrics = BTreeMap::new();
+            if let Some(pin) = pin {
+                metrics.insert("pin".into(), MetricValue::Text(pin.clone()));
+            }
+            Diagnostic {
+                fingerprint: String::new(),
+                rule_id: entry.id.into(),
+                subtype: sub.into(),
+                engine: "ee".into(),
+                title: entry.summary.into(),
+                severity: entry.default_severity,
+                confidence: entry.confidence,
+                message: msg,
+                remediation: entry.remediation.into(),
+                location,
+                metrics,
+                refs: vec![r.clone()],
+                nets: vec![],
+                related_locations: vec![],
+                kicad_uuids: vec![],
+                overlay_geometry: vec![],
+                waiver: None,
+            }
+        })
+        .collect()
+}
+impl VerificationEngine for SemanticEngine {
+    fn id(&self) -> &'static str {
+        "ee"
+    }
+    fn display_name(&self) -> &'static str {
+        "Semantic EE Linter"
+    }
+    fn rule_descriptors(&self) -> &[RuleDescriptor] {
+        &RULES
+    }
+    fn run(&self, ctx: &AnalysisContext<'_>) -> Vec<Diagnostic> {
+        if ctx.graph.schematic_files.is_empty() {
+            return vec![];
+        }
+        let circuit = Circuit::new(ctx.graph);
+        let routes = layout::Routes::new(ctx);
+        let mut out = vec![];
+        power::check(ctx, &circuit, &routes, &mut out);
+        interfaces::check(ctx, &circuit, &routes, &mut out);
+        if ctx.config.is_rule_enabled("EE-012", "ee") {
+            out.extend(parity(ctx))
+        }
+        out.retain(|d| ctx.config.is_rule_enabled(&d.rule_id, "ee"));
+        for d in &mut out {
+            d.nets.sort();
+            d.nets.dedup();
+            d.refs.sort();
+            d.refs.dedup();
+            let keys = d
+                .metrics
+                .get("pin")
+                .and_then(|x| {
+                    if let MetricValue::Text(n) = x {
+                        Some(vec![n.clone()])
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_default();
+            d.fingerprint = compute_fingerprint(&FingerprintInput {
+                rule_id: &d.rule_id,
+                subtype: &d.subtype,
+                nets: &d.nets,
+                refs: &d.refs,
+                item_keys: &keys,
+                scope: &d.location.scope,
+                x_nm: d.location.x_nm,
+                y_nm: d.location.y_nm,
+            });
+        }
+        out
+    }
+}
