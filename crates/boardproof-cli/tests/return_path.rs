@@ -107,6 +107,66 @@ fn uncached_teardrop_preserves_reference_checks_and_ordinary_fill_warnings() {
 }
 
 #[test]
+fn every_stale_zone_has_its_own_location_and_only_saved_uuids_are_selectable() {
+    let native =
+        include_str!("../../../tests/fixtures/rp/rp001_stale_zone_pre_post/before.kicad_pcb");
+    let (prefix, tail) = native.split_once("(zone ").unwrap();
+    let original = format!(
+        "(zone {}",
+        tail.trim_end().strip_suffix(')').unwrap().trim_end()
+    );
+    let uuid = "00000000-0000-4000-8000-000000000005";
+    let named = original
+        .replace("\"GND\"", "\"GNDA\"")
+        .replace("(uuid ", "(name ");
+    let anonymous = original
+        .replace("\"GND\"", "\"DGND\"")
+        .replace(&format!("(uuid \"{uuid}\")"), "(name \"\")");
+    for zones in [
+        [&original, &named, &anonymous],
+        [&anonymous, &original, &named],
+    ] {
+        let board = format!("{prefix}{}\n)", zones.map(String::as_str).join("\n"));
+        let r = board_report(&board, "", 0);
+        let ds: Vec<_> = r["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["subtype"] == "stale_fill_detected")
+            .collect();
+        assert_eq!(ds.len(), 3);
+        assert_eq!(
+            r["project"]["zone_fill_states"].as_object().unwrap().len(),
+            3
+        );
+        let keys: std::collections::BTreeSet<_> = ds
+            .iter()
+            .map(|d| d["fingerprint"].as_str().unwrap())
+            .collect();
+        assert_eq!(keys.len(), 3);
+        for d in ds {
+            let net = d["nets"][0].as_str().unwrap();
+            let line = d["location"]["line"].as_u64().unwrap() as usize;
+            assert!(
+                board
+                    .lines()
+                    .nth(line - 1)
+                    .unwrap()
+                    .contains(&format!("(zone (net \"{net}\")"))
+            );
+            assert_eq!(
+                d["kicad_uuids"],
+                if net == "GND" {
+                    json!([uuid])
+                } else {
+                    json!([])
+                }
+            );
+        }
+    }
+}
+
+#[test]
 fn detour_budget_boundaries_are_inclusive() {
     let board = include_str!("../../../tests/fixtures/rp/rp002_long_slot_detour/board.kicad_pcb");
     for (limit, count) in [("14.0", 0), ("13.999999", 1)] {

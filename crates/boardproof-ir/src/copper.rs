@@ -138,6 +138,9 @@ pub enum FillState {
 /// One layer of a zone. Cached geometry and freshness are layer-specific.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CopperZone {
+    /// KiCad selection identity, absent on zones identified by a name or geometry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uuid: Option<String>,
     #[serde(default)]
     pub min_thickness_nm: Option<i64>,
     #[serde(default)]

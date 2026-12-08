@@ -739,6 +739,16 @@ fn zone<'a>(
             FillState::Unfilled
         };
         g.zones.push(CopperZone {
+            uuid: saved_id.clone().filter(|id| {
+                id.len() == 36
+                    && id.bytes().enumerate().all(|(i, b)| {
+                        if [8, 13, 18, 23].contains(&i) {
+                            b == b'-'
+                        } else {
+                            b.is_ascii_hexdigit()
+                        }
+                    })
+            }),
             min_thickness_nm: child(n, "min_thickness")
                 .map(|v| length(v, 0))
                 .transpose()?,
@@ -887,9 +897,13 @@ pub(super) fn decode(board: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGra
     }
     // Source order cannot decide which fill gets which ID when a legacy
     // board has coincident anonymous zones or repeats a user-supplied name.
-    if fallback.values().any(|g| g.len() > 1) {
+    if !fallback.is_empty() {
+        let saved: BTreeSet<_> = g.zones.iter().filter_map(|z| z.uuid.clone()).collect();
         let mut used: BTreeSet<_> = g.zones.iter().map(|z| z.id.clone()).collect();
-        for (base, mut group) in fallback.into_iter().filter(|(_, g)| g.len() > 1) {
+        for (base, mut group) in fallback
+            .into_iter()
+            .filter(|(name, g)| g.len() > 1 || saved.contains(name))
+        {
             group.sort_unstable_by_key(|(source, _)| *source);
             let mut suffix = 0;
             for (_, range) in group {

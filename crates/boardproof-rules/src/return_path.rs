@@ -732,7 +732,6 @@ impl VerificationEngine for ReturnPathEngine {
         }
         let mut out = vec![];
         let mut skipped = BTreeSet::new();
-        let mut notices = BTreeSet::new();
         for (z, &state) in ctx.graph.zones.iter().zip(&ctx.spatial.zone_states) {
             let Some(net) = z.net.as_deref().filter(|n| ground(n, ctx)) else {
                 continue;
@@ -745,34 +744,31 @@ impl VerificationEngine for ReturnPathEngine {
                 FillState::StaleFillDetected => "stale_fill_detected",
                 _ => continue,
             };
-            if notices.insert((&z.layer, reason)) {
-                let mut d = diagnostic(
-                    ctx,
-                    &RULES[2],
-                    reason,
-                    &z.layer,
-                    net,
-                    z.outline.first().and_then(|r| r.first()).copied(),
-                    &Items {
-                        keys: vec![z.id.clone()],
-                        uuids: vec![z.id.clone()],
-                    },
-                );
-                d.title = "Ground zone fill needs attention".into();
-                d.location.line = z.source_line;
-                d.message = if state == FillState::Unfilled {
-                    format!("Ground zone on {} has no saved fill.", z.layer)
-                } else {
-                    format!(
-                        "Cached ground fill on {} conflicts with the current board geometry.",
-                        z.layer
-                    )
-                };
-                d.remediation =
-                    "Press B in KiCad to refill zones, save the board, and run the check again."
-                        .into();
-                out.push(d);
-            }
+            let mut d = diagnostic(
+                ctx,
+                &RULES[2],
+                reason,
+                &z.layer,
+                net,
+                z.outline.first().and_then(|r| r.first()).copied(),
+                &Items {
+                    keys: vec![z.id.clone()],
+                    uuids: z.uuid.iter().cloned().collect(),
+                },
+            );
+            d.title = "Ground zone fill needs attention".into();
+            d.location.line = z.source_line;
+            d.message = if state == FillState::Unfilled {
+                format!("Ground zone on {} has no saved fill.", z.layer)
+            } else {
+                format!(
+                    "Cached ground fill on {} conflicts with the current board geometry.",
+                    z.layer
+                )
+            };
+            d.remediation =
+                "Press B in KiCad to refill zones, save the board, and run the check again.".into();
+            out.push(d);
         }
         let refs = References::build(ctx);
         let pairs = nets::pairs(ctx);
