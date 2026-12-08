@@ -101,6 +101,43 @@ fn project_entry_resolves_relative_to_declaring_config_directory() {
 }
 
 #[test]
+fn parsed_toml_spans_identify_the_actual_key_or_value() {
+    for (body, token) in [
+        ("[nets.\"DATA[0]\"]\nbad_key = 1", "bad_key"),
+        ("nets.\"DATA.bit\".bad_key = 1", "bad_key"),
+        ("nets = { \"DATA[0]\" = { bad_key = 1 } }", "bad_key"),
+        (
+            "[[return_path.diff_pairs]]\npos='A+'\nneg='A-'\nmax_length_mismatch_mm=1.0\n[[return_path.diff_pairs]]\npos='B+'\nneg='B-'\nmax_length_mismatch_mm=-2.0",
+            "-2.0",
+        ),
+    ] {
+        let prefix = if body.starts_with("nets") {
+            "# μ bad_key -2.0\n"
+        } else {
+            "# μ bad_key -2.0\n[project]\nentry=\"\"\"\nbad_key -2.0\"\"\"\n"
+        };
+        let source = format!("{prefix}{body}\n").replace('\n', "\r\n");
+        let ConfigError::Validation(err) =
+            load_config_from_str("boardproof.toml", &source).unwrap_err()
+        else {
+            panic!("expected validation error")
+        };
+        let start = source.rfind(token).unwrap();
+        assert_eq!(
+            (err.span.offset(), err.span.len()),
+            (start, token.len()),
+            "{source}"
+        );
+        let (line, col) = boardproof_config::validate::byte_offset_to_line_col(&source, start);
+        assert!(
+            err.message.contains(&format!("line {line}, column {col}")),
+            "{}",
+            err.message
+        );
+    }
+}
+
+#[test]
 fn unknown_keys_across_sections_yield_suggestions_and_exact_locations() {
     let cases = [
         (

@@ -133,204 +133,34 @@ fn make_diag(
     })
 }
 
-/// Parse a dotted TOML header path such as `dfm.custom_profiles."house-proto-2l"` into segments.
-fn parse_dotted_keys(raw: &str) -> Vec<String> {
-    let mut parts = Vec::new();
-    let mut chars = raw.chars().peekable();
-    while let Some(&c) = chars.peek() {
-        if c.is_whitespace() || c == '.' {
-            chars.next();
-            continue;
-        }
-        if c == '"' || c == '\'' {
-            let quote = c;
-            chars.next();
-            let mut seg = String::new();
-            let mut escaped = false;
-            for ch in chars.by_ref() {
-                if quote == '"' && escaped {
-                    seg.push(ch);
-                    escaped = false;
-                } else if quote == '"' && ch == '\\' {
-                    escaped = true;
-                } else if ch == quote {
-                    break;
-                } else {
-                    seg.push(ch);
-                }
-            }
-            parts.push(seg);
-        } else {
-            let mut seg = String::new();
-            while let Some(&ch) = chars.peek() {
-                if ch == '.' || ch.is_whitespace() {
-                    break;
-                }
-                seg.push(ch);
-                chars.next();
-            }
-            if !seg.is_empty() {
-                parts.push(seg);
-            }
-        }
+struct ConfigSource<'a>(toml_edit::ImDocument<&'a str>);
+
+impl std::ops::Deref for ConfigSource<'_> {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.0.raw()
     }
-    parts
 }
 
-/// Locate the exact byte span of a key or value inside a TOML document for a given section path.
-///
-/// `array_index` selects the Nth occurrence of an `[[array]]` header (e.g., `waivers` index).
 fn locate_span(
-    source: &str,
+    source: &ConfigSource<'_>,
     section_path: &[&str],
     array_index: Option<usize>,
     key: &str,
     want_value: bool,
 ) -> Range<usize> {
-    let mut current_section: Vec<String> = Vec::new();
-    let mut current_array_counts: std::collections::BTreeMap<Vec<String>, usize> =
-        std::collections::BTreeMap::new();
-    let mut current_array_idx: Option<usize> = None;
-
-    let mut offset = 0usize;
-    for raw_line in source.split_inclusive('\n') {
-        let line = raw_line.trim_end_matches(['\r', '\n']);
-        let trimmed = line.trim_start();
-        let leading_ws = line.len() - trimmed.len();
-        let line_start = offset + leading_ws;
-
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            offset += raw_line.len();
-            continue;
-        }
-
-        // Array-of-tables header `[[...]]`
-        if let Some(header_text) = trimmed
-            .strip_prefix("[[")
-            .and_then(|rest| rest.find("]]").map(|end_idx| &rest[..end_idx]))
-        {
-            let path = parse_dotted_keys(header_text);
-            let count = current_array_counts.entry(path.clone()).or_insert(0);
-            let this_idx = *count;
-            *count += 1;
-            current_section = path;
-            current_array_idx = Some(this_idx);
-
-            // Check if the unknown key itself is a sub-section header.
-            if !want_value
-                && current_section.len() == section_path.len() + 1
-                && current_section[..section_path.len()]
-                    .iter()
-                    .zip(section_path.iter())
-                    .all(|(a, b)| a == b)
-                && current_section.last().map(String::as_str) == Some(key)
-            {
-                if let Some(pos) = trimmed.find(key) {
-                    return (line_start + pos)..(line_start + pos + key.len());
-                }
-                return line_start..(line_start + trimmed.len());
-            }
-
-            offset += raw_line.len();
-            continue;
-        }
-
-        // Standard table header `[...]`
-        if let Some(header_text) = trimmed
-            .strip_prefix('[')
-            .and_then(|rest| rest.find(']').map(|end_idx| &rest[..end_idx]))
-        {
-            current_section = parse_dotted_keys(header_text);
-            current_array_idx = None;
-
-            if !want_value
-                && current_section.len() == section_path.len() + 1
-                && current_section[..section_path.len()]
-                    .iter()
-                    .zip(section_path.iter())
-                    .all(|(a, b)| a == b)
-                && current_section.last().map(String::as_str) == Some(key)
-            {
-                if let Some(pos) = trimmed.find(key) {
-                    return (line_start + pos)..(line_start + pos + key.len());
-                }
-                return line_start..(line_start + trimmed.len());
-            }
-
-            offset += raw_line.len();
-            continue;
-        }
-
-        // Key-value assignment `lhs = rhs`
-        let section_matches = current_section.len() == section_path.len()
-            && current_section
-                .iter()
-                .zip(section_path.iter())
-                .all(|(a, b)| a == b);
-        let idx_matches = match array_index {
-            Some(expected) => current_array_idx == Some(expected),
-            None => true,
-        };
-
-        if section_matches && idx_matches {
-            if let Some(eq_idx) = trimmed.find('=') {
-                let lhs = trimmed[..eq_idx].trim();
-                let lhs_parts = parse_dotted_keys(lhs);
-                if lhs_parts.len() == 1 && lhs_parts[0] == key {
-                    if want_value {
-                        let rhs_raw = &trimmed[eq_idx + 1..];
-                        let rhs_ws = rhs_raw.len() - rhs_raw.trim_start().len();
-                        let val_start = line_start + eq_idx + 1 + rhs_ws;
-                        let val_trimmed = rhs_raw.trim();
-                        let val_no_comment = strip_inline_comment(val_trimmed).trim_end();
-                        let val_len = val_no_comment.len().max(1);
-                        return val_start..(val_start + val_len);
-                    }
-                    return line_start..(line_start + lhs.len());
-                }
-            }
-        }
-
-        offset += raw_line.len();
+    let mut section = Some(source.0.as_item());
+    for segment in section_path {
+        section = section.and_then(|s| s.get(*segment));
     }
-
-    // Fallback: locate the section header if key wasn't found directly.
-    if let Some((pos, len)) = section_path
-        .last()
-        .and_then(|last| source.find(last).map(|pos| (pos, last.len())))
-    {
-        return pos..(pos + len);
+    if let Some(index) = array_index {
+        section = section.and_then(|s| s.get(index));
     }
-    0..0
-}
-
-fn strip_inline_comment(s: &str) -> &str {
-    let mut in_double = false;
-    let mut in_single = false;
-    let mut escaped = false;
-    for (idx, ch) in s.char_indices() {
-        if in_double {
-            if escaped {
-                escaped = false;
-            } else if ch == '\\' {
-                escaped = true;
-            } else if ch == '"' {
-                in_double = false;
-            }
-        } else if in_single {
-            if ch == '\'' {
-                in_single = false;
-            }
-        } else {
-            match ch {
-                '"' => in_double = true,
-                '\'' => in_single = true,
-                '#' => return &s[..idx],
-                _ => {}
-            }
-        }
-    }
-    s
+    section
+        .and_then(|s| s.as_table_like())
+        .and_then(|table| table.get_key_value(key))
+        .and_then(|(k, v)| if want_value { v.span() } else { k.span() })
+        .unwrap_or(0..0)
 }
 
 const TOP_LEVEL_KEYS: &[&str] = &[
@@ -527,7 +357,7 @@ fn check_table_keys(
     array_index: Option<usize>,
     section_label: &str,
     source_name: &str,
-    source: &str,
+    source: &ConfigSource<'_>,
 ) -> Result<(), Box<ConfigDiagnostic>> {
     for (key, value) in table {
         let name = key.as_str();
@@ -609,7 +439,7 @@ fn invalid_limit(section: &[&str], key: &str, raw: &Value) -> bool {
 fn validate_table_structure(
     root: &Table,
     source_name: &str,
-    source: &str,
+    source: &ConfigSource<'_>,
 ) -> Result<(), Box<ConfigDiagnostic>> {
     check_table_keys(
         root,
@@ -864,7 +694,7 @@ fn check_non_negative_finite(
 fn validate_semantics(
     cfg: &BoardProofConfig,
     source_name: &str,
-    source: &str,
+    source: &ConfigSource<'_>,
 ) -> Result<(), Box<ConfigDiagnostic>> {
     if cfg.schema_version != SUPPORTED_SCHEMA_VERSION {
         let span = locate_span(source, &[], None, "schema_version", true);
@@ -1024,14 +854,14 @@ fn validate_semantics(
             None,
         ));
     }
-    for pair in &cfg.return_path.diff_pairs {
+    for (idx, pair) in cfg.return_path.diff_pairs.iter().enumerate() {
         check_non_negative_finite(
             pair.max_length_mismatch_mm,
             "max_length_mismatch_mm",
             locate_span(
                 source,
-                &["return_path"],
-                None,
+                &["return_path", "diff_pairs"],
+                Some(idx),
                 "max_length_mismatch_mm",
                 true,
             ),
@@ -1188,7 +1018,7 @@ pub fn parse_and_validate_toml(
     source: &str,
 ) -> Result<BoardProofConfig, Box<ConfigDiagnostic>> {
     // 1. Parse raw TOML table to catch syntax errors with exact byte spans.
-    let raw_table: Table = toml::from_str(source).map_err(|err| {
+    let document = toml_edit::ImDocument::parse(source).map_err(|err| {
         let span = err.span().unwrap_or(0..0);
         let (line, col) = byte_offset_to_line_col(source, span.start);
         make_diag(
@@ -1203,6 +1033,20 @@ pub fn parse_and_validate_toml(
             None,
         )
     })?;
+
+    let source = &ConfigSource(document);
+    let raw_table: Table =
+        serde::Deserialize::deserialize(toml_edit::de::Deserializer::from(source.0.clone()))
+            .map_err(|err: toml_edit::de::Error| {
+                make_diag(
+                    source_name,
+                    source,
+                    err.span().unwrap_or_default(),
+                    err.message(),
+                    "invalid table",
+                    None,
+                )
+            })?;
 
     // 2. Reject any unknown keys with typo suggestions and exact key spans.
     validate_table_structure(&raw_table, source_name, source)?;
