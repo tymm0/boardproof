@@ -428,14 +428,14 @@ fn edges_to_copper(c: &mut Check<'_, '_>) {
     }
 }
 
-pub(super) fn outline(c: &mut Check<'_, '_>) {
-    let o = &c.ctx.graph.board_outline;
+pub(super) fn outline(ctx: &AnalysisContext<'_>, out: &mut Vec<Diagnostic>) {
+    let o = &ctx.graph.board_outline;
     let mut emit = |sub: &str, a: Option<P>, b: Option<P>, message: String| {
         let mut site = Site::new("Edge.Cuts", a);
         if let Some(end) = b {
             site.keys.push(format!("{},{}", end.x, end.y))
         }
-        let d = c.emit("DFM-012", sub, site, Severity::Error, message);
+        let mut d = site.finding(ctx, None, "DFM-012", sub, Severity::Error, message);
         if let (Some(a), Some(b)) = (a, b) {
             d.metrics
                 .insert("end_x_mm".into(), MetricValue::Float(nm_to_mm(b.x)));
@@ -444,6 +444,7 @@ pub(super) fn outline(c: &mut Check<'_, '_>) {
             d.metrics
                 .insert("span_mm".into(), MetricValue::Float(distance(a, b) / 1e6));
         }
+        out.push(d);
     };
     if o.loops.is_empty() && o.open_edges.is_empty() {
         emit(

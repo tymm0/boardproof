@@ -64,15 +64,6 @@ pub(super) fn run(
     if c.enabled("DFM-008") {
         silk(c, mask)
     }
-    if c.enabled("DFM-009") {
-        junctions(c)
-    }
-    if c.enabled("DFM-010") {
-        passives(c)
-    }
-    if c.enabled("DFM-012") {
-        fabrication::outline(c)
-    }
 }
 fn mask_shape<'a>(pad: &'a boardproof_ir::Pad, side: &str) -> Shape<'a> {
     let layer = if side == "F.Mask" { "F.Cu" } else { "B.Cu" };
@@ -205,10 +196,9 @@ fn angle(a: P, at: P, b: P) -> f64 {
     let dot = (a.x - at.x) as f64 * (b.x - at.x) as f64 + (a.y - at.y) as f64 * (b.y - at.y) as f64;
     libm::atan2((orient(at, a, b) as f64).abs(), dot).to_degrees()
 }
-fn junctions(c: &mut Check<'_, '_>) {
-    let g = c.ctx.graph;
-    let limit = c
-        .ctx
+pub(super) fn junctions(ctx: &AnalysisContext<'_>, out: &mut Vec<Diagnostic>) {
+    let g = ctx.graph;
+    let limit = ctx
         .config
         .rules
         .get("DFM-009")
@@ -254,16 +244,16 @@ fn junctions(c: &mut Check<'_, '_>) {
             }) {
                 continue;
             }
-            let ids = c.ctx.spatial.query(&t.layer, std::iter::once(at));
+            let ids = ctx.spatial.query(&t.layer, std::iter::once(at));
             let Some(track_surface) = ids
                 .iter()
-                .map(|&j| &c.ctx.spatial.surfaces[j])
+                .map(|&j| &ctx.spatial.surfaces[j])
                 .find(|s| s.feature == Feature::Track(i))
             else {
                 continue;
             };
             if ids.iter().any(|&j| {
-                let s = &c.ctx.spatial.surfaces[j];
+                let s = &ctx.spatial.surfaces[j];
                 (match s.feature {
                     Feature::Pad(k) => g.pads[k].teardrops.as_ref().is_some_and(|v| v.enabled),
                     Feature::Via(k) => g.vias[k].teardrops.as_ref().is_some_and(|v| v.enabled),
@@ -273,7 +263,7 @@ fn junctions(c: &mut Check<'_, '_>) {
                 continue;
             }
             for j in ids {
-                let s = &c.ctx.spatial.surfaces[j];
+                let s = &ctx.spatial.surfaces[j];
                 if s.net != t.net {
                     continue;
                 }
@@ -337,10 +327,11 @@ fn junctions(c: &mut Check<'_, '_>) {
                 let site = Site::new(&t.layer, Some(at))
                     .feature(g, f)
                     .feature(g, s.feature);
-                let d = c.emit(
+                let mut d = site.finding(
+                    ctx,
+                    None,
                     "DFM-009",
                     sub,
-                    site,
                     Severity::Warning,
                     format!("Copper meets at {degrees:.2} degrees, below {limit} degrees."),
                 );
@@ -348,6 +339,7 @@ fn junctions(c: &mut Check<'_, '_>) {
                     "angle_deg".into(),
                     MetricValue::Float((degrees * 1000.0).round() / 1000.0),
                 );
+                out.push(d);
             }
         }
     }
@@ -378,18 +370,18 @@ fn broad_attachment(contour: &[P], pour: &Surface) -> bool {
         || (first.0 == 0.0 && last.1 == length && (first.1 + length - last.0) * 2.0 >= length)
 }
 
-fn nearby_mass(c: &Check<'_, '_>, s: &Surface) -> (bool, i64) {
+fn nearby_mass(ctx: &AnalysisContext<'_>, s: &Surface) -> (bool, i64) {
     let mut wide = 0;
     let mut solid = false;
-    let g = c.ctx.graph;
+    let g = ctx.graph;
     let Feature::Pad(k) = s.feature else {
         return (false, 0);
     };
     let pad = &g.pads[k];
     let center = pad.center;
     let [lo, hi] = bounds([center], 1_500_000).unwrap();
-    for j in c.ctx.spatial.query(&s.layer, [lo, hi].into_iter()) {
-        let b = &c.ctx.spatial.surfaces[j];
+    for j in ctx.spatial.query(&s.layer, [lo, hi].into_iter()) {
+        let b = &ctx.spatial.surfaces[j];
         if b.net != s.net || s.net.is_none() {
             continue;
         }
@@ -419,9 +411,9 @@ fn nearby_mass(c: &Check<'_, '_>, s: &Surface) -> (bool, i64) {
     }
     (solid, wide)
 }
-fn passives(c: &mut Check<'_, '_>) {
-    let g = c.ctx.graph;
-    let cfg = c.ctx.config.rules.get("DFM-010");
+pub(super) fn passives(ctx: &AnalysisContext<'_>, out: &mut Vec<Diagnostic>) {
+    let g = ctx.graph;
+    let cfg = ctx.config.rules.get("DFM-010");
     let span = cfg.and_then(|r| r.max_package_span_mm).unwrap_or(2.4) * 1e6;
     let ratio = cfg.and_then(|r| r.max_copper_width_ratio).unwrap_or(3.0);
     let mut pads = BTreeMap::<usize, Vec<usize>>::new();
@@ -433,8 +425,7 @@ fn passives(c: &mut Check<'_, '_>) {
     {
         pads.entry(p.footprint).or_default().push(i)
     }
-    let surfaces: BTreeMap<_, _> = c
-        .ctx
+    let surfaces: BTreeMap<_, _> = ctx
         .spatial
         .surfaces
         .iter()
@@ -486,7 +477,7 @@ fn passives(c: &mut Check<'_, '_>) {
             if range.1 - range.0 > span {
                 continue;
             }
-            let masses = [nearby_mass(c, s), nearby_mass(c, t)];
+            let masses = [nearby_mass(ctx, s), nearby_mass(ctx, t)];
             for (heavy, light) in [(masses[0], masses[1]), (masses[1], masses[0])] {
                 if !light.0
                     && (1..=300_000).contains(&light.1)
@@ -495,10 +486,11 @@ fn passives(c: &mut Check<'_, '_>) {
                     let site = Site::new(layer, Some(p))
                         .feature(g, Feature::Pad(a))
                         .feature(g, Feature::Pad(b));
-                    let d = c.emit(
+                    let mut d = site.finding(
+                        ctx,
+                        None,
                         "DFM-010",
                         "thermal_asymmetry",
-                        site,
                         Severity::Warning,
                         format!(
                             "{} has a copper heat sink opposite a {} mm trace.",
@@ -512,6 +504,7 @@ fn passives(c: &mut Check<'_, '_>) {
                         "thin_trace_mm".into(),
                         MetricValue::Float(nm_to_mm(light.1)),
                     );
+                    out.push(d);
                 }
             }
         }

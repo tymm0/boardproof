@@ -71,7 +71,7 @@ impl<'a> Site<'a> {
     fn finding(
         mut self,
         ctx: &AnalysisContext<'_>,
-        p: &FabProfile,
+        profile: Option<&FabProfile>,
         id: &str,
         sub: &str,
         severity: Severity,
@@ -82,7 +82,18 @@ impl<'a> Site<'a> {
             list.sort();
             list.dedup()
         }
-        self.keys.push(p.id.clone());
+        let mut metrics = BTreeMap::from([("layer".into(), MetricValue::Text(self.scope.into()))]);
+        let message = if let Some(p) = profile {
+            self.keys.push(p.id.clone());
+            metrics.insert("fab_profile".into(), MetricValue::Text(p.id.clone()));
+            metrics.insert(
+                "fab_spec_revision".into(),
+                MetricValue::Text(p.spec_revision_date.clone()),
+            );
+            format!("{} ({}): {message}", p.id, p.spec_revision_date)
+        } else {
+            message
+        };
         let (x_nm, y_nm) = (self.at.map(|v| v.x), self.at.map(|v| v.y));
         let rule = find_rule_catalog(id).expect("DFM emitter must use a registered rule ID");
         Diagnostic {
@@ -102,7 +113,7 @@ impl<'a> Site<'a> {
             severity,
             confidence: rule.confidence,
             title: rule.summary.into(),
-            message: format!("{} ({}): {message}", p.id, p.spec_revision_date),
+            message,
             remediation: rule.remediation.into(),
             location: Location::from_nm(
                 &ctx.graph.metadata.entry,
@@ -111,14 +122,7 @@ impl<'a> Site<'a> {
                 x_nm,
                 y_nm,
             ),
-            metrics: BTreeMap::from([
-                ("fab_profile".into(), MetricValue::Text(p.id.clone())),
-                (
-                    "fab_spec_revision".into(),
-                    MetricValue::Text(p.spec_revision_date.clone()),
-                ),
-                ("layer".into(), MetricValue::Text(self.scope.into())),
-            ]),
+            metrics,
             refs: self.refs,
             nets: self.nets,
             kicad_uuids: self.uuids,
@@ -146,7 +150,7 @@ impl Check<'_, '_> {
         msg: String,
     ) -> &mut Diagnostic {
         self.out
-            .push(site.finding(self.ctx, self.p, id, sub, severity, msg));
+            .push(site.finding(self.ctx, Some(self.p), id, sub, severity, msg));
         self.out.last_mut().unwrap()
     }
     fn measure(
@@ -228,6 +232,15 @@ impl VerificationEngine for DfmEngine {
         }
         fabrication::spacing(ctx, &mut out, &tied_pads);
         let mask = assembly::MaskIndex::new(ctx.graph);
+        if ctx.config.is_rule_enabled("DFM-009", "dfm") {
+            assembly::junctions(ctx, &mut out);
+        }
+        if ctx.config.is_rule_enabled("DFM-010", "dfm") {
+            assembly::passives(ctx, &mut out);
+        }
+        if ctx.config.is_rule_enabled("DFM-012", "dfm") {
+            fabrication::outline(ctx, &mut out);
+        }
         for p in profiles {
             let mut check = Check {
                 ctx,

@@ -135,10 +135,17 @@ fn fabrication_and_assembly_fixtures() {
         let mut rows = vec![];
         for d in ds {
             let m = &d["metrics"];
-            assert!(
-                m["fab_spec_revision"].is_string()
-                    && profiles.split(',').any(|s| m["fab_profile"] == s)
-            );
+            if matches!(
+                d["rule_id"].as_str(),
+                Some("DFM-009" | "DFM-010" | "DFM-012")
+            ) {
+                assert!(m.get("fab_profile").is_none() && m.get("fab_spec_revision").is_none());
+            } else {
+                assert!(
+                    m["fab_spec_revision"].is_string()
+                        && profiles.split(',').any(|s| m["fab_profile"] == s)
+                );
+            }
             if d["rule_id"] == "DFM-002" {
                 assert_eq!(d["overlay_geometry"][0]["kind"], "polyline")
             }
@@ -654,5 +661,69 @@ fn castellation_follows_segmented_and_arced_cuts_but_preserves_slot_clearance() 
             ds.iter()
                 .all(|d| d["metrics"]["measured_mm"] == 0.1 && d["refs"] == json!(["U9"]))
         );
+    }
+}
+
+#[test]
+fn board_level_findings_and_pinned_waivers_survive_fab_changes() {
+    let native = include_str!(
+        "../../../tests/fixtures/dfm/dfm010_0402_tombstone/native_connections.kicad_pcb"
+    );
+    let routes = r#"(segment (start 25 5) (end 27 5) (width 0.15) (layer "F.Cu") (net "USB_VBUS"))
+        (segment (start 25 5) (end 27 6) (width 0.15) (layer "F.Cu") (net "USB_VBUS"))"#;
+    let board = format!(
+        "{}\n{routes})",
+        native.trim_end().strip_suffix(')').unwrap()
+    )
+    .replace(r#"(layer "Edge.Cuts")"#, r#"(layer "Dwgs.User")"#);
+    let custom = include_str!("../../../tests/fixtures/dfm/profile_applicability/custom.toml");
+    let ds = |r: &Value| {
+        r["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["rule_id"] != "DFM-PROFILE")
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let expected = ds(&board_diagnostics(&board, JLC, &[9, 10, 12], custom));
+    assert_eq!(expected.len(), 4);
+    let pinned: Vec<_> = ["DFM-009", "DFM-010", "DFM-012"]
+        .iter()
+        .map(|id| {
+            expected
+                .iter()
+                .find(|d| d["rule_id"] == *id)
+                .unwrap()
+                .clone()
+        })
+        .collect();
+    let mut config = custom.to_owned();
+    for d in &pinned {
+        config.push_str(&format!(
+            "\n[[waivers]]\nrule='{}'\nfingerprint='{}'\nreason='Reviewed geometry'\n",
+            d["rule_id"].as_str().unwrap(),
+            d["fingerprint"].as_str().unwrap()
+        ));
+    }
+    for profiles in [MULTI, "eurocircuits-2l-class6,jlcpcb-2l-1oz", "local-4l"] {
+        assert_eq!(
+            ds(&board_diagnostics(&board, profiles, &[9, 10, 12], custom)),
+            expected
+        );
+        let waived = board_diagnostics(&board, profiles, &[9, 10, 12], &config);
+        assert_eq!(
+            ds(&waived),
+            expected
+                .iter()
+                .filter(|d| !pinned.contains(d))
+                .cloned()
+                .collect::<Vec<_>>()
+        );
+        let ws = waived["waived_diagnostics"].as_array().unwrap();
+        assert_eq!(ws.len(), pinned.len());
+        for p in &pinned {
+            assert!(ws.iter().any(|w| w["fingerprint"] == p["fingerprint"]));
+        }
     }
 }
