@@ -199,9 +199,15 @@ fn stroke_width(n: Node<'_, '_>) -> Result<i64> {
         .transpose()?
         .unwrap_or(0))
 }
+fn solid_fill(n: Node<'_, '_>) -> bool {
+    match value(n, "fill") {
+        Some(mode) => matches!(mode, "yes" | "solid"),
+        None => matches!(tag(n), "fp_poly" | "gr_poly"),
+    }
+}
 fn painted(n: Node<'_, '_>, mut path: Ring, closed: bool) -> Result<Region> {
     let mut region = vec![];
-    if closed && matches!(value(n, "fill"), Some("yes" | "solid")) {
+    if closed && solid_fill(n) {
         region.extend(
             boolean(std::slice::from_ref(&path), &[], Boolean::Normalize)
                 .map_err(|e| ParseError::at(n.span(), e))?
@@ -358,7 +364,7 @@ fn graphic(
                 source_line: n.span().line.try_into().ok(),
                 footprint: owner,
                 estimated_text_bounds: false,
-                filled: closed && matches!(value(n, "fill"), Some("yes" | "solid")),
+                filled: closed && solid_fill(n),
                 ink: painted(n, path, closed)?,
                 text: None,
                 text_height_nm: None,

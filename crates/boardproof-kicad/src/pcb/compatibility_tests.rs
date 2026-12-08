@@ -5,6 +5,58 @@ const BREAKOUT: &str =
     include_str!("../../../../tests/fixtures/compat/kicad10_usb_breakout/board.kicad_pcb");
 
 #[test]
+fn polygon_fill_and_stroke_agree_on_board_footprint_and_custom_pad() {
+    use boardproof_ir::geometry::contains;
+    let point = PointNm::new;
+    for (fill, solid) in [
+        ("", true),
+        ("(fill yes)", true),
+        ("(fill solid)", true),
+        ("(fill no)", false),
+    ] {
+        let source = BREAKOUT.replace("(fill yes)", fill);
+        let g = decode(&source, String::new()).unwrap();
+        let board_poly = &g
+            .copper_graphics
+            .iter()
+            .find(|g| g.footprint.is_none())
+            .unwrap()
+            .copper;
+        assert_eq!(contains(board_poly, point(23_000_000, 3_000_000)), solid);
+        assert!(contains(board_poly, point(21_960_000, 3_000_000)));
+        assert!(!contains(board_poly, point(21_940_000, 3_000_000)));
+        let bridge = &g
+            .copper_graphics
+            .iter()
+            .find(|g| g.footprint.is_some())
+            .unwrap()
+            .copper;
+        assert_eq!(contains(bridge, point(18_000_000, 5_000_000)), solid);
+        let land = g
+            .pads
+            .iter()
+            .find(|p| p.geometry_on("F.Cu").is_some_and(|g| g.shape == "custom"))
+            .unwrap();
+        assert_eq!(contains(&land.copper, point(19_500_000, 12_000_000)), solid);
+        assert!(contains(&land.copper, land.center));
+    }
+    let source = BREAKOUT.replace("(gr_text", "(gr_line (start 15 0) (end 16 1) (stroke (width 0.1) (type default)) (layer \"F.Cu\"))\n(gr_text");
+    let graph = decode(&source, String::new()).unwrap();
+    assert!(
+        graph
+            .copper_graphics
+            .iter()
+            .any(|g| contains(&g.copper, point(15_500_000, 500_000)))
+    );
+    assert!(
+        !graph
+            .copper_graphics
+            .iter()
+            .any(|g| contains(&g.copper, point(15_250_000, 750_000)))
+    );
+}
+
+#[test]
 fn pcb_net_encodings_agree_on_four_vbus_pads_and_routed_copper() {
     let read = |s: &str| decode(s, "board.kicad_pcb".into()).unwrap();
     let original = read(BREAKOUT);
