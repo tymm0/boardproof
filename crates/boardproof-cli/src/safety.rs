@@ -218,8 +218,16 @@ pub fn validate_output_paths(
     requests: &[OutputRequest<'_>],
     protected_inputs: &[PathBuf],
 ) -> Result<(), PathSafetyError> {
+    checked_destinations(requests, protected_inputs).map(|_| ())
+}
+
+pub(crate) fn checked_destinations(
+    requests: &[OutputRequest<'_>],
+    protected_inputs: &[PathBuf],
+) -> Result<BTreeMap<&'static str, PathBuf>, PathSafetyError> {
+    let mut destinations = BTreeMap::new();
     if requests.is_empty() {
-        return Ok(());
+        return Ok(destinations);
     }
 
     // Precompute canonical forms of all protected inputs.
@@ -341,8 +349,9 @@ pub fn validate_output_paths(
             seen_existing.push((req.flag, req.path.to_path_buf()));
         }
 
-        seen_by_key.insert(dest_key, (req.flag, canonical_dest));
+        seen_by_key.insert(dest_key, (req.flag, canonical_dest.clone()));
+        destinations.insert(req.flag, canonical_dest);
     }
 
-    Ok(())
+    Ok(destinations)
 }

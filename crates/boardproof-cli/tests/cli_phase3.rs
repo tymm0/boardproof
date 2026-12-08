@@ -563,6 +563,59 @@ fn output_preflight_resolves_linked_and_uncreated_destinations() {
     assert_eq!(check("nested/new", "other").status.code(), Some(0));
 }
 
+#[cfg(unix)]
+#[test]
+fn safe_report_link_preserves_its_referent_and_null_accepts_reports() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let board = fixture_path("compat/kicad10_usb_breakout/board.kicad_pcb");
+    let check = |out: &str| {
+        boardproof_bin()
+            .current_dir(root)
+            .arg("check")
+            .arg(&board)
+            .args(["--format", "json", "--json-out", out, "--fail-on", "none"])
+            .output()
+            .unwrap()
+    };
+    let data = root.join("current.json");
+    fs::write(&data, "previous").unwrap();
+    symlink("current.json", root.join("latest")).unwrap();
+    let result = check("latest");
+    assert_eq!(result.status.code(), Some(0));
+    assert_eq!(
+        fs::read_link(root.join("latest")).unwrap(),
+        Path::new("current.json")
+    );
+    assert_eq!(fs::read(&data).unwrap(), result.stdout);
+    let mut perms = fs::metadata(&data).unwrap().permissions();
+    perms.set_readonly(true);
+    fs::set_permissions(&data, perms).unwrap();
+    assert_eq!(check("latest").status.code(), Some(3));
+    assert_eq!(fs::read(&data).unwrap(), result.stdout);
+    symlink(&board, root.join("protected")).unwrap();
+    assert_eq!(check("protected").status.code(), Some(2));
+    let _socket = std::os::unix::net::UnixListener::bind(root.join("socket")).unwrap();
+    assert_eq!(check("socket").status.code(), Some(3));
+    assert!(
+        fs::metadata(root.join("socket"))
+            .unwrap()
+            .file_type()
+            .is_socket()
+    );
+    let sink = check("/dev/null");
+    assert_eq!(sink.status.code(), Some(0));
+    assert_eq!(sink.stdout, result.stdout);
+    use std::os::unix::fs::FileTypeExt;
+    assert!(
+        fs::metadata("/dev/null")
+            .unwrap()
+            .file_type()
+            .is_char_device()
+    );
+}
+
 #[test]
 fn bad_config_and_rule_filters_enforce_strict_exit_codes() {
     let tmp = TempDir::new("bad_cfg");

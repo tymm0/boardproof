@@ -380,6 +380,14 @@ fn report_path(path: &Path, root: &Path) -> String {
 }
 
 fn write_output_file(path: &Path, content: &str) -> Result<(), std::io::Error> {
+    // Atomic rename is only meaningful for regular files. A null sink consumes bytes directly.
+    #[cfg(unix)]
+    if path == Path::new("/dev/null") {
+        return std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)?
+            .write_all(content.as_bytes());
+    }
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -394,15 +402,19 @@ fn write_output_file(path: &Path, content: &str) -> Result<(), std::io::Error> {
     }
     let mut report = builder.tempfile_in(parent)?;
     if let Ok(metadata) = std::fs::symlink_metadata(path) {
-        if metadata.is_file() {
-            if metadata.permissions().readonly() {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::PermissionDenied,
-                    "report is read-only",
-                ));
-            }
-            report.as_file().set_permissions(metadata.permissions())?;
+        if !metadata.is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "unsupported report destination type",
+            ));
         }
+        if metadata.permissions().readonly() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "report is read-only",
+            ));
+        }
+        report.as_file().set_permissions(metadata.permissions())?;
     }
     report.write_all(content.as_bytes())?;
     report.persist(path)?;
@@ -572,15 +584,15 @@ fn run_check<WOut: Write, WErr: Write>(
     for warning in &graph.warnings {
         let _ = writeln!(stderr, "warning: {warning}");
     }
-    let sheet_inputs = graph
-        .schematic_files
-        .iter()
-        .map(PathBuf::from)
-        .collect::<Vec<_>>();
-    if let Err(err) = validate_output_paths(&output_requests, &sheet_inputs) {
-        let _ = writeln!(stderr, "error: {err}");
-        return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
-    }
+    let mut all_inputs = protected_inputs;
+    all_inputs.extend(graph.schematic_files.iter().map(PathBuf::from));
+    let destinations = match safety::checked_destinations(&output_requests, &all_inputs) {
+        Ok(paths) => paths,
+        Err(err) => {
+            let _ = writeln!(stderr, "error: {err}");
+            return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
+        }
+    };
     // Keep actual input paths through the output-identity checks above.
     let report_root = loaded_cfg
         .source
@@ -753,7 +765,7 @@ fn run_check<WOut: Write, WErr: Write>(
     let copper_oz = infer_copper_oz_label(&graph);
 
     // 10. Write any requested `--*-out` report files.
-    if let Some(json_path) = args.json_out.as_deref() {
+    if let Some(json_path) = destinations.get("--json-out") {
         let text = match render_json(&report) {
             Ok(s) => s,
             Err(err) => {
@@ -771,7 +783,7 @@ fn run_check<WOut: Write, WErr: Write>(
         }
     }
 
-    if let Some(sarif_path) = args.sarif_out.as_deref() {
+    if let Some(sarif_path) = destinations.get("--sarif-out") {
         let text = match render_sarif(&report, &executed_descriptors) {
             Ok(s) => s,
             Err(err) => {
@@ -789,7 +801,7 @@ fn run_check<WOut: Write, WErr: Write>(
         }
     }
 
-    if let Some(html_path) = args.html_out.as_deref() {
+    if let Some(html_path) = destinations.get("--html-out") {
         let text = render_html_stub(&report);
         if let Err(err) = write_output_file(html_path, &text) {
             let _ = writeln!(
@@ -801,7 +813,7 @@ fn run_check<WOut: Write, WErr: Write>(
         }
     }
 
-    if let Some(md_path) = args.markdown_out.as_deref() {
+    if let Some(md_path) = destinations.get("--markdown-out") {
         let text = render_markdown(&report);
         if let Err(err) = write_output_file(md_path, &text) {
             let _ = writeln!(
