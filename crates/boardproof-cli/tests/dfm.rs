@@ -410,3 +410,32 @@ fn missing_copper_on_retained_plated_layers_reports_total_breakout() {
         json!([])
     );
 }
+
+#[test]
+fn castellation_follows_segmented_and_arced_cuts_but_preserves_slot_clearance() {
+    let pad = r#"(footprint "Module:Castellation" (layer "F.Cu") (at -10 10) (property "Reference" "U9")
+        (pad "1" thru_hole circle (at 0 0) (size 1.4 1.4) (drill 0.6) (layers "*.Cu" "*.Mask") (net "GNDA")))"#;
+    for bend in [
+        r#"(gr_line (start -10.1 10) (end -10 10) (layer "Edge.Cuts"))"#,
+        r#"(gr_arc (start -10.1 10) (mid -10.05 10.045) (end -10 10) (layer "Edge.Cuts"))"#,
+    ] {
+        let cut = format!(
+            r#"(gr_line (start -15 10) (end -10.1 10) (layer "Edge.Cuts"))
+            {bend} (gr_line (start -10 10) (end -5 10) (layer "Edge.Cuts"))"#
+        );
+        let slot = r#"(gr_rect (start -10.5 9.1) (end -9.5 9.2) (layer "Edge.Cuts"))"#;
+        let clean = add_to_clean_board(&format!("{pad}\n{cut}"));
+        assert_eq!(
+            board_diagnostics(&clean, JLC, &[5], "")["diagnostics"],
+            json!([])
+        );
+        let board = add_to_clean_board(&format!("{pad}\n{cut}\n{slot}"));
+        let report = board_diagnostics(&board, JLC, &[5], "");
+        let ds = report["diagnostics"].as_array().unwrap();
+        assert_eq!(ds.len(), 2);
+        assert!(
+            ds.iter()
+                .all(|d| d["metrics"]["measured_mm"] == 0.1 && d["refs"] == json!(["U9"]))
+        );
+    }
+}

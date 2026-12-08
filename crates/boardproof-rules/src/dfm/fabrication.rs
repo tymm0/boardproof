@@ -334,6 +334,46 @@ fn holes(c: &mut Check<'_, '_>) {
         }
     }
 }
+/// Follow the local cut through a plated land across tessellation vertices.
+fn castellation_edges(
+    pad: &boardproof_ir::Pad,
+    nearby: &[(Curve, Gap)],
+    shape: &Shape<'_>,
+    limit: i64,
+) -> BTreeSet<usize> {
+    let mut incident = BTreeMap::<P, Vec<usize>>::new();
+    let seed = nearby
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (edge, gap))| {
+            let distance = edge.point_distance(pad.center);
+            (distance <= 100.0 || (pad.castellated && gap.nm <= 100.0)).then_some((i, distance))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    let Some((seed, _)) = seed else {
+        return BTreeSet::new();
+    };
+    let mut pending = vec![seed];
+    for (i, &(edge, _)) in nearby.iter().enumerate() {
+        for end in [edge.a, edge.b] {
+            if shape
+                .gap(&Shape::axis(Curve::line(end, end), 0.0), limit)
+                .is_some_and(|g| g.nm < limit as f64)
+            {
+                incident.entry(end).or_default().push(i);
+            }
+        }
+    }
+    let mut found = BTreeSet::new();
+    while let Some(i) = pending.pop() {
+        if found.insert(i) {
+            for end in [nearby[i].0.a, nearby[i].0.b] {
+                pending.extend(incident.remove(&end).into_iter().flatten());
+            }
+        }
+    }
+    found
+}
 fn edges_to_copper(c: &mut Check<'_, '_>) {
     let g = c.ctx.graph;
     let limit = c.p.min_copper_to_edge_nm;
@@ -355,24 +395,30 @@ fn edges_to_copper(c: &mut Check<'_, '_>) {
             continue;
         }
         let [a, b] = s.search_box(limit.saturating_add(10_000));
-        let mut best = None::<Gap>;
-        for (x, y) in c.ctx.spatial.outline_edges(a, b) {
-            let edge = Curve::line(x, y);
-            let Some(gap) = shape.gap(&Shape::axis(edge, 0.0), limit) else {
-                continue;
-            };
-            if pad.is_some_and(|p| {
-                (p.plated
-                    && ((p.castellated && gap.nm <= 100.0)
-                        || edge.point_distance(p.center) <= 100.0))
-                    || (p.kind == "smd"
-                        && g.footprints[p.footprint].edge_connector
-                        && gap.nm <= 100.0)
-            }) {
-                continue;
-            }
-            best = Some(best.map_or(gap, |v| v.smaller(gap)));
-        }
+        let nearby: Vec<_> = c
+            .ctx
+            .spatial
+            .outline_edges(a, b)
+            .into_iter()
+            .filter_map(|(x, y)| {
+                let edge = Curve::line(x, y);
+                let gap = shape.gap(&Shape::axis(edge, 0.0), limit)?;
+                (gap.nm < limit as f64).then_some((edge, gap))
+            })
+            .collect();
+        let exempt = pad
+            .filter(|p| p.plated)
+            .map(|p| castellation_edges(p, &nearby, &shape, limit))
+            .unwrap_or_default();
+        let finger =
+            pad.is_some_and(|p| p.kind == "smd" && g.footprints[p.footprint].edge_connector);
+        let best = nearby
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, (_, gap))| {
+                (!(exempt.contains(&i) || (finger && gap.nm <= 100.0))).then_some(gap)
+            })
+            .reduce(Gap::smaller);
         if let Some(gap) = best {
             if let Some(d) = c.measure(
                 "DFM-005",
