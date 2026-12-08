@@ -56,6 +56,20 @@ fn thermal_fixtures() {
             &["series_established"],
         ),
         ("thm001_2a_thin_trace", "wide", None, &[]),
+        ("thm001_2a_thin_trace", "unfitted", None, &[]),
+        ("thm002_coincident_pour", "bare", None, &["nodal_effective"]),
+        (
+            "thm002_coincident_pour",
+            "coincident",
+            None,
+            &["nodal_effective"],
+        ),
+        (
+            "thm002_coincident_pour",
+            "wider",
+            None,
+            &["unmodeled_sheet_resistance"],
+        ),
         (
             "thm001_2a_thin_trace",
             "board",
@@ -245,6 +259,9 @@ fn thermal_fixtures() {
             assert_eq!(ws.len(), ds.len());
             assert_eq!(ws[0]["fingerprint"], ds[0]["fingerprint"]);
             waivers.insert(rule.clone(), ws[0]["waiver"].clone());
+        }
+        if folder == "thm002_coincident_pour" && matches!(file, "bare" | "coincident") {
+            assert_eq!(ds[0]["metrics"]["voltage_drop_mv"], 1061.316);
         }
         if folder == "thm001_pour_seg_invariance" && matches!(file, "single" | "split") {
             assert_eq!(ds[0]["metrics"]["exposed_length_mm"], 1.0)

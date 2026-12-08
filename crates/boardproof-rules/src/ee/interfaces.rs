@@ -286,10 +286,39 @@ fn esd(
         // Measure the best available route and distinguish a clamp downstream
         // of the receiver from a clamp on an independent, longer branch.
         let best = starts
-            .into_iter()
+            .iter()
+            .copied()
             .filter_map(|s| Some((s, routes.find(s, |i| esd.contains(&i), i64::MAX, u32::MAX)?)))
             .min_by_key(|(_, r)| r.length);
-        let Some((src, r)) = best else { continue };
+        let Some((src, r)) = best else {
+            if starts
+                .iter()
+                .any(|&s| esd.iter().any(|&p| routes.connected(s, p, false)))
+            {
+                continue;
+            }
+            if let Some(&src) = starts
+                .iter()
+                .find(|&&s| mcu.iter().any(|&p| routes.connected(s, p, false)))
+            {
+                let mut diag = finding(
+                    "EE-004",
+                    "disconnected_esd_clamp",
+                    d.c,
+                    &[net],
+                    format!(
+                        "{} routes {net} to its receiver without a copper connection to the ESD clamp.",
+                        d.c.reference
+                    ),
+                );
+                let pad = *esd.first().unwrap();
+                diag.refs
+                    .push(c.g.footprints[c.g.pads[pad].footprint].reference.clone());
+                layout::overlay(ctx, &mut diag, src, pad, None);
+                out.push(diag);
+            }
+            continue;
+        };
         let behind = !blocked.is_empty()
             && routes
                 .find_avoiding(src, |i| i == r.pad, r.length, u32::MAX, &blocked)
@@ -331,7 +360,11 @@ fn bus_key(name: &str) -> Option<(String, bool)> {
             || leaf.ends_with(token)
             || (leaf.contains("I2C") && leaf.contains(token))
         {
-            return Some((up.replacen(token, "{LINE}", 1), sda));
+            let parent = &name[..name.rfind('/').map_or(0, |i| i + 1)];
+            return Some((
+                format!("{parent}{}", leaf.replacen(token, "{LINE}", 1)),
+                sda,
+            ));
         }
     }
     None

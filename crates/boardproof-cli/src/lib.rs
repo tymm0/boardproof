@@ -380,13 +380,33 @@ fn report_path(path: &Path, root: &Path) -> String {
 }
 
 fn write_output_file(path: &Path, content: &str) -> Result<(), std::io::Error> {
-    if let Some(parent) = path
+    let parent = path
         .parent()
-        .filter(|p| !p.as_os_str().is_empty() && !p.exists())
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".boardproof-report-");
+    #[cfg(unix)]
     {
-        std::fs::create_dir_all(parent)?;
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o666));
     }
-    std::fs::write(path, content)
+    let mut report = builder.tempfile_in(parent)?;
+    if let Ok(metadata) = std::fs::symlink_metadata(path) {
+        if metadata.is_file() {
+            if metadata.permissions().readonly() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "report is read-only",
+                ));
+            }
+            report.as_file().set_permissions(metadata.permissions())?;
+        }
+    }
+    report.write_all(content.as_bytes())?;
+    report.persist(path)?;
+    Ok(())
 }
 
 fn run_check<WOut: Write, WErr: Write>(
@@ -842,5 +862,22 @@ fn infer_copper_oz_label(graph: &boardproof_kicad::DesignGraph) -> Option<String
         68_000..=72_000 => Some("2oz".to_owned()),
         nm if nm > 0 => Some(format!("{}um", nm / 1_000)),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod report_file_tests {
+    use super::*;
+
+    #[test]
+    fn updating_a_report_preserves_other_names_for_its_previous_contents() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("previous.txt");
+        let current = dir.path().join("current.txt");
+        std::fs::write(&archive, "previous").unwrap();
+        std::fs::hard_link(&archive, &current).unwrap();
+        write_output_file(&current, "current").unwrap();
+        assert_eq!(std::fs::read_to_string(&current).unwrap(), "current");
+        assert_eq!(std::fs::read_to_string(&archive).unwrap(), "previous");
     }
 }

@@ -257,6 +257,34 @@ struct Measurement {
     endpoints: Vec<usize>,
     lengths: (i64, i64),
 }
+/// Contract physical junctions and barrels, then require one connected open chain of tracks.
+fn standalone_path(graph: &boardproof_ir::CopperGraph) -> bool {
+    use petgraph::{unionfind::UnionFind, visit::EdgeRef};
+    let mut joints = UnionFind::new(graph.node_count());
+    for edge in graph.edge_references() {
+        if !matches!(edge.weight(), CopperEdge::Track { .. }) {
+            joints.union(edge.source().index(), edge.target().index());
+        }
+    }
+    let mut degrees = BTreeMap::new();
+    let mut components = joints.clone();
+    for edge in graph
+        .edge_references()
+        .filter(|e| matches!(e.weight(), CopperEdge::Track { .. }))
+    {
+        let (a, b) = (
+            joints.find(edge.source().index()),
+            joints.find(edge.target().index()),
+        );
+        if !components.union(a, b) {
+            return false;
+        }
+        *degrees.entry(a).or_insert(0) += 1;
+        *degrees.entry(b).or_insert(0) += 1;
+    }
+    degrees.values().all(|&d| d <= 2) && degrees.values().filter(|&&d| d == 1).count() == 2
+}
+
 fn measurements(
     ctx: &AnalysisContext<'_>,
     pair: &Pair,
@@ -269,8 +297,16 @@ fn measurements(
     if shared.len() < 2
         && pos.terminals.len() < 2
         && neg.terminals.len() < 2
-        && pos.routes.len() == 1
-        && neg.routes.len() == 1
+        && ctx
+            .spatial
+            .physical_nets
+            .get(&pair.pos)
+            .is_some_and(standalone_path)
+        && ctx
+            .spatial
+            .physical_nets
+            .get(&pair.neg)
+            .is_some_and(standalone_path)
     {
         return vec![Measurement {
             endpoints: shared.to_vec(),

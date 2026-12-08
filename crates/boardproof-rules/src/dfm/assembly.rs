@@ -142,7 +142,7 @@ fn silk(c: &mut Check<'_, '_>, index: &MaskIndex) {
             }
             site
         };
-        if s.stroke_width_nm > 0 || s.text.is_none() {
+        if s.stroke_width_nm > 0 || (s.text.is_none() && !s.filled) {
             c.measure(
                 "DFM-008",
                 "stroke_width",
@@ -386,14 +386,17 @@ fn passives(c: &mut Check<'_, '_>) {
             }
         })
         .collect();
-    let unfitted: BTreeSet<_> = g
+    let fitted: BTreeMap<_, _> = g
         .components
         .iter()
-        .filter(|part| !part.fitted)
-        .filter_map(|part| part.footprint)
+        .filter_map(|part| Some((part.footprint?, part.fitted)))
         .collect();
     for (owner, ids) in pads {
-        if unfitted.contains(&owner) {
+        if !fitted
+            .get(&owner)
+            .copied()
+            .unwrap_or(!g.footprints[owner].dnp)
+        {
             continue;
         }
         let fp = &g.footprints[owner];

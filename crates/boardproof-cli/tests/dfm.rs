@@ -101,6 +101,24 @@ fn fabrication_and_assembly_fixtures() {
         ("dfm010_0402_tombstone", "wide_trace", JLC, &[10], 1),
         ("dfm011_via_in_pad", "numbered_thermal", JLC, &[11], 0),
         ("clean", "board", JLC, &[], 0),
+        (
+            "../rp/rp001_agnd_dgnd_domain_split",
+            "physical_ties",
+            JLC,
+            &[2],
+            0,
+        ),
+        (
+            "dfm002_pcbway_warn_and_nettie",
+            "short_outside_bridge",
+            JLC,
+            &[2],
+            1,
+        ),
+        ("dfm005_edge_and_cutout", "near_slot", JLC, &[5], 1),
+        ("dfm005_edge_and_cutout", "clear_slot", JLC, &[5], 0),
+        ("dfm008_silkscreen", "solid_logo", JLC, &[8], 0),
+        ("dfm010_0402_tombstone", "unfitted", JLC, &[10], 0),
     ];
     for &(case, file, profiles, rules, count) in cases {
         let serial = run(case, file, profiles, rules, "1", &[]);

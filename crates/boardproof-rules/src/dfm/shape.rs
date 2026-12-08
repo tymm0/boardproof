@@ -65,11 +65,22 @@ impl<'a> Shape<'a> {
         }
     }
     fn contained_seed(&self, other: &Self) -> Option<P> {
+        if matches!(other.core, Core::Axis(_)) {
+            return None;
+        }
         let rings = match &self.core {
             Core::Axis(c) => return other.contains(c.a).then_some(c.a),
             Core::Rectangle(r) => return other.contains(r[0]).then_some(r[0]),
             Core::Region(rs) => *rs,
-            Core::Surface(s) => &s.region,
+            Core::Surface(s) => {
+                let window = match &other.core {
+                    Core::Axis(_) => unreachable!(),
+                    Core::Rectangle(r) => bounds(r.iter().copied(), 0)?,
+                    Core::Region(rs) => bounds(rs.iter().flatten().copied(), 0)?,
+                    Core::Surface(target) => target.search_box(0),
+                };
+                return s.seed_in_box(window, |p| other.contains(p));
+            }
         };
         rings
             .iter()

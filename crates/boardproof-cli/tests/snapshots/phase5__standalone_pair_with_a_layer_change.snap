@@ -1,0 +1,26 @@
+---
+source: crates/boardproof-cli/tests/phase5.rs
+expression: cases
+---
+{
+  "via_branch": [],
+  "via_equal": [],
+  "via_mismatch": [
+    [
+      "RP-004",
+      "length_mismatch",
+      "warning",
+      {
+        "asymmetric_split": false,
+        "delta_length_mm": 4.0,
+        "max_delta_mm": 2.5,
+        "neg_length_mm": 18.0,
+        "neg_net": "DATA_N",
+        "pos_length_mm": 22.0,
+        "pos_net": "DATA_P"
+      },
+      5,
+      null
+    ]
+  ]
+}

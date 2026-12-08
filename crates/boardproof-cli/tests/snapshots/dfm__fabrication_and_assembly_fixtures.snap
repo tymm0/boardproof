@@ -3,6 +3,7 @@ source: crates/boardproof-cli/tests/dfm.rs
 expression: summaries
 ---
 {
+  "../rp/rp001_agnd_dgnd_domain_split/physical_ties": [],
   "clean/board": [],
   "dfm001_jlcpcb_2oz_0_155mm_fail/board": [
     [
@@ -77,6 +78,22 @@ expression: summaries
       [
         "A",
         "B"
+      ]
+    ]
+  ],
+  "dfm002_pcbway_warn_and_nettie/short_outside_bridge": [
+    [
+      "DFM-002",
+      "copper_spacing",
+      "error",
+      "B.Cu",
+      "jlcpcb-2l-1oz",
+      0.0,
+      0.127,
+      [],
+      [
+        "DGND",
+        "GND"
       ]
     ]
   ],
@@ -346,6 +363,7 @@ expression: summaries
     ]
   ],
   "dfm005_edge_and_cutout/clear_curve": [],
+  "dfm005_edge_and_cutout/clear_slot": [],
   "dfm005_edge_and_cutout/near_curve": [
     [
       "DFM-005",
@@ -354,6 +372,23 @@ expression: summaries
       "F.Cu",
       "jlcpcb-2l-1oz",
       0.299033,
+      0.3,
+      [
+        "J1"
+      ],
+      [
+        "A"
+      ]
+    ]
+  ],
+  "dfm005_edge_and_cutout/near_slot": [
+    [
+      "DFM-005",
+      "board_edge_clearance",
+      "error",
+      "F.Cu",
+      "jlcpcb-2l-1oz",
+      0.1,
       0.3,
       [
         "J1"
@@ -466,6 +501,7 @@ expression: summaries
       []
     ]
   ],
+  "dfm008_silkscreen/solid_logo": [],
   "dfm009_acute_junctions/board": [
     [
       "DFM-009",
@@ -518,6 +554,7 @@ expression: summaries
       ]
     ]
   ],
+  "dfm010_0402_tombstone/unfitted": [],
   "dfm010_0402_tombstone/wide_trace": [
     [
       "DFM-010",

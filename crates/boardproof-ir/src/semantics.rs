@@ -112,14 +112,19 @@ fn quantity(s: &str, role: ComponentRole) -> Option<f64> {
 impl EngineeringValue {
     pub fn parse(value: &str, role: ComponentRole, properties: &Properties) -> Self {
         let voltage = |s: &str| decimal(s.trim().strip_suffix(['V', 'v'])?.trim());
-        let mut parts: Vec<_> = value
+        let parts: Vec<_> = value
             .split(|c: char| c.is_whitespace() || c == '/')
             .filter(|s| !s.is_empty())
             .collect();
-        let mut rating = parts.last().and_then(|s| voltage(s));
-        if rating.is_some() {
-            parts.pop();
-        }
+        let mut rating = parts.iter().enumerate().find_map(|(i, s)| {
+            voltage(s).or_else(|| {
+                if s.eq_ignore_ascii_case("V") && i > 0 {
+                    decimal(parts[i - 1])
+                } else {
+                    None
+                }
+            })
+        });
         for key in ["MaxVoltage", "Voltage", "Rating"] {
             if let Some(v) = properties
                 .get(key)
@@ -129,7 +134,20 @@ impl EngineeringValue {
                 break;
             }
         }
-        let v = quantity(&parts.join(""), role);
+        // Accept spaced units (e.g. "10 uF") without consuming a tolerance or rating.
+        let v = parts.first().and_then(|first| {
+            let mut joined = (*first).to_owned();
+            let mut primary = quantity(first, role);
+            for &unit in parts
+                .iter()
+                .skip(1)
+                .take_while(|s| s.chars().all(char::is_alphabetic))
+            {
+                joined.push_str(unit);
+                primary = quantity(&joined, role).or(primary);
+            }
+            primary
+        });
         Self {
             resistance_ohm: (role == ComponentRole::Resistor).then_some(v).flatten(),
             capacitance_f: (role == ComponentRole::Capacitor).then_some(v).flatten(),
@@ -241,6 +259,8 @@ mod tests {
         use ComponentRole::*;
         for (s, role, want, rating) in [
             ("4k7", Resistor, 4700., None),
+            ("5.1k 1%", Resistor, 5100., None),
+            ("1 uF 2.5 V X7R", Capacitor, 1e-6, Some(2.5)),
             ("5.1K", Resistor, 5100., None),
             ("100nF", Capacitor, 1e-7, None),
             ("0.1u", Capacitor, 1e-7, None),

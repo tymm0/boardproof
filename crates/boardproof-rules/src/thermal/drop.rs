@@ -206,9 +206,18 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network) -> Vec<Diagnostic> {
     for e in &net.links {
         groups.union(e.ends[0], e.ends[1]);
     }
+    let uncertain_groups: BTreeSet<_> = net
+        .unmodeled_joints
+        .iter()
+        .map(|&n| groups.find(n))
+        .collect();
+    let mut endpoints = BTreeMap::<usize, BTreeSet<usize>>::new();
     let mut terminals = BTreeMap::<usize, BTreeMap<usize, (usize, bool, bool)>>::new();
     for &(node, p, role) in &net.pads {
         if role != Terminal::Tap {
+            if uncertain_groups.contains(&groups.find(node)) {
+                endpoints.entry(groups.find(node)).or_default().insert(p);
+            }
             let row = terminals
                 .entry(groups.find(node))
                 .or_default()
@@ -227,6 +236,37 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network) -> Vec<Diagnostic> {
     }
     let mut out = vec![];
     for (group, pads) in terminals {
+        if let Some(ends) = endpoints.get(&group).filter(|p| p.len() >= 2) {
+            let pad = &c.ctx.graph.pads[*ends.first().unwrap()];
+            let refs = ends
+                .iter()
+                .map(|&p| {
+                    c.ctx.graph.footprints[c.ctx.graph.pads[p].footprint]
+                        .reference
+                        .clone()
+                })
+                .collect();
+            let mut d = c.finding(
+                "THM-002",
+                "unmodeled_sheet_resistance",
+                "board",
+                Some(pad.center),
+                refs,
+                Severity::Info,
+                Confidence::Medium,
+            );
+            d.location.line = pad.source_line;
+            d.message = format!(
+                "The resistance between terminals on {} depends on extended copper whose sheet resistance is unresolved.",
+                c.name
+            );
+            d.metrics.insert(
+                "resistance_mode".into(),
+                MetricValue::Text("unmodeled_sheet_resistance".into()),
+            );
+            out.push(d);
+            continue;
+        }
         if pads.len() < 2 {
             continue;
         }

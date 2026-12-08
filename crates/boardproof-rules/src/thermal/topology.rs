@@ -40,27 +40,37 @@ pub(super) enum Terminal {
 }
 pub(super) struct Terminals<'a> {
     graph: &'a boardproof_ir::DesignGraph,
+    fitted: BTreeMap<usize, bool>,
     pins: BTreeMap<(usize, &'a str), (&'a boardproof_ir::Component, &'a boardproof_ir::Pin)>,
 }
 impl<'a> Terminals<'a> {
     pub fn new(g: &'a boardproof_ir::DesignGraph) -> Self {
         let mut pins = BTreeMap::new();
+        let mut fitted = BTreeMap::new();
         for c in &g.components {
             if let Some(i) = c.footprint {
+                fitted.insert(i, c.fitted);
                 for p in &c.pins {
                     pins.insert((i, p.number.as_str()), (c, p));
                 }
             }
         }
-        Self { graph: g, pins }
+        Self {
+            graph: g,
+            pins,
+            fitted,
+        }
     }
     fn role(&self, i: usize, sources: &[String]) -> Terminal {
         let p = &self.graph.pads[i];
         let fp = &self.graph.footprints[p.footprint];
+        let linked = self.pins.get(&(p.footprint, p.number.as_str()));
+        if !self.fitted.get(&p.footprint).copied().unwrap_or(!fp.dnp) {
+            return Terminal::Tap;
+        }
         if sources.contains(&fp.reference) {
             return Terminal::Source;
         }
-        let linked = self.pins.get(&(p.footprint, p.number.as_str()));
         let role = linked.map_or_else(
             || Role::classify(&fp.reference, &fp.library_id),
             |(c, _)| c.role,
@@ -107,7 +117,6 @@ impl<'a> Terminals<'a> {
             _ => false,
         };
         if passive_tap
-            || linked.is_some_and(|(c, _)| !c.fitted)
             || matches!(pin.as_str(), "FB" | "VSENSE" | "SENSE" | "VFB")
             || pin.starts_with("ADC")
         {
@@ -137,6 +146,7 @@ pub(super) struct Network {
     pub links: Vec<Link>,
     pub pads: Vec<(usize, usize, Terminal)>,
     pub nodes: usize,
+    pub unmodeled_joints: BTreeSet<usize>,
 }
 impl Network {
     pub fn build(
@@ -145,10 +155,55 @@ impl Network {
         term: &Terminals<'_>,
         sources: &[String],
     ) -> Self {
+        // A fill entirely inside one straight (convex) track adds no copper.
+        // Other extended surfaces establish connectivity but have no sheet-resistance model.
+        let mut redundant = BTreeSet::new();
+        let mut surfaces = Vec::new();
+        for n in raw.node_indices() {
+            let CopperNode::Surface(id) = raw[n] else {
+                continue;
+            };
+            let s = &ctx.spatial.surfaces[id];
+            let Some(&seed) = s.region.iter().flatten().next() else {
+                continue;
+            };
+            if ctx.spatial.query(&s.layer, [seed].into_iter()).into_iter().any(|i| {
+                let candidate = &ctx.spatial.surfaces[i];
+                matches!(candidate.feature, Feature::Track(t) if ctx.graph.tracks[t].mid.is_none())
+                    && candidate.net == s.net
+                    && s.region.iter().flatten().all(|&p| candidate.contains(p))
+            }) {
+                redundant.insert(n);
+            } else {
+                surfaces.push(n);
+            }
+        }
         let mut joints = UnionFind::new(raw.node_count());
         for e in raw.edge_references() {
-            if matches!(e.weight(), CopperEdge::Contact) {
+            if matches!(e.weight(), CopperEdge::Contact)
+                && !matches!(raw[e.source()], CopperNode::Surface(_))
+                && !matches!(raw[e.target()], CopperNode::Surface(_))
+            {
                 joints.union(e.source().index(), e.target().index());
+            }
+        }
+        // Multiple primitives can contact a sheet at the same existing junction.
+        // Only sheets joining distinct junctions introduce an unknown resistance.
+        let mut extended = Vec::new();
+        for &n in &surfaces {
+            let mut contacts = raw
+                .neighbors(n)
+                .filter(|p| !redundant.contains(p))
+                .map(|p| joints.find(p.index()));
+            if let Some(first) = contacts.next() {
+                if contacts.any(|other| other != first) {
+                    extended.push(n);
+                }
+            }
+        }
+        for n in surfaces {
+            for p in raw.neighbors(n).filter(|p| !redundant.contains(p)) {
+                joints.union(n.index(), p.index());
             }
         }
         let mut roots = BTreeMap::new();
@@ -255,7 +310,9 @@ impl Network {
                 k,
             });
         }
+        let unmodeled_joints = extended.into_iter().map(|n| node(n.index())).collect();
         Self {
+            unmodeled_joints,
             links,
             pads,
             nodes: roots.len(),

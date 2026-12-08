@@ -62,7 +62,44 @@ expression: results
     ]
   ],
   "02/ee002_closer_2via_vs_valid_0via/default": [],
+  "02/ee002_detailed_notch/default": [
+    [
+      "unresolved_pour_path",
+      "info",
+      "medium",
+      [
+        "C1",
+        "U1"
+      ],
+      [
+        "VDD"
+      ],
+      {
+        "pin": "1",
+        "trace_distance_status": "unresolved"
+      },
+      [
+        {
+          "dashed": true,
+          "kind": "polyline",
+          "points_mm": [
+            [
+              1.0,
+              1.0
+            ],
+            [
+              4.0,
+              1.0
+            ]
+          ],
+          "style": "warning",
+          "width_mm": 0.15
+        }
+      ]
+    ]
+  ],
   "02/ee002_ineligible_6mm_vs_4mm_7mm/default": [],
+  "02/ee002_notched_pour/default": [],
   "02/ee002_solid_pour/default": [],
   "02/ee002_two_via_failure/default": [
     [
@@ -153,6 +190,7 @@ expression: results
       []
     ]
   ],
+  "03/ee003_tolerance/default": [],
   "03/ee003_usbc_20pct_vs_10pct_network/default": [],
   "03/ee003_usbc_20pct_vs_10pct_network/detect.toml": [
     [
@@ -304,6 +342,70 @@ expression: results
     ]
   ],
   "04/ee004_separate_branch/default": [],
+  "04/ee004_unrouted_clamp/default": [
+    [
+      "disconnected_esd_clamp",
+      "warning",
+      "medium",
+      [
+        "D1",
+        "J1"
+      ],
+      [
+        "DP"
+      ],
+      {},
+      [
+        {
+          "dashed": true,
+          "kind": "polyline",
+          "points_mm": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              1.0
+            ]
+          ],
+          "style": "warning",
+          "width_mm": 0.15
+        }
+      ]
+    ],
+    [
+      "disconnected_esd_clamp",
+      "warning",
+      "medium",
+      [
+        "D1",
+        "J1"
+      ],
+      [
+        "DM"
+      ],
+      {},
+      [
+        {
+          "dashed": true,
+          "kind": "polyline",
+          "points_mm": [
+            [
+              0.0,
+              2.0
+            ],
+            [
+              1.0,
+              3.0
+            ]
+          ],
+          "style": "warning",
+          "width_mm": 0.15
+        }
+      ]
+    ]
+  ],
   "05/ee005_006_clean/default": [],
   "05/ee005_missing_pullup/default": [
     [
@@ -353,6 +455,44 @@ expression: results
       ],
       {
         "bus_net": "SCL0",
+        "effective_pullup_ohms": 750.0,
+        "pullup_rail": "+5V",
+        "resistor_refs": "R1, R2"
+      },
+      []
+    ]
+  ],
+  "06/ee006_sheet_name_sda/default": [
+    [
+      "voltage_domain_mismatch",
+      "warning",
+      "high",
+      [
+        "R3"
+      ],
+      [
+        "/SDAadapter/SCL0",
+        "/SDAadapter/SDA0"
+      ],
+      {
+        "scl_rails": "+5V",
+        "sda_rails": "+3V3"
+      },
+      []
+    ],
+    [
+      "pullup_resistance",
+      "warning",
+      "high",
+      [
+        "R1",
+        "R2"
+      ],
+      [
+        "/SDAadapter/SCL0"
+      ],
+      {
+        "bus_net": "/SDAadapter/SCL0",
         "effective_pullup_ohms": 750.0,
         "pullup_rail": "+5V",
         "resistor_refs": "R1, R2"
@@ -519,6 +659,27 @@ expression: results
     ]
   ],
   "10/ee010_reset_bias/default": [],
+  "11/ee011_annotated_rating/default": [
+    [
+      "voltage_rating_exceeded",
+      "error",
+      "medium",
+      [
+        "C1"
+      ],
+      [
+        "+5V"
+      ],
+      {
+        "cap_ref": "C1",
+        "margin_ratio": 0.5,
+        "rail_max_voltage_v": 5.0,
+        "rated_voltage_v": 2.5,
+        "voltage_source": "inferred_from_name"
+      },
+      []
+    ]
+  ],
   "11/ee011_clean/default": [],
   "11/ee011_fixed_margin/default": [
     [
@@ -624,6 +785,30 @@ expression: results
       {
         "pin": "2"
       },
+      []
+    ]
+  ],
+  "12/ee012_identity_drift/default": [
+    [
+      "reference_mismatch",
+      "error",
+      "exact",
+      [
+        "R9"
+      ],
+      [],
+      {},
+      []
+    ],
+    [
+      "duplicate_footprint",
+      "error",
+      "exact",
+      [
+        "R1"
+      ],
+      [],
+      {},
       []
     ]
   ]

@@ -4,11 +4,19 @@ use petgraph::{graph::NodeIndex, visit::EdgeRef};
 use std::{cmp::Reverse, collections::BinaryHeap};
 
 type ContactTree = rstar::RTree<rstar::primitives::GeomWithData<[f64; 2], NodeIndex>>;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PourSearch {
+    Measured,
+    LowerBound,
+}
+
 pub(super) struct Routes<'a> {
     ctx: &'a AnalysisContext<'a>,
     nodes: BTreeMap<usize, Vec<NodeIndex>>,
     via_layers: BTreeMap<usize, Vec<NodeIndex>>,
     pour_contacts: BTreeMap<usize, ContactTree>,
+    joined_pours: BTreeSet<usize>,
+    pad_groups: BTreeMap<usize, BTreeSet<(usize, bool)>>,
 }
 pub(super) struct Route {
     pub pad: usize,
@@ -54,19 +62,44 @@ impl<'a> Routes<'a> {
             nodes: BTreeMap::new(),
             via_layers: BTreeMap::new(),
             pour_contacts: BTreeMap::new(),
+            joined_pours: BTreeSet::new(),
+            pad_groups: BTreeMap::new(),
         };
         if ["EE-002", "EE-004", "EE-008"]
             .iter()
             .any(|r| ctx.config.is_rule_enabled(r, "ee"))
         {
             for net in ctx.spatial.physical_nets.values() {
+                let mut groups = petgraph::unionfind::UnionFind::new(net.node_count());
+                for edge in net.edge_references() {
+                    groups.union(edge.source().index(), edge.target().index());
+                }
+                let extended: BTreeSet<_> = net
+                    .node_indices()
+                    .filter(|&n| matches!(net[n], CopperNode::Surface(_)))
+                    .map(|n| groups.find(n.index()))
+                    .collect();
                 for n in net.node_indices() {
                     match net[n] {
-                        CopperNode::Pad(p) => routes.nodes.entry(p).or_default().push(n),
+                        CopperNode::Pad(p) => {
+                            let group = groups.find(n.index());
+                            routes
+                                .pad_groups
+                                .entry(p)
+                                .or_default()
+                                .insert((group, extended.contains(&group)));
+                            routes.nodes.entry(p).or_default().push(n)
+                        }
                         CopperNode::Via(v) if net.neighbors(n).next().is_some() => {
                             routes.via_layers.entry(v).or_default().push(n)
                         }
                         CopperNode::Surface(i) => {
+                            if net
+                                .neighbors(n)
+                                .any(|j| matches!(net[j], CopperNode::Surface(_)))
+                            {
+                                routes.joined_pours.insert(i);
+                            }
                             let contacts = net
                                 .neighbors(n)
                                 .filter_map(|j| {
@@ -87,6 +120,17 @@ impl<'a> Routes<'a> {
             }
         }
         routes
+    }
+    pub fn connected(&self, a: usize, b: usize, require_surface: bool) -> bool {
+        self.ctx.graph.pads[a].net == self.ctx.graph.pads[b].net
+            && self
+                .pad_groups
+                .get(&a)
+                .zip(self.pad_groups.get(&b))
+                .is_some_and(|(x, y)| {
+                    x.intersection(y)
+                        .any(|&(_, extended)| !require_surface || extended)
+                })
     }
     /// Return the pad and track junctions physically touching the receiver.
     pub fn receiver_junctions(&self, pads: &BTreeSet<usize>) -> BTreeSet<NodeIndex> {
@@ -143,6 +187,24 @@ impl<'a> Routes<'a> {
         max_vias: u32,
         blocked: &BTreeSet<NodeIndex>,
     ) -> Option<Route> {
+        self.search(
+            start,
+            target,
+            limit,
+            max_vias,
+            blocked,
+            PourSearch::Measured,
+        )
+    }
+    fn search(
+        &self,
+        start: usize,
+        target: impl Fn(usize) -> bool,
+        limit: i64,
+        max_vias: u32,
+        blocked: &BTreeSet<NodeIndex>,
+        pours: PourSearch,
+    ) -> Option<Route> {
         let g = self
             .ctx
             .spatial
@@ -150,7 +212,7 @@ impl<'a> Routes<'a> {
             .get(self.ctx.graph.pads[start].net.as_deref()?)?;
         let mut queue = BinaryHeap::new();
         let mut labels = BTreeMap::<NodeIndex, Vec<(i64, u32)>>::new();
-        let mut parent = BTreeMap::new();
+        let mut parent = BTreeMap::<_, (_, Vec<PointNm>)>::new();
         for &n in self.nodes.get(&start)? {
             queue.push(Reverse((0, 0, n)));
             labels.insert(n, vec![(0, 0)]);
@@ -165,10 +227,11 @@ impl<'a> Routes<'a> {
                     let mut state = (dist, vias, n);
                     loop {
                         points.extend(self.point(g, state.2));
-                        let Some(&prev) = parent.get(&state) else {
+                        let Some((prev, bends)) = parent.get(&state) else {
                             break;
                         };
-                        state = prev;
+                        points.extend(bends.iter().rev().copied());
+                        state = *prev;
                     }
                     points.reverse();
                     points.dedup();
@@ -180,7 +243,7 @@ impl<'a> Routes<'a> {
                     });
                 }
             }
-            let mut visit = |next: NodeIndex, length: i64, count: u32| {
+            let mut visit = |next: NodeIndex, length: i64, count: u32, bends: Vec<PointNm>| {
                 let d = dist.saturating_add(length);
                 let v = vias.saturating_add(count);
                 if d > limit || v > max_vias {
@@ -192,22 +255,26 @@ impl<'a> Routes<'a> {
                 }
                 front.retain(|&(l, k)| l < d || k < v);
                 front.push((d, v));
-                parent.insert((d, v, next), (dist, vias, n));
+                parent.insert((d, v, next), ((dist, vias, n), bends));
                 queue.push(Reverse((d, v, next)));
             };
             // Crossing any number of internal annuli in one physical barrel uses one via.
             if let CopperNode::Via(v) = g[n] {
                 for &layer in self.via_layers.get(&v).into_iter().flatten() {
                     if layer != n {
-                        visit(layer, 0, 1)
+                        visit(layer, 0, 1, vec![])
                     }
                 }
             }
             for edge in g.edges(n) {
                 let next = edge.target();
                 if let CopperNode::Surface(i) = g[next] {
-                    // The connectivity graph contracts each filled copper island. Only
-                    // use a straight shortcut when copper covers its entire centerline.
+                    if pours == PourSearch::LowerBound && self.joined_pours.contains(&i) {
+                        // The physical graph does not localize sheet-to-sheet contacts.
+                        visit(next, 0, 0, vec![]);
+                        continue;
+                    }
+                    // Measure a path through the fill between the actual contacts.
                     let Some(a) = self.point(g, n) else { continue };
                     let surface = &self.ctx.spatial.surfaces[i];
                     let radius = (limit - dist) as f64;
@@ -222,15 +289,11 @@ impl<'a> Routes<'a> {
                         let Some(b) = self.point(g, exit) else {
                             continue;
                         };
-                        let len = libm::round(distance(a, b)) as i64;
-                        if len <= limit - dist
-                            && (a == b
-                                || surface
-                                    .intervals(a, b)
-                                    .iter()
-                                    .any(|&(lo, hi)| lo <= 1e-9 && hi >= 1. - 1e-9))
+                        if pours == PourSearch::LowerBound {
+                            visit(exit, libm::round(distance(a, b)) as i64, 0, vec![]);
+                        } else if let Some((length, bends)) = pour_path(surface, a, b, limit - dist)
                         {
-                            visit(exit, len, 0);
+                            visit(exit, length, 0, bends);
                         }
                     }
                 } else {
@@ -242,13 +305,83 @@ impl<'a> Routes<'a> {
                         } => continue,
                         CopperEdge::Barrel { .. } | CopperEdge::Contact => (0, 0),
                     };
-                    visit(next, length, count)
+                    visit(next, length, count, vec![])
                 }
             }
         }
         None
     }
 }
+/// Use straight visibility inside the fill, including its boundary. Bound the
+/// local visibility graph so highly detailed planes cannot cause quadratic board scans.
+fn pour_path(
+    surface: &boardproof_ir::Surface,
+    a: PointNm,
+    b: PointNm,
+    budget: i64,
+) -> Option<(i64, Vec<PointNm>)> {
+    let length = |p, q| libm::round(distance(p, q)) as i64;
+    let visible = |p, q| {
+        p == q
+            || surface
+                .intervals(p, q)
+                .iter()
+                .any(|&(lo, hi)| lo <= 1e-9 && hi >= 1.0 - 1e-9)
+    };
+    let direct = length(a, b);
+    if direct > budget {
+        return None;
+    }
+    if visible(a, b) {
+        return Some((direct, vec![]));
+    }
+    // Limit exploration even for callers requesting an unbounded track search.
+    let radius = budget.min(direct.saturating_mul(2).max(1_000_000));
+    let lo = PointNm::new(a.x.saturating_sub(radius), a.y.saturating_sub(radius));
+    let hi = PointNm::new(a.x.saturating_add(radius), a.y.saturating_add(radius));
+    let mut corners = BTreeSet::new();
+    for (p, q) in surface.edges_in_box(lo, hi) {
+        for v in [p, q] {
+            if v != a && v != b && length(a, v).saturating_add(length(v, b)) <= radius {
+                corners.insert(v);
+                if corners.len() > 32 {
+                    return None;
+                }
+            }
+        }
+    }
+    let points: Vec<_> = [a, b].into_iter().chain(corners).collect();
+    let mut distances = vec![i64::MAX; points.len()];
+    let mut previous = vec![0; points.len()];
+    let mut queue = BinaryHeap::from([Reverse((0_i64, 0_usize))]);
+    distances[0] = 0;
+    while let Some(Reverse((dist, i))) = queue.pop() {
+        if dist != distances[i] {
+            continue;
+        }
+        if i == 1 {
+            let mut bends = vec![];
+            let mut j = previous[i];
+            while j != 0 {
+                bends.push(points[j]);
+                j = previous[j];
+            }
+            bends.reverse();
+            return Some((dist, bends));
+        }
+        for (j, &p) in points.iter().enumerate() {
+            let d = dist.saturating_add(length(points[i], p));
+            if d < distances[j] && d.saturating_add(length(p, b)) <= radius && visible(points[i], p)
+            {
+                distances[j] = d;
+                previous[j] = i;
+                queue.push(Reverse((d, j)));
+            }
+        }
+    }
+    None
+}
+
 pub(super) struct CapPads {
     by_net: BTreeMap<String, rstar::RTree<rstar::primitives::GeomWithData<[f64; 2], usize>>>,
     ids: BTreeSet<usize>,
@@ -323,6 +456,44 @@ impl CapPads {
         {
             return None;
         }
+        let unresolved = candidates
+            .iter()
+            .any(|&i| routes.connected(src, i, true))
+            .then(|| {
+                routes.search(
+                    src,
+                    |i| candidates.contains(&i),
+                    trace,
+                    max_vias,
+                    &BTreeSet::new(),
+                    PourSearch::LowerBound,
+                )
+            })
+            .flatten();
+        if let Some(route) = unresolved {
+            let dst = route.pad;
+            let mut d = finding(
+                "EE-002",
+                "unresolved_pour_path",
+                dev.c,
+                &[&pin.net],
+                format!(
+                    "Could not establish a decoupling path within the routing limits for {} pin {} through its connected copper fill.",
+                    dev.c.reference, pin.number
+                ),
+            );
+            d.severity = Severity::Info;
+            d.confidence = Confidence::Medium;
+            d.refs.push(
+                ctx.graph.footprints[ctx.graph.pads[dst].footprint]
+                    .reference
+                    .clone(),
+            );
+            label(&mut d, "pin", &pin.number);
+            label(&mut d, "trace_distance_status", "unresolved");
+            overlay(ctx, &mut d, src, dst, None);
+            return Some(d);
+        }
         let bound = nm(cfg.report_search_limit_mm.unwrap_or(50.));
         let measured = routes.find(src, |i| self.ids.contains(&i), bound, u32::MAX);
         let dst = if let Some(r) = &measured {
@@ -353,6 +524,8 @@ impl CapPads {
             metric(&mut d, "trace_distance_mm", nm_to_mm(r.length));
             d.metrics
                 .insert("via_count".into(), MetricValue::Int(r.vias.into()));
+        } else if routes.connected(src, dst, true) {
+            label(&mut d, "trace_distance_status", "unresolved");
         } else {
             label(&mut d, "trace_distance_status", "exceeds_search_bound");
             metric(&mut d, "trace_distance_min_mm", nm_to_mm(bound));

@@ -108,6 +108,8 @@ pub struct SilkscreenItem {
     pub source_line: Option<u32>,
     pub footprint: Option<usize>,
     pub ink: Region,
+    #[serde(default)]
+    pub filled: bool,
     /// True when uncached text is represented by its layout envelope.
     #[serde(default)]
     pub estimated_text_bounds: bool,
@@ -121,6 +123,8 @@ pub struct SilkscreenItem {
 pub struct Footprint {
     #[serde(default)]
     pub edge_connector: bool,
+    #[serde(default)]
+    pub dnp: bool,
     pub reference: String,
     pub path: Option<String>,
     pub library_id: String,
@@ -165,6 +169,8 @@ pub struct Pin {
 pub enum SyncIssue {
     MissingFootprint(String),
     MissingSymbol(String),
+    DuplicateFootprint(String),
+    ReferenceMismatch { board: String, schematic: String },
     PinMismatch { reference: String, number: String },
 }
 
@@ -186,6 +192,7 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
         refs.entry(c.reference.clone()).or_default().push(i);
     }
     let mut matches = BTreeMap::new();
+    let mut claimed = BTreeSet::new();
     let mut issues = BTreeSet::new();
     let both = has_board && !g.schematic_files.is_empty();
     for (i, fp) in g.footprints.iter().enumerate() {
@@ -205,6 +212,17 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
             })
             .or_else(|| refs.get(&fp.reference).and_then(|ids| ids.first()).copied());
         if let Some(id) = selected {
+            let reference = &g.components[id].reference;
+            if both && reference != &fp.reference {
+                issues.insert(SyncIssue::ReferenceMismatch {
+                    board: fp.reference.clone(),
+                    schematic: reference.clone(),
+                });
+            }
+            if both && !claimed.insert(reference.clone()) {
+                issues.insert(SyncIssue::DuplicateFootprint(reference.clone()));
+                continue;
+            }
             matches.insert(i, id);
         } else if both && !fp.board_only {
             issues.insert(SyncIssue::MissingSymbol(fp.reference.clone()));

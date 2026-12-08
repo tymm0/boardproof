@@ -26,6 +26,7 @@ expression: results
     ]
   ],
   "thm001_2a_thin_trace/board/disabled_suffix.toml": [],
+  "thm001_2a_thin_trace/unfitted/default": [],
   "thm001_2a_thin_trace/wide/default": [],
   "thm001_multibranch_bound/board/default": [
     [
@@ -141,6 +142,55 @@ expression: results
   ],
   "thm001_sense_branch_exempt/board/default": [],
   "thm001_sense_branch_exempt/sense_pin/default": [],
+  "thm002_coincident_pour/bare/default": [
+    [
+      "nodal_effective",
+      "warning",
+      "high",
+      [
+        "PWR_2A"
+      ],
+      {
+        "current_a": 2.0,
+        "end_ref": "U1",
+        "path_resistance_mohm": 530.657815,
+        "resistance_mode": "nodal_effective",
+        "start_ref": "J1",
+        "voltage_drop_mv": 1061.316
+      }
+    ]
+  ],
+  "thm002_coincident_pour/coincident/default": [
+    [
+      "nodal_effective",
+      "warning",
+      "high",
+      [
+        "PWR_2A"
+      ],
+      {
+        "current_a": 2.0,
+        "end_ref": "U1",
+        "path_resistance_mohm": 530.657815,
+        "resistance_mode": "nodal_effective",
+        "start_ref": "J1",
+        "voltage_drop_mv": 1061.316
+      }
+    ]
+  ],
+  "thm002_coincident_pour/wider/default": [
+    [
+      "unmodeled_sheet_resistance",
+      "info",
+      "medium",
+      [
+        "PWR_2A"
+      ],
+      {
+        "resistance_mode": "unmodeled_sheet_resistance"
+      }
+    ]
+  ],
   "thm002_landmark_straddle_refine/board/bounded_pass.toml": [],
   "thm002_landmark_straddle_refine/board/exceeds.toml": [
     [

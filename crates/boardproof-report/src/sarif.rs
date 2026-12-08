@@ -66,9 +66,23 @@ fn build_reporting_descriptor(desc: &RuleDescriptor) -> ReportingDescriptor {
         .build()
 }
 
+/// Encode path bytes as a relative URI while retaining its directory structure.
+fn artifact_uri(path: &str) -> String {
+    use std::fmt::Write;
+    let mut uri = String::with_capacity(path.len());
+    for b in path.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
+            uri.push(char::from(b));
+        } else {
+            write!(uri, "%{b:02X}").expect("writing to a String");
+        }
+    }
+    uri
+}
+
 fn build_sarif_result(diag: &Diagnostic) -> SarifResult {
     let artifact = ArtifactLocation::builder()
-        .uri(diag.location.file.clone())
+        .uri(artifact_uri(&diag.location.file))
         .build();
 
     // Only attach `region` when `location.line` is `Some(line)`. Omit cleanly when `None`.
@@ -221,4 +235,17 @@ pub fn render_sarif(
     let mut out = serde_json::to_string_pretty(&value)?;
     out.push('\n');
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn artifact_paths_encode_reserved_and_utf8_bytes() {
+        assert_eq!(
+            artifact_uri("../usb boards/A#B%20?\u{b5}.kicad_pcb"),
+            "../usb%20boards/A%23B%2520%3F%C2%B5.kicad_pcb"
+        );
+    }
 }

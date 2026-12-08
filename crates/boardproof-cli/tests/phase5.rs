@@ -86,6 +86,23 @@ fn detour_geometry_global_connectivity_and_coverage() {
     insta::assert_json_snapshot!(cases);
 }
 #[test]
+fn standalone_pair_with_a_layer_change() {
+    let mut cases = BTreeMap::new();
+    for (file, count) in [("via_mismatch", 1), ("via_equal", 0), ("via_branch", 0)] {
+        let name = format!("{file}.kicad_pcb");
+        let r = check(
+            "rp/rp004_pair_asymmetry",
+            &[&name, "--disable-rule", "RP-001,RP-002,RP-003"],
+            0,
+        );
+        let rows = summaries(&r, "diagnostics");
+        assert_eq!(rows.len(), count, "{file}");
+        cases.insert(file, rows);
+    }
+    insta::assert_json_snapshot!(cases);
+}
+
+#[test]
 fn pair_symmetry_variants_and_audited_waivers() {
     let fail = check("rp/rp004_pair_asymmetry", &["board.kicad_pcb"], 1);
     let clean = check("rp/rp004_pair_asymmetry", &["clean.kicad_pcb"], 0);

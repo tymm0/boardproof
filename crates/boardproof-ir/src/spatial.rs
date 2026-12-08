@@ -75,6 +75,22 @@ impl Surface {
             |index| index.intervals(a, b),
         )
     }
+    /// Find a ring seed in a local window, reusing the index on detailed planes.
+    pub fn seed_in_box(
+        &self,
+        [a, b]: [PointNm; 2],
+        mut accept: impl FnMut(PointNm) -> bool,
+    ) -> Option<PointNm> {
+        let bounds = AABB::from_corners([a.x as f64, a.y as f64], [b.x as f64, b.y as f64]);
+        match &self.boundary {
+            Some(index) => index.seeds_in(&bounds).find(|&p| accept(p)),
+            None => self
+                .region
+                .iter()
+                .filter_map(|r| r.first().copied())
+                .find(|&p| a.x <= p.x && p.x <= b.x && a.y <= p.y && p.y <= b.y && accept(p)),
+        }
+    }
     pub fn touches(&self, other: &Self) -> bool {
         let (probe, target) = if self.vertices <= other.vertices {
             (self, other)
@@ -89,15 +105,10 @@ impl Surface {
         {
             return true;
         }
-        let enclosed = match &target.boundary {
-            Some(index) => index.seeds_in(&probe.bounds).any(|p| probe.contains(p)),
-            None => target
-                .region
-                .iter()
-                .filter_map(|r| r.first())
-                .any(|&p| probe.contains(p)),
-        };
-        if enclosed {
+        if target
+            .seed_in_box(probe.search_box(0), |p| probe.contains(p))
+            .is_some()
+        {
             return true;
         }
         probe.region.iter().flat_map(|r| edges(r)).any(|(a, b)| {
@@ -637,6 +648,10 @@ mod contact_tests {
                     .seeds_in(&cutout_pad.bounds)
                     .count(),
                 0
+            );
+            assert_eq!(
+                pour.seed_in_box(cutout_pad.search_box(0), |_| panic!("seed outside pad box")),
+                None
             );
             assert!(!pour.touches(cutout_pad) && !cutout_pad.touches(pour));
         }

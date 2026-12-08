@@ -311,6 +311,7 @@ fn graphic(
             footprint: owner,
             estimated_text_bounds: !child(n, "render_cache")
                 .is_some_and(|v| v.children().any(|p| p.is_list("polygon"))),
+            filled: false,
             ink: text_box(n, pose, scalar(n, i).unwrap_or(""))?,
             text_height_nm: child(n, "effects")
                 .and_then(|v| child(v, "font"))
@@ -364,6 +365,7 @@ fn graphic(
                 source_line: n.span().line.try_into().ok(),
                 footprint: owner,
                 estimated_text_bounds: false,
+                filled: closed && matches!(value(n, "fill"), Some("yes" | "solid")),
                 ink: painted(n, path, closed)?,
                 text: None,
                 text_height_nm: None,
@@ -819,6 +821,8 @@ pub(super) fn decode(board: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGra
                     properties: props,
                     source_line: n.span().line.try_into().ok(),
                     board_only,
+                    dnp: child(n, "attr")
+                        .is_some_and(|v| v.children().any(|x| x.text() == Some("dnp"))),
                 });
                 let margin = child(n, "solder_mask_margin")
                     .map(|v| length(v, 0))

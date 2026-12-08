@@ -207,6 +207,18 @@ fn parity(ctx: &AnalysisContext<'_>) -> Vec<Diagnostic> {
         .iter()
         .map(|s| {
             let (r, sub, msg, pin) = match s {
+                SyncIssue::DuplicateFootprint(r) => (
+                    r,
+                    "duplicate_footprint",
+                    format!("Multiple PCB footprints match schematic component {r}."),
+                    None,
+                ),
+                SyncIssue::ReferenceMismatch { board, schematic } => (
+                    board,
+                    "reference_mismatch",
+                    format!("PCB footprint {board} links to schematic component {schematic}."),
+                    None,
+                ),
                 SyncIssue::MissingFootprint(r) => (
                     r,
                     "missing_footprint",

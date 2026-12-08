@@ -47,6 +47,26 @@ pub(super) fn spacing(ctx: &AnalysisContext<'_>, out: &mut Vec<Diagnostic>) {
                 )
             })
             .collect();
+        // The footprint graphic is the bridge. Exempt its contact with copper
+        // landing on its own declared pad, never two board routes as a pair.
+        for &route in group {
+            let surface = &ctx.spatial.surfaces[route];
+            if !matches!(surface.feature, Feature::Track(_) | Feature::Island) {
+                continue;
+            }
+            if local.iter().any(|&i| {
+                let pad = &ctx.spatial.surfaces[i];
+                matches!(pad.feature, Feature::Pad(_))
+                    && pad.net == surface.net
+                    && pad.touches(surface)
+            }) {
+                for &i in &local {
+                    if matches!(ctx.spatial.surfaces[i].feature, Feature::Graphic(_)) {
+                        tied.insert((i.min(route), i.max(route)));
+                    }
+                }
+            }
+        }
         for (k, &a) in local.iter().enumerate() {
             for &b in &local[..k] {
                 tied.insert((a.min(b), a.max(b)));
@@ -309,24 +329,24 @@ fn edges_to_copper(c: &mut Check<'_, '_>) {
         }
         let [a, b] = s.search_box(limit.saturating_add(10_000));
         let mut best = None::<Gap>;
-        let mut exempt = false;
         for (x, y) in c.ctx.spatial.outline_edges(a, b) {
             let edge = Curve::line(x, y);
             let Some(gap) = shape.gap(&Shape::axis(edge, 0.0), limit) else {
                 continue;
             };
             if pad.is_some_and(|p| {
-                (p.plated && (p.castellated || edge.point_distance(p.center) <= 100.0))
+                (p.plated
+                    && ((p.castellated && gap.nm <= 100.0)
+                        || edge.point_distance(p.center) <= 100.0))
                     || (p.kind == "smd"
                         && g.footprints[p.footprint].edge_connector
                         && gap.nm <= 100.0)
             }) {
-                exempt = true;
-                break;
+                continue;
             }
             best = Some(best.map_or(gap, |v| v.smaller(gap)));
         }
-        if let Some(gap) = best.filter(|_| !exempt) {
+        if let Some(gap) = best {
             if let Some(d) = c.measure(
                 "DFM-005",
                 "board_edge_clearance",

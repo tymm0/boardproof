@@ -144,6 +144,33 @@ fn semantic_fixtures() {
             ],
         ),
         (12, "ee012_clean", None, &[]),
+        (
+            12,
+            "ee012_identity_drift",
+            None,
+            &["reference_mismatch", "duplicate_footprint"],
+        ),
+        (2, "ee002_notched_pour", None, &[]),
+        (2, "ee002_detailed_notch", None, &["unresolved_pour_path"]),
+        (3, "ee003_tolerance", None, &[]),
+        (
+            4,
+            "ee004_unrouted_clamp",
+            None,
+            &["disconnected_esd_clamp", "disconnected_esd_clamp"],
+        ),
+        (
+            6,
+            "ee006_sheet_name_sda",
+            None,
+            &["voltage_domain_mismatch", "pullup_resistance"],
+        ),
+        (
+            11,
+            "ee011_annotated_rating",
+            None,
+            &["voltage_rating_exceeded"],
+        ),
     ];
     let mut results = BTreeMap::new();
     let mut waivers = BTreeMap::new();
