@@ -731,7 +731,18 @@ fn validate_semantics(
         known_profiles.push(custom_id.as_str());
     }
 
-    for profile_id in cfg.dfm.fab_profile.as_vec() {
+    let selected = cfg.dfm.fab_profile.as_vec();
+    if selected.is_empty() {
+        return Err(make_diag(
+            source_name,
+            source,
+            locate_span(source, &["dfm"], None, "fab_profile", true),
+            "fab_profile requires at least one profile",
+            "empty selection",
+            None,
+        ));
+    }
+    for profile_id in selected {
         if !known_profiles.contains(&profile_id.as_str()) {
             let span = locate_span(source, &["dfm"], None, "fab_profile", true);
             let (line, col) = byte_offset_to_line_col(source, span.start);

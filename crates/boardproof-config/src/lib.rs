@@ -239,7 +239,7 @@ impl EffectiveConfig {
     /// Resolve a validated [`BoardProofConfig`] plus highest-precedence [`CliOverrides`] into [`EffectiveConfig`].
     pub fn resolve(raw: &BoardProofConfig, cli: &CliOverrides) -> Result<Self, ConfigError> {
         let selected_profile_ids: Vec<String> = match &cli.fab_profiles {
-            Some(ids) if !ids.is_empty() => ids.clone(),
+            Some(ids) => ids.clone(),
             _ => raw.dfm.fab_profile.as_vec(),
         };
 
@@ -248,14 +248,20 @@ impl EffectiveConfig {
             known_profiles.push(custom_id.as_str());
         }
 
+        if selected_profile_ids.is_empty()
+            || selected_profile_ids.iter().any(|id| id.trim().is_empty())
+        {
+            return Err(ConfigError::InvalidOverride {
+                message: "fab_profile requires at least one profile and each ID must be nonblank"
+                    .into(),
+                help: None,
+            });
+        }
         let mut resolved_fab_profiles = Vec::with_capacity(selected_profile_ids.len());
         let mut dedup_ids = Vec::with_capacity(selected_profile_ids.len());
         let mut seen = BTreeSet::new();
         for id in selected_profile_ids {
             let trimmed = id.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
             if !seen.insert(trimmed.to_owned()) {
                 continue;
             }
@@ -274,13 +280,6 @@ impl EffectiveConfig {
             };
             resolved_fab_profiles.push(base.with_overrides(&raw.dfm.overrides));
             dedup_ids.push(trimmed.to_owned());
-        }
-
-        if dedup_ids.is_empty() {
-            let default_profile = find_builtin_profile(DEFAULT_FAB_PROFILE)
-                .expect("built-in default fab profile must exist");
-            dedup_ids.push(DEFAULT_FAB_PROFILE.to_owned());
-            resolved_fab_profiles.push(default_profile.with_overrides(&raw.dfm.overrides));
         }
 
         let enabled_engines: BTreeSet<String> = match &cli.engines {

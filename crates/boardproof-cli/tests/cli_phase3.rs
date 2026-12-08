@@ -51,6 +51,15 @@ fn version_list_rules_explain_fab_profiles_and_schema_subcommands() {
     assert!(ver_stdout.contains("boardproof "));
     assert!(ver_stdout.contains("KiCad 8-10"));
 
+    for ids in ["", "   ", "jlcpcb-2l-1oz,"] {
+        let result = boardproof_bin()
+            .args(["check", "--fab-profile", ids])
+            .arg(fixture_path("compat/kicad10_usb_breakout/board.kicad_pcb"))
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2), "{ids:?}");
+    }
+
     // list-rules --json
     let rules = boardproof_bin()
         .args(["list-rules", "--json"])

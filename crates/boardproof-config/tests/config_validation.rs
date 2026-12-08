@@ -163,6 +163,47 @@ fn custom_profile_names_are_unambiguous_even_when_unselected() {
 }
 
 #[test]
+fn explicit_fab_selection_requires_nonempty_members() {
+    for value in ["[]", "''", "'  '", "['jlcpcb-2l-1oz','']"] {
+        let source = format!("[dfm]\nfab_profile={value}");
+        assert!(load_config_from_str("config", &source).is_err(), "{source}");
+    }
+    let raw = load_config_from_str("config", "").unwrap();
+    assert_eq!(
+        EffectiveConfig::resolve(&raw, &Default::default())
+            .unwrap()
+            .fab_profiles,
+        ["jlcpcb-2l-1oz"]
+    );
+    for ids in [
+        vec![],
+        vec!["".into()],
+        vec!["jlcpcb-2l-1oz".into(), " ".into()],
+    ] {
+        assert!(
+            EffectiveConfig::resolve(
+                &raw,
+                &CliOverrides {
+                    fab_profiles: Some(ids),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+    }
+    let ids = ["pcbway-2l-1oz", "jlcpcb-2l-1oz", "pcbway-2l-1oz"];
+    let cfg = EffectiveConfig::resolve(
+        &raw,
+        &CliOverrides {
+            fab_profiles: Some(ids.map(str::to_string).to_vec()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(cfg.fab_profiles, ids[..2]);
+}
+
+#[test]
 fn unknown_keys_across_sections_yield_suggestions_and_exact_locations() {
     let cases = [
         (
