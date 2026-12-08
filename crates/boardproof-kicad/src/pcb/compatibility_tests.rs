@@ -108,3 +108,53 @@ fn pcb_net_encodings_agree_on_four_vbus_pads_and_routed_copper() {
             .any(|v| v.net.as_deref() == Some("123"))
     );
 }
+
+#[test]
+fn silk_height_and_advance_follow_native_font_axes() {
+    for (source, height, width) in [
+        (BREAKOUT.to_owned(), 1_200_000, 600_000),
+        (
+            BREAKOUT.replace("(size 1.2 0.6)", "(size 0.8 0.8)"),
+            800_000,
+            800_000,
+        ),
+    ] {
+        let g = decode(&source, String::new()).unwrap();
+        for (text, expected_w, expected_h) in
+            [("AB", 2 * width, height), ("TP1", height, 3 * width)]
+        {
+            let item = g
+                .silkscreen
+                .iter()
+                .find(|s| s.text.as_deref() == Some(text))
+                .unwrap();
+            assert_eq!(item.text_height_nm, Some(height));
+            let a = item.ink[0][0];
+            let opposite = item.ink[0][2];
+            assert_eq!(
+                ((opposite.x - a.x).abs(), (opposite.y - a.y).abs()),
+                (expected_w, expected_h)
+            );
+        }
+    }
+    let cached = BREAKOUT.replace(
+        "(gr_text \"AB\"",
+        "(gr_text \"AB\" (render_cache \"AB\" 0 (polygon (pts (xy 23 8) (xy 24 9) (xy 25 8))))",
+    );
+    let g = decode(&cached, String::new()).unwrap();
+    let ink = g
+        .silkscreen
+        .iter()
+        .find(|s| s.text.as_deref() == Some("AB"))
+        .unwrap();
+    assert!(!ink.estimated_text_bounds);
+    assert_eq!(
+        ink.ink[0],
+        [
+            PointNm::new(23_000_000, 8_000_000),
+            PointNm::new(24_000_000, 9_000_000),
+            PointNm::new(25_000_000, 8_000_000)
+        ]
+    );
+    assert_eq!(ink.text_height_nm, Some(1_200_000));
+}

@@ -230,7 +230,7 @@ fn painted(n: Node<'_, '_>, mut path: Ring, closed: bool) -> Result<Region> {
 
 // Keep cached glyph polygons when available. Stroke-font text without a cache
 // uses the saved height, advance and justification for its layout envelope.
-fn text_box(n: Node<'_, '_>, pose: Pose, text: &str) -> Result<Region> {
+fn text_box(n: Node<'_, '_>, pose: Pose, text: &str, size: Option<P>) -> Result<Region> {
     if let Some(cache) = child(n, "render_cache") {
         let rings = cache
             .children()
@@ -245,16 +245,15 @@ fn text_box(n: Node<'_, '_>, pose: Pose, text: &str) -> Result<Region> {
         }
     }
     let effects = child(n, "effects");
-    let Some(size) = effects
-        .and_then(|v| child(v, "font"))
-        .and_then(|v| child(v, "size"))
-    else {
+    let Some(size) = size else {
         return Ok(vec![]);
     };
-    let w = dimension(size, 0)?
+    let w = size
+        .x
         .checked_mul(text.lines().map(|s| s.chars().count()).max().unwrap_or(0) as i64)
         .ok_or(ParseError::Overflow)?;
-    let h = dimension(size, 1)?
+    let h = size
+        .y
         .checked_mul(text.lines().count() as i64)
         .ok_or(ParseError::Overflow)?;
     let justify = effects.and_then(|v| child(v, "justify"));
@@ -304,6 +303,12 @@ fn graphic(
     }
     if silk && matches!(tag(n), "gr_text" | "fp_text" | "property") {
         let i = usize::from(!n.is_list("gr_text"));
+        let font = child(n, "effects").and_then(|v| child(v, "font"));
+        // KiCad serializes font size in height, width order.
+        let size = font
+            .and_then(|f| child(f, "size"))
+            .map(|s| -> Result<P> { Ok(P::new(dimension(s, 1)?, dimension(s, 0)?)) })
+            .transpose()?;
         g.silkscreen.push(boardproof_ir::SilkscreenItem {
             layer: layer.into(),
             source_line: n.span().line.try_into().ok(),
@@ -311,14 +316,9 @@ fn graphic(
             estimated_text_bounds: !child(n, "render_cache")
                 .is_some_and(|v| v.children().any(|p| p.is_list("polygon"))),
             filled: false,
-            ink: text_box(n, pose, scalar(n, i).unwrap_or(""))?,
-            text_height_nm: child(n, "effects")
-                .and_then(|v| child(v, "font"))
-                .and_then(|v| child(v, "size"))
-                .map(|v| dimension(v, 1))
-                .transpose()?,
-            stroke_width_nm: child(n, "effects")
-                .and_then(|v| child(v, "font"))
+            ink: text_box(n, pose, scalar(n, i).unwrap_or(""), size)?,
+            text_height_nm: size.map(|s| s.y),
+            stroke_width_nm: font
                 .and_then(|v| child(v, "thickness"))
                 .map(|v| dimension(v, 0))
                 .transpose()?
