@@ -425,7 +425,24 @@ expression: summaries
     }
   },
   "refilled": {
-    "diagnostics": [],
+    "diagnostics": [
+      [
+        "RP-001",
+        "trace_cut",
+        "c4d10d3e50cbcb34",
+        {
+          "entry_ref_net": "GND",
+          "exit_ref_net": "GND",
+          "floating_overlap_mm": 0.0,
+          "gap_length_mm": 0.701,
+          "gap_topology": "interior_crossing",
+          "net": "USB_DP",
+          "reference_layer": "B.Cu",
+          "signal_layer": "F.Cu",
+          "split_type": "trace_cut"
+        }
+      ]
+    ],
     "fill": {
       "00000000-0000-4000-8000-000000000005": {
         "B.Cu": "unverified_cached_fill"

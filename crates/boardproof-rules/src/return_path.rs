@@ -530,7 +530,9 @@ fn gap(
     };
     if length <= 0
         || (length <= ctx.config.return_path.min_split_crossing_nm
-            && (entry.is_none() || exit.is_none() || entry == exit))
+            && (entry.is_none()
+                || exit.is_none()
+                || (entry == exit && !parts.iter().any(|p| p.slot || p.trace))))
     {
         return None;
     }

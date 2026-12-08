@@ -134,7 +134,7 @@ fn return_path_fixtures() {
             0,
             &[][..],
         ),
-        ("rp001_stale_zone_pre_post", "refilled", 0, &[]),
+        ("rp001_stale_zone_pre_post", "refilled", 1, &["trace_cut"]),
         ("rp001_external_fillet_not_stale", "unknown", 0, &[][..]),
         (
             "rp001_external_fillet_not_stale",
@@ -425,5 +425,51 @@ fn zero_length_branch_preserves_the_through_route_and_full_circle() {
             .unwrap()
             .iter()
             .any(|d| d["metrics"]["gap_length_mm"] == (std::f64::consts::TAU * 1e6).round() / 1e6)
+    );
+}
+
+#[test]
+fn narrow_physical_cuts_keep_their_return_detours() {
+    let native = include_str!("../../../tests/fixtures/rp/rp002_long_slot_detour/board.kicad_pcb");
+    let notch = native
+        .replace("14 -2", "14.675 -16")
+        .replace("16 -2", "15.325 -16")
+        .replace("14 6", "14.675 15.5")
+        .replace("16 6", "15.325 15.5")
+        .replace("0 -2", "0 -16");
+    let board = notch.replacen(
+        "(segment",
+        r#"(segment (start 15 -15) (end 15 15) (width 0.25) (layer "B.Cu") (net "AUX"))
+    (segment"#,
+        1,
+    );
+    let r = board_report(&board, "", 1);
+    let ds = r["diagnostics"].as_array().unwrap();
+    let gap = ds.iter().find(|d| d["rule_id"] == "RP-001").unwrap();
+    assert_eq!(gap["subtype"], "trace_cut");
+    assert_eq!(gap["metrics"]["gap_length_mm"], 0.65);
+    let r = board_report(&board, "[rules.\"RP-001\"]\nenabled = false", 0);
+    assert!(
+        r["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["rule_id"] == "RP-002")
+    );
+    assert!(
+        board_report(&notch, "", 0)["diagnostics"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let back =
+        include_str!("../../../tests/fixtures/rp/rp001_bcu_fp_asymmetric_cutout/back.kicad_pcb");
+    let slot = board_report(&back.replace("(end 3.5 2)", "(end 2.65 2)"), "", 1);
+    assert!(
+        slot["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["subtype"] == "board_slot" && d["metrics"]["gap_length_mm"] == 0.65)
     );
 }
