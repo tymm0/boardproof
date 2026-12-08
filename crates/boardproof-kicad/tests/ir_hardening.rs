@@ -134,6 +134,68 @@ fn stale_pour_cannot_verify_its_own_bridge() {
     );
 }
 
+#[test]
+fn inner_plane_keeps_only_supported_pad_and_via_rings() {
+    use boardproof_ir::{Feature, FillState};
+    let src =
+        include_str!("../../../tests/fixtures/compat/kicad9_zones_and_teardrops/board.kicad_pcb");
+    let mut g = board(src);
+    g.pads[0].remove_unused_layers = true;
+    let mut z = patch_zone(
+        &g,
+        "inner",
+        Some("GND"),
+        rect(8_000_000, 9_000_000, 16_000_000, 11_000_000),
+    );
+    z.layer = "In1.Cu".into();
+    z.state = FillState::UnverifiedCachedFill;
+    g.zones.push(z.clone());
+    let check = |g: &boardproof_ir::DesignGraph, keep: bool| {
+        let index = SpatialIndex::build(g).unwrap();
+        for f in [Feature::Pad(0), Feature::Via(0)] {
+            assert_eq!(
+                index
+                    .surfaces
+                    .iter()
+                    .any(|s| s.layer == "In1.Cu" && s.feature == f),
+                keep
+            );
+            assert_eq!(index.physical_nets["GND"].edge_weights().any(|e| matches!(e,CopperEdge::Barrel{feature,from,to,..} if *feature==f && from=="F.Cu" && to=="In1.Cu")),keep);
+        }
+        assert!(
+            index
+                .surfaces
+                .iter()
+                .any(|s| s.feature == Feature::Via(0) && s.layer == "B.Cu")
+        );
+    };
+    check(&g, true);
+    let mut spoked = g.clone();
+    spoked.zones[1].polygons[0].boundary = rect(9_500_000, 10_260_000, 15_500_000, 10_300_000);
+    check(&spoked, true);
+    let mut stale = g.clone();
+    let mut conflict = z.clone();
+    conflict.net = Some("VDD".into());
+    conflict.id = "short".into();
+    stale.zones.push(conflict);
+    check(&stale, false);
+    g.zones.pop();
+    check(&g, false);
+    g.vias[0].zone_connections.push("In1.Cu".into());
+    assert!(
+        SpatialIndex::build(&g)
+            .unwrap()
+            .surfaces
+            .iter()
+            .any(|s| s.feature == Feature::Via(0) && s.layer == "In1.Cu")
+    );
+    g.vias[0].zone_connections.clear();
+    z.net = Some("VDD".into());
+    g.zones.push(z);
+    let index = SpatialIndex::build(&g).unwrap();
+    assert_eq!(index.zone_states[1], FillState::UnverifiedCachedFill);
+}
+
 fn patch_zone(
     g: &boardproof_ir::DesignGraph,
     id: &str,

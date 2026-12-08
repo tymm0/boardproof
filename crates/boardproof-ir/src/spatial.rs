@@ -1,7 +1,7 @@
 use crate::{DesignGraph, FillState, PointNm, geometry::*};
 use rstar::primitives::{GeomWithData, Line};
 use rstar::{AABB, RTree, RTreeObject};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 mod physical;
 pub use physical::{CopperEdge, CopperGraph, CopperNode};
 mod boundary;
@@ -30,6 +30,17 @@ pub struct Surface {
     vertices: usize,
 }
 impl Surface {
+    fn new(feature: Feature, layer: &str, net: Option<&str>, region: Region) -> Option<Self> {
+        Some(Self {
+            bounds: envelope(region.iter().flatten().copied())?,
+            vertices: region.iter().map(Vec::len).sum(),
+            boundary: Boundary::build(&region),
+            feature,
+            layer: layer.into(),
+            net: net.map(str::to_owned),
+            region,
+        })
+    }
     pub fn vertex_count(&self) -> usize {
         self.vertices
     }
@@ -200,6 +211,7 @@ struct ZonePiece {
 struct ZoneCandidates {
     pieces: Vec<ZonePiece>,
     conflicts: Vec<(usize, usize, Region)>,
+    ring_support: BTreeMap<usize, BTreeSet<usize>>,
 }
 #[derive(Debug, Clone, Default)]
 pub struct SpatialIndex {
@@ -269,21 +281,13 @@ impl SpatialIndex {
         g.metadata.stale_zones.sort();
     }
     fn insert(&mut self, feature: Feature, layer: &str, net: Option<&str>, region: Region) {
-        if let Some(bounds) = envelope(region.iter().flatten().copied()) {
+        if let Some(surface) = Surface::new(feature, layer, net, region) {
             let index = self.surfaces.len();
-            self.layers
-                .entry(layer.into())
-                .or_default()
-                .insert(Entry { bounds, index });
-            self.surfaces.push(Surface {
-                bounds,
-                vertices: region.iter().map(Vec::len).sum(),
-                boundary: Boundary::build(&region),
-                feature,
-                layer: layer.into(),
-                net: net.map(str::to_owned),
-                region,
+            self.layers.entry(layer.into()).or_default().insert(Entry {
+                bounds: surface.bounds,
+                index,
             });
+            self.surfaces.push(surface);
         }
     }
 
@@ -304,8 +308,8 @@ impl SpatialIndex {
 
     /// Decide connectivity against all candidate annuli before removing any,
     /// so the decision is independent of pad/via serialization order.
-    fn remove_unused_rings(&mut self, graph: &DesignGraph) {
-        let mut remove = std::collections::BTreeSet::new();
+    fn rings_requiring_zone_contact(&self, graph: &DesignGraph) -> BTreeSet<usize> {
+        let mut remove = BTreeSet::new();
         for (i, surface) in self.surfaces.iter().enumerate() {
             let layer = &surface.layer;
             let (keep_end, at_end, zones) = match surface.feature {
@@ -341,6 +345,10 @@ impl SpatialIndex {
                 remove.insert(i);
             }
         }
+        remove
+    }
+
+    fn remove_rings(&mut self, remove: &BTreeSet<usize>) {
         if remove.is_empty() {
             return;
         }
@@ -449,7 +457,7 @@ impl SpatialIndex {
                 index.insert(Feature::Hole, layer, None, hole.clone());
             }
         }
-        index.remove_unused_rings(graph);
+        let optional = index.rings_requiring_zone_contact(graph);
         for outer in boolean(&graph.board_outline.loops, &[], Boolean::Normalize)? {
             for hole in outer.into_iter().skip(1) {
                 for layer in graph.stackup.copper.keys() {
@@ -458,8 +466,8 @@ impl SpatialIndex {
             }
         }
         // A fill under validation cannot provide the copper that exempts itself.
-        index.verified_ties = ties::verified(&index, graph);
-        let candidates = index.collect_zones(graph)?;
+        index.verified_ties = ties::verified(&index, graph, &optional);
+        let candidates = index.collect_zones(graph, &optional)?;
         index.check_zone_pairs(graph, &candidates.pieces)?;
         let mut bridges = Vec::new();
         let mut exemptions = BTreeMap::new();
@@ -492,6 +500,7 @@ impl SpatialIndex {
                 }
             }
         }
+        let mut pending = Vec::new();
         for (zone, id, mut overlap) in candidates.conflicts {
             if let Some(ids) = graph.zones[zone]
                 .net
@@ -509,8 +518,36 @@ impl SpatialIndex {
                 }
             }
             if !overlap.is_empty() {
+                if optional.contains(&id) {
+                    pending.push((zone, id));
+                } else {
+                    index.zone_states[zone] = FillState::StaleFillDetected;
+                }
+            }
+        }
+        if !optional.is_empty() {
+            let supported = |id: &usize, states: &[FillState]| {
+                candidates.ring_support.get(id).is_some_and(|zones| {
+                    zones
+                        .iter()
+                        .any(|&z| states[z] == FillState::UnverifiedCachedFill)
+                })
+            };
+            // Resolve foreign-copper conflicts against the same snapshot for every ring.
+            let stale: BTreeSet<_> = pending
+                .into_iter()
+                .filter(|(_, id)| supported(id, &index.zone_states))
+                .map(|(z, _)| z)
+                .collect();
+            for zone in stale {
                 index.zone_states[zone] = FillState::StaleFillDetected;
             }
+            let remove = optional
+                .into_iter()
+                .filter(|id| !supported(id, &index.zone_states))
+                .collect();
+            index.remove_rings(&remove);
+            index.verified_ties = ties::verified(&index, graph, &BTreeSet::new());
         }
         index.insert_zone_surfaces(graph, candidates.pieces)?;
         // A pour may land on an independently verified tie. Record that contact
@@ -538,10 +575,18 @@ impl SpatialIndex {
         Ok(index)
     }
 
-    fn collect_zones(&mut self, graph: &DesignGraph) -> Result<ZoneCandidates, &'static str> {
+    fn collect_zones(
+        &mut self,
+        graph: &DesignGraph,
+        optional: &BTreeSet<usize>,
+    ) -> Result<ZoneCandidates, &'static str> {
         let mut result = ZoneCandidates::default();
         for (zone_id, zone) in graph.zones.iter().enumerate() {
-            let mut state = zone.state;
+            let mut state = if zone.polygons.is_empty() {
+                zone.state
+            } else {
+                FillState::UnverifiedCachedFill
+            };
             let allowed = match graph.external_fillets {
                 Some(external) if !zone.outline.is_empty() && !zone.polygons.is_empty() => {
                     Some(allowed_outline(
@@ -564,6 +609,7 @@ impl SpatialIndex {
                 for region in regions {
                     let boundary = Boundary::build(&region);
                     let mut subtract = Region::new();
+                    let mut possible = Vec::new();
                     for id in self.query(&zone.layer, region.iter().flatten().copied()) {
                         let s = &self.surfaces[id];
                         if matches!(s.feature, Feature::Slot | Feature::Hole) {
@@ -595,12 +641,14 @@ impl SpatialIndex {
                                     .collect(),
                             };
                             if !overlap.is_empty() {
-                                if graph.net_ties.is_empty() {
+                                if graph.net_ties.is_empty() && !optional.contains(&id) {
                                     state = FillState::StaleFillDetected;
                                 } else {
                                     result.conflicts.push((zone_id, id, overlap));
                                 }
                             }
+                        } else if optional.contains(&id) && !fill.is_island {
+                            possible.push(id);
                         }
                     }
                     if let Some(allowed) = &allowed {
@@ -609,13 +657,29 @@ impl SpatialIndex {
                         }
                     }
                     let pieces = boolean(&region, &subtract, Boolean::Difference)?;
-                    result
-                        .pieces
-                        .extend(pieces.into_iter().map(|region| ZonePiece {
+                    for mut region in pieces {
+                        if !possible.is_empty() {
+                            let Some(piece) = Surface::new(
+                                Feature::Island,
+                                &zone.layer,
+                                zone.net.as_deref(),
+                                region,
+                            ) else {
+                                continue;
+                            };
+                            for &id in &possible {
+                                if self.surfaces[id].touches(&piece) {
+                                    result.ring_support.entry(id).or_default().insert(zone_id);
+                                }
+                            }
+                            region = piece.region;
+                        }
+                        result.pieces.push(ZonePiece {
                             zone: zone_id,
                             floating: fill.is_island,
                             region,
-                        }));
+                        });
+                    }
                 }
             }
             self.zone_states.push(state);

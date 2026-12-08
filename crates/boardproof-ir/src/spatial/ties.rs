@@ -3,14 +3,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Surface IDs belonging to a physically continuous, declared net tie. Each
 /// set is local to one pad group and one copper layer.
-pub(super) fn verified(index: &SpatialIndex, graph: &DesignGraph) -> Vec<Vec<usize>> {
+pub(super) fn verified(
+    index: &SpatialIndex,
+    graph: &DesignGraph,
+    unproven: &BTreeSet<usize>,
+) -> Vec<Vec<usize>> {
     if graph.net_ties.is_empty() {
         return vec![];
     }
     let mut by_pad = BTreeMap::<usize, Vec<usize>>::new();
     for (i, s) in index.surfaces.iter().enumerate() {
         if let Feature::Pad(p) = s.feature {
-            by_pad.entry(p).or_default().push(i);
+            if !unproven.contains(&i) {
+                by_pad.entry(p).or_default().push(i);
+            }
         }
     }
     let mut ties = vec![];
@@ -44,7 +50,7 @@ pub(super) fn verified(index: &SpatialIndex, graph: &DesignGraph) -> Vec<Vec<usi
                     ids.push(i);
                     let surface = &index.surfaces[i];
                     for j in index.query(layer, surface.region.iter().flatten().copied()) {
-                        if visited.contains(&j) {
+                        if visited.contains(&j) || unproven.contains(&j) {
                             continue;
                         }
                         let s = &index.surfaces[j];
