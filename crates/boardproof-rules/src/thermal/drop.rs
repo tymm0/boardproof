@@ -211,6 +211,47 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network) -> Vec<Diagnostic> {
         .iter()
         .map(|&n| groups.find(n))
         .collect();
+    let graph = c.ctx.graph;
+    let pad_key = |p: usize| {
+        let pad = &graph.pads[p];
+        (
+            &graph.footprints[pad.footprint].reference,
+            &pad.number,
+            pad.center,
+            &pad.uuid,
+        )
+    };
+    // Combine same-function power pins only after establishing physical connectivity.
+    let mut primary_groups = BTreeSet::new();
+    let mut banks = [BTreeMap::new(), BTreeMap::new()];
+    for &(n, p, role) in &net.pads {
+        if role == Terminal::Tap {
+            continue;
+        }
+        primary_groups.insert(groups.find(n));
+        let pad = &graph.pads[p];
+        let key = (
+            pad.footprint,
+            pad.pin_function
+                .as_deref()
+                .unwrap_or_default()
+                .to_ascii_uppercase(),
+        );
+        banks[usize::from(role != Terminal::Source)]
+            .entry(key)
+            .or_insert_with(Vec::new)
+            .push(n);
+    }
+    let known_pair = primary_groups.len() == 1
+        && banks.iter().all(|owners| owners.len() == 1)
+        && banks[0].keys().next().map(|k| k.0) != banks[1].keys().next().map(|k| k.0);
+    if known_pair {
+        for nodes in banks.iter().flat_map(|b| b.values()) {
+            for &n in &nodes[1..] {
+                ideal.union(nodes[0], n);
+            }
+        }
+    }
     let mut endpoints = BTreeMap::<usize, BTreeSet<usize>>::new();
     let mut terminals = BTreeMap::<usize, BTreeMap<usize, (usize, bool, bool)>>::new();
     for &(node, p, role) in &net.pads {
@@ -223,6 +264,9 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network) -> Vec<Diagnostic> {
                 .or_default()
                 .entry(ideal.find(node))
                 .or_insert((p, false, false));
+            if pad_key(p) < pad_key(row.0) {
+                row.0 = p;
+            }
             row.1 |= role == Terminal::Source;
             row.2 |= role == Terminal::Load;
         }
@@ -306,7 +350,7 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network) -> Vec<Diagnostic> {
             refs.insert(i, p);
         }
         let known = !sources.is_empty() && !loads.is_empty();
-        let eff = if let ([s], [t]) = (sources.as_slice(), loads.as_slice()) {
+        let eff = if known_pair && let ([s], [t]) = (sources.as_slice(), loads.as_slice()) {
             if s == t {
                 continue;
             }

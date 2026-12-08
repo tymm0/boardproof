@@ -359,6 +359,71 @@ const NECK: &str =
     include_str!("../../../tests/fixtures/thm/thm003_unknown_curr_split_neck/single.kicad_pcb");
 
 #[test]
+fn multi_pin_power_banks_split_the_solved_current_between_four_branches() {
+    let board = |count: usize, load_pin: &str| {
+        let mut layout = String::new();
+        for (x, reference, library, function) in [
+            (30, "J9", "Connector_USB:USB_C", "VBUS"),
+            (90, "Q9", "Package_SO:PowerPAK", "D"),
+        ] {
+            layout.push_str(&format!(r#"(footprint "{library}" (layer "B.Cu") (at {x} 30) (property "Reference" "{reference}")"#));
+            for (i, number) in ["A4", "A9", "B4", "B9"].iter().enumerate().take(count) {
+                let function = if reference == "Q9" && i == 1 {
+                    load_pin
+                } else {
+                    function
+                };
+                let number = if reference == "Q9" {
+                    (i + 1).to_string()
+                } else {
+                    number.to_string()
+                };
+                layout.push_str(&format!(r#"(pad "{number}" smd rect (at 0 {}) (size 1.1 1.3) (layers "B.Cu") (net "USB_VBUS") (pinfunction "{function}"))"#,i*2));
+            }
+            layout.push(')');
+            if count > 1 {
+                layout.push_str(&format!(r#"(segment (start {x} 30) (end {x} {}) (width 1.2) (layer "B.Cu") (net "USB_VBUS"))"#,30+(count-1)*2));
+            }
+        }
+        for i in 0..count {
+            let y = 30 + i * 2;
+            layout.push_str(&format!(r#"(segment (start 30 {y}) (end 90 {y}) (width 0.25) (layer "B.Cu") (net "USB_VBUS"))"#));
+        }
+        let native = USB_BOARD.replace("USB_VBUS", "USB_VBUS_AUX");
+        format!("{} {layout})", native.trim_end().strip_suffix(')').unwrap())
+    };
+    let measure = |pcb: &str, amps: f64| {
+        let r = board_report(
+            pcb,
+            "THM-002",
+            &format!(
+                "[thermal]\nmax_ir_drop_mv=1\n[nets.USB_VBUS]\ncurrent_a={amps}\nsource_refs=['J9']"
+            ),
+        );
+        r["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["nets"] == json!(["USB_VBUS"]))
+            .unwrap()
+            .clone()
+    };
+    let single = measure(&board(1, "D"), 0.75);
+    let four = measure(&board(4, "D"), 3.0);
+    for d in [&single, &four] {
+        assert_eq!(d["subtype"], "nodal_effective");
+        assert_eq!(d["metrics"]["start_ref"], "J9");
+        assert_eq!(d["metrics"]["end_ref"], "Q9");
+    }
+    let mv = |d: &Value| d["metrics"]["voltage_drop_mv"].as_f64().unwrap();
+    assert!((mv(&single) - mv(&four)).abs() < 0.003);
+    assert_eq!(
+        measure(&board(4, "G"), 3.0)["subtype"],
+        "single_path_upper_bound"
+    );
+}
+
+#[test]
 fn long_sense_tap_does_not_set_nominal_trunk_width() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(
