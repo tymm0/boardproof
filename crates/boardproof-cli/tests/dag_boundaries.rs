@@ -18,14 +18,48 @@ fn workspace_crate_dependency_dag_matches_architecture() {
     let meta: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("parse cargo metadata json");
 
+    let pure_allowlists: BTreeMap<&str, &[&str]> = BTreeMap::from([
+        ("boardproof-sexpr", &["thiserror"][..]),
+        (
+            "boardproof-ir",
+            &["i_overlay", "libm", "petgraph", "rstar", "serde"][..],
+        ),
+        (
+            "boardproof-rules",
+            &[
+                "boardproof-config",
+                "boardproof-ir",
+                "libm",
+                "petgraph",
+                "rayon",
+                "rstar",
+                "serde",
+                "sha2",
+            ][..],
+        ),
+    ]);
     let mut normal_deps: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for pkg in meta["packages"].as_array().expect("packages array") {
         let name = pkg["name"].as_str().expect("package name").to_owned();
         let mut deps = BTreeSet::new();
         for dep in pkg["dependencies"].as_array().expect("dependencies array") {
-            // Only inspect normal (non-dev) dependencies.
-            if dep["kind"].is_null() {
-                deps.insert(dep["name"].as_str().expect("dep name").to_owned());
+            let dependency = dep["name"].as_str().expect("dependency package name");
+            match dep["kind"].as_str() {
+                None => {
+                    if let Some(allowed) = pure_allowlists.get(name.as_str()) {
+                        assert!(
+                            allowed.contains(&dependency),
+                            "{name} has unapproved dependency {dependency}"
+                        );
+                    }
+                    deps.insert(dependency.to_owned());
+                }
+                Some("build") => assert!(
+                    !pure_allowlists.contains_key(name.as_str()),
+                    "{name} has unapproved build dependency {dependency}"
+                ),
+                Some("dev") => {}
+                Some(kind) => panic!("unexpected dependency kind {kind} on {name}"),
             }
         }
         normal_deps.insert(name, deps);
@@ -88,27 +122,4 @@ fn workspace_crate_dependency_dag_matches_architecture() {
             "crate {krate} internal DAG mismatch"
         );
     }
-
-    // 3. Zero forbidden external dependencies on leaf/pure crates.
-    let sexpr_deps = &normal_deps["boardproof-sexpr"];
-    assert_eq!(
-        sexpr_deps,
-        &BTreeSet::from(["thiserror".to_owned()]),
-        "boardproof-sexpr must stay minimal with zero EDA dependencies"
-    );
-
-    let ir_deps = &normal_deps["boardproof-ir"];
-    assert!(
-        !ir_deps.contains("serde_json") && !ir_deps.contains("toml") && !ir_deps.contains("clap"),
-        "boardproof-ir must contain only geometry/graph primitives"
-    );
-
-    let rules_deps = &normal_deps["boardproof-rules"];
-    assert!(
-        !rules_deps.contains("clap")
-            && !rules_deps.contains("same-file")
-            && !rules_deps.contains("toml")
-            && !rules_deps.contains("serde_json"),
-        "boardproof-rules must stay pure and read-only"
-    );
 }
