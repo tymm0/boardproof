@@ -1,3 +1,5 @@
+mod common;
+
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -179,7 +181,7 @@ fn semantic_fixtures() {
         let (parallel_code, parallel) = run(folder, id, cfg, "8", &[]);
         assert_eq!(parallel_code, code);
         assert_eq!(parallel, bytes, "{folder}");
-        let report: Value = serde_json::from_slice(&bytes).unwrap();
+        let report: Value = common::checked_report(&bytes);
         let ds = report["diagnostics"].as_array().unwrap();
         assert_eq!(
             ds.iter()
@@ -206,7 +208,7 @@ fn semantic_fixtures() {
             fs::write(&path, config).unwrap();
             let (code, waived) = run(folder, id, Some(path.to_str().unwrap()), "1", &[]);
             assert_eq!(code, 0);
-            let w: Value = serde_json::from_slice(&waived).unwrap();
+            let w: Value = common::checked_report(&waived);
             assert_eq!(w["diagnostics"], json!([]));
             let rows = w["waived_diagnostics"].as_array().unwrap();
             assert_eq!(
@@ -247,7 +249,7 @@ fn variant_changes_assembly_but_preserves_parity() {
         (12, &["--variant", "Prototype"][..], 0),
     ] {
         let (_, bytes) = run(folder, rule, None, "1", flags);
-        let report: Value = serde_json::from_slice(&bytes).unwrap();
+        let report: Value = common::checked_report(&bytes);
         assert_eq!(report["diagnostics"].as_array().unwrap().len(), expected);
     }
 }
@@ -261,7 +263,7 @@ fn partial_domains() {
         (1, "ee002_two_via_failure", "--pcb-only"),
     ] {
         let (_, bytes) = run(folder, id, None, "1", &[mode]);
-        let report: Value = serde_json::from_slice(&bytes).unwrap();
+        let report: Value = common::checked_report(&bytes);
         assert_eq!(report["diagnostics"], json!([]));
     }
 }
@@ -299,7 +301,7 @@ fn native_schematic_parity() {
         let native: Value =
             serde_json::from_slice(&fs::read(tmp.path().join("report.json")).unwrap()).unwrap();
         let (_, bytes) = run(folder, 12, None, "1", &[]);
-        let actual: Value = serde_json::from_slice(&bytes).unwrap();
+        let actual: Value = common::checked_report(&bytes);
         let rows = actual["diagnostics"].as_array().unwrap();
         let native = native["schematic_parity"].as_array().unwrap();
         assert_eq!(native.is_empty(), folder == "ee012_clean");

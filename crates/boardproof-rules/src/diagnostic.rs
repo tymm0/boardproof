@@ -7,53 +7,7 @@ use boardproof_ir::{CoordNm, nm_to_mm};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-/// Diagnostic severity level.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Severity {
-    /// High-confidence electrical, DFM, thermal, or return-path failure.
-    Error,
-    /// Elevated respin, EMI, surcharge, or reliability risk.
-    Warning,
-    /// Advisory notice or optimization tip.
-    Info,
-}
-
-impl Severity {
-    /// Canonical severity rank (`error` = 0, `warning` = 1, `info` = 2).
-    #[must_use]
-    pub const fn rank(self) -> u8 {
-        match self {
-            Self::Error => 0,
-            Self::Warning => 1,
-            Self::Info => 2,
-        }
-    }
-}
-
-impl Ord for Severity {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.rank().cmp(&other.rank())
-    }
-}
-
-impl PartialOrd for Severity {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-/// Intrinsic detection certainty of a diagnostic.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Confidence {
-    /// Proven mathematically from exact geometry, fab limits, or structural netlist facts.
-    Exact,
-    /// Strong structural match or conservative analytical screening on a proven series path.
-    High,
-    /// Relies on naming/role classification heuristics or bounded screening.
-    Medium,
-}
+pub use boardproof_config::catalog::{Confidence, Severity};
 
 /// Primary source and physical location of a diagnostic.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

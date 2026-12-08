@@ -83,7 +83,7 @@ impl<'a> Site<'a> {
         }
         self.keys.push(p.id.clone());
         let (x_nm, y_nm) = (self.at.map(|v| v.x), self.at.map(|v| v.y));
-        let rule = find_rule_catalog(id);
+        let rule = find_rule_catalog(id).expect("DFM emitter must use a registered rule ID");
         Diagnostic {
             fingerprint: compute_fingerprint(&FingerprintInput {
                 rule_id: id,
@@ -99,16 +99,10 @@ impl<'a> Site<'a> {
             subtype: sub.into(),
             engine: "dfm".into(),
             severity,
-            confidence: rule.map_or(Confidence::Exact, |r| r.confidence),
-            title: rule
-                .map_or("Fabricator profile applicability", |r| r.summary)
-                .into(),
+            confidence: rule.confidence,
+            title: rule.summary.into(),
             message: format!("{} ({}): {message}", p.id, p.spec_revision_date),
-            remediation: rule
-                .map_or("Select a profile matching the board stackup.", |r| {
-                    r.remediation
-                })
-                .into(),
+            remediation: rule.remediation.into(),
             location: Location::from_nm(
                 &ctx.graph.metadata.entry,
                 self.line,

@@ -1,3 +1,5 @@
+mod common;
+
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path, process::Command};
 
@@ -24,7 +26,7 @@ fn check(case: &str, args: &[&str], expected_code: i32) -> Value {
     );
     assert_eq!(parallel.status, serial.status);
     assert_eq!(parallel.stdout, serial.stdout, "{case}");
-    serde_json::from_slice(&serial.stdout).unwrap()
+    common::checked_report(&serial.stdout)
 }
 fn summaries(report: &Value, key: &str) -> Vec<Value> {
     report[key]

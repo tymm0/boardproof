@@ -239,7 +239,7 @@ pub enum Command {
         force: bool,
     },
 
-    /// Print table (or `--json`) of all 33 rules, engines, default severities, and domains.
+    /// Print registered rules, engines, default severities, and domains (optionally as JSON).
     ListRules {
         /// Output machine-readable JSON instead of a table.
         #[arg(long = "json")]
@@ -724,7 +724,10 @@ fn run_check<WOut: Write, WErr: Write>(
 
     // 9. Build canonical ReportV1.
     let mut project = ProjectSummary::from_metadata(&graph.metadata, config.fab_profiles.clone());
-    for rule in boardproof_rules::all_rule_catalog() {
+    for rule in boardproof_rules::all_rule_catalog()
+        .iter()
+        .filter(|r| !r.is_meta())
+    {
         let reason = if graph.schematic_files.is_empty()
             && matches!(rule.domain.as_str(), "schematic" | "cross-domain")
         {

@@ -1,3 +1,5 @@
+mod common;
+
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -27,7 +29,7 @@ fn report(folder: &str, file: &str, code: i32) -> Value {
     );
     assert_eq!(first.status.code(), second.status.code());
     assert_eq!(first.stdout, second.stdout, "{folder}/{file}");
-    serde_json::from_slice(&first.stdout).unwrap()
+    common::checked_report(&first.stdout)
 }
 
 #[test]

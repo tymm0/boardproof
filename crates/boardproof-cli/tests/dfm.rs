@@ -1,3 +1,5 @@
+mod common;
+
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path, process::Command};
 const JLC: &str = "jlcpcb-2l-1oz";
@@ -123,7 +125,7 @@ fn fabrication_and_assembly_fixtures() {
     for &(case, file, profiles, rules, count) in cases {
         let serial = run(case, file, profiles, rules, "1", &[]);
         assert_eq!(serial, run(case, file, profiles, rules, "8", &[]), "{case}");
-        let report: Value = serde_json::from_slice(&serial.1).unwrap();
+        let report: Value = common::checked_report(&serial.1);
         let ds = report["diagnostics"].as_array().unwrap();
         assert_eq!(ds.len(), count, "{case}/{file}: {ds:?}");
         assert_eq!(
@@ -161,7 +163,7 @@ fn fabrication_and_assembly_fixtures() {
                 "1",
                 &["--config", "../waived.toml"],
             );
-            let waived: Value = serde_json::from_slice(&output).unwrap();
+            let waived: Value = common::checked_report(&output);
             assert_eq!(code, 0);
             assert_eq!(waived["diagnostics"], json!([]));
             let ws = waived["waived_diagnostics"].as_array().unwrap();
@@ -181,6 +183,37 @@ fn fabrication_and_assembly_fixtures() {
     insta::assert_json_snapshot!("rule_waivers", waivers);
 }
 #[test]
+fn profile_meta_findings_support_exact_and_wildcard_waivers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("boardproof.toml");
+    for selector in ["DFM-PROFILE", "DFM-*"] {
+        std::fs::write(
+            &path,
+            format!("[[waivers]]\nrule='{selector}'\nreason='Fixture profile mismatch'\n"),
+        )
+        .unwrap();
+        let (_, bytes) = run(
+            "profile_applicability",
+            "board",
+            JLC,
+            &[],
+            "1",
+            &["--config", path.to_str().unwrap()],
+        );
+        let report: Value = common::checked_report(&bytes);
+        let mut subtypes: Vec<_> = report["waived_diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["rule_id"] == "DFM-PROFILE")
+            .map(|d| d["subtype"].as_str().unwrap())
+            .collect();
+        subtypes.sort();
+        assert_eq!(subtypes, ["copper_weight", "layer_count"]);
+    }
+}
+
+#[test]
 fn applicability_and_force_switch() {
     let (_, data) = run(
         "dfm004_padstack_fcu_ok_bcu_fail",
@@ -190,11 +223,11 @@ fn applicability_and_force_switch() {
         "1",
         &["--force-fab-profile"],
     );
-    let stripped: Value = serde_json::from_slice(&data).unwrap();
+    let stripped: Value = common::checked_report(&data);
     assert_eq!(stripped["diagnostics"], json!([]));
     let findings = |args: &[&str], profiles: &str| {
         let (_, data) = run("profile_applicability", "board", profiles, &[], "2", args);
-        let report: Value = serde_json::from_slice(&data).unwrap();
+        let report: Value = common::checked_report(&data);
         report["diagnostics"]
             .as_array()
             .unwrap()

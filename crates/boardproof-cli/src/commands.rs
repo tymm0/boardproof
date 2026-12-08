@@ -120,7 +120,7 @@ pub fn run_explain<WOut: Write, WErr: Write>(
         } else {
             let _ = writeln!(
                 stderr,
-                "help: Run `boardproof list-rules` to inspect all 33 valid Rule IDs."
+                "help: Run `boardproof list-rules` to inspect valid Rule IDs."
             );
         }
         return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);

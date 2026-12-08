@@ -58,7 +58,18 @@ fn version_list_rules_explain_fab_profiles_and_schema_subcommands() {
         .unwrap();
     assert_eq!(rules.status.code(), Some(0));
     let parsed_rules: serde_json::Value = serde_json::from_slice(&rules.stdout).unwrap();
-    assert_eq!(parsed_rules.as_array().unwrap().len(), 33);
+    let entries = parsed_rules.as_array().unwrap();
+    assert_eq!(entries.len(), 36);
+    for id in ["DFM-PROFILE", "WAIVER-EXPIRED", "WAIVER-UNUSED"] {
+        assert_eq!(entries.iter().filter(|r| r["id"] == id).count(), 1);
+        assert!(
+            boardproof_bin()
+                .args(["explain", id])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
 
     // list-rules --engine rp
     let rp_rules = boardproof_bin()

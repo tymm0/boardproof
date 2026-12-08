@@ -7,13 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::profiles::DEFAULT_FAB_PROFILE;
 
-/// Canonical list of all 33 BoardProof Rule IDs.
-pub const ALL_RULE_IDS: [&str; 33] = [
-    "DFM-001", "DFM-002", "DFM-003", "DFM-004", "DFM-005", "DFM-006", "DFM-007", "DFM-008",
-    "DFM-009", "DFM-010", "DFM-011", "DFM-012", "EE-001", "EE-002", "EE-003", "EE-004", "EE-005",
-    "EE-006", "EE-007", "EE-008", "EE-009", "EE-010", "EE-011", "EE-012", "RP-001", "RP-002",
-    "RP-003", "RP-004", "THM-001", "THM-002", "THM-003", "THM-004", "THM-005",
-];
+pub use crate::catalog::SELECTABLE_IDS as ALL_RULE_IDS;
 
 /// Canonical list of all 4 core verification engine IDs.
 pub const ALL_ENGINE_IDS: [&str; 4] = ["dfm", "ee", "rp", "thm"];

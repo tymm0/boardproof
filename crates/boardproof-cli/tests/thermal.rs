@@ -1,3 +1,5 @@
+mod common;
+
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path, process::Command};
 
@@ -234,7 +236,7 @@ fn thermal_fixtures() {
             check(folder, file, &rule, config, "8"),
             "{folder}/{file}"
         );
-        let report: Value = serde_json::from_slice(&serial.1).unwrap();
+        let report: Value = common::checked_report(&serial.1);
         let ds = report["diagnostics"].as_array().unwrap();
         assert_eq!(
             ds.iter()
@@ -252,7 +254,7 @@ fn thermal_fixtures() {
         }
         if config.is_none() && !ds.is_empty() && !waivers.contains_key(&rule) {
             let (code, bytes) = check(folder, file, &rule, Some("../waivers.toml"), "1");
-            let waived: Value = serde_json::from_slice(&bytes).unwrap();
+            let waived: Value = common::checked_report(&bytes);
             assert_eq!(code, 0);
             assert_eq!(waived["diagnostics"], json!([]));
             let ws = waived["waived_diagnostics"].as_array().unwrap();

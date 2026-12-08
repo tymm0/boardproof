@@ -22,7 +22,6 @@ use boardproof_config::{
 use boardproof_ir::DesignGraph;
 pub use boardproof_ir::SpatialIndex;
 use rayon::prelude::*;
-use serde::{Deserialize, Serialize};
 
 pub use catalog::{
     RuleCatalogEntry, RuleDomain, all_rule_catalog, find_rule_catalog, find_rule_descriptor,
@@ -34,20 +33,7 @@ pub use diagnostic::{
     compute_fingerprint, quantize_to_0_1mm, sort_diagnostics,
 };
 
-/// Static metadata describing a single verification rule.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RuleDescriptor {
-    /// Permanent Rule ID (e.g., `"RP-001"`).
-    pub id: &'static str,
-    /// Owning engine ID (e.g., `"rp"`).
-    pub engine: &'static str,
-    /// Default severity when not overridden by user configuration.
-    pub default_severity: Severity,
-    /// Short human-readable title.
-    pub summary: &'static str,
-    /// Detailed rationale and remediation overview.
-    pub description: &'static str,
-}
+pub use boardproof_config::catalog::RuleDescriptor;
 
 /// Deterministic run metadata supplied by the caller (no ambient clock reads).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -410,11 +396,15 @@ mod tests {
     }
 
     #[test]
-    fn catalog_contains_all_33_unique_rules() {
+    fn catalog_covers_distinct_analysis_and_meta_rules() {
         let all = all_rule_catalog();
-        assert_eq!(all.len(), 33);
+        assert_eq!(all.iter().filter(|r| !r.is_meta()).count(), 33);
+        assert_eq!(all.iter().filter(|r| r.is_meta()).count(), 3);
         let ids: std::collections::BTreeSet<&str> = all.iter().map(|r| r.id).collect();
-        assert_eq!(ids.len(), 33);
+        assert_eq!(ids.len(), all.len());
+        for r in all {
+            assert_eq!(find_rule_descriptor(r.id), Some(r.as_descriptor()));
+        }
         assert!(find_rule_catalog("thm-001").is_some());
         assert_eq!(suggest_rule_id("RP-009"), Some("RP-001"));
     }

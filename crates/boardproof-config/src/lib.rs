@@ -1,5 +1,6 @@
 //! Configuration schema (`boardproof.toml`), built-in fabricator profiles, and auditable waiver matching.
 
+pub mod catalog;
 pub mod discover;
 pub mod profiles;
 pub mod schema;
@@ -393,7 +394,7 @@ fn canonicalize_rule_id(raw: &str) -> Result<String, ConfigError> {
     {
         return Ok(canonical.to_owned());
     }
-    let help = suggest_closest(trimmed, &ALL_RULE_IDS)
+    let help = suggest_closest(trimmed, ALL_RULE_IDS.as_slice())
         .map(|s| format!("Did you mean \"{s}\"?"))
         .or_else(|| Some("Run `boardproof list-rules` to see all valid Rule IDs.".to_owned()));
     Err(ConfigError::InvalidOverride {

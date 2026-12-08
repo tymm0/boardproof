@@ -756,7 +756,7 @@ fn validate_table_structure(
             if !ALL_RULE_IDS.contains(&rule_id) {
                 let span = locate_span(source, &["rules"], None, rule_id, false);
                 let (line, col) = byte_offset_to_line_col(source, span.start);
-                let help = suggest_closest(rule_id, &ALL_RULE_IDS)
+                let help = suggest_closest(rule_id, ALL_RULE_IDS.as_slice())
                     .map(|s| format!("Did you mean \"{s}\"?"))
                     .or_else(|| {
                         Some("Run `boardproof list-rules` to inspect valid Rule IDs.".to_owned())
@@ -1123,7 +1123,7 @@ fn validate_semantics(
         if !validate_waiver_rule_pattern(&waiver.rule) {
             let span = locate_span(source, &["waivers"], Some(idx), "rule", true);
             let (line, col) = byte_offset_to_line_col(source, span.start);
-            let help = suggest_closest(&waiver.rule, &ALL_RULE_IDS)
+            let help = suggest_closest(&waiver.rule, ALL_RULE_IDS.as_slice())
                 .map(|s| format!("Did you mean \"{s}\"?"))
                 .or_else(|| {
                     Some(
