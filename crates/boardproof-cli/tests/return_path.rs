@@ -368,3 +368,62 @@ fn multiplexed_pin_on_a_routed_board_selects_only_inferred_signal_nets() {
         );
     }
 }
+
+#[test]
+fn pad_escape_uses_physical_taps_along_the_route() {
+    let template = include_str!(
+        "../../../tests/fixtures/rp/rp001_boundary_interior_end_unref/boundaries.kicad_pcb"
+    );
+    let board = template
+        .replace("(start 1 4) (end 5 4)", "(start 0 4) (end 12 4)")
+        .replace("(at 1 4)", "(at 0 4)");
+    let extra = r#"(footprint "Header" (layer "F.Cu") (at 6 4) (property "Reference" "J2")
+      (pad "1" thru_hole circle (at 0 0) (size 1 1) (drill 0.5) (layers "*.Cu" "*.Mask") (net "MOSI"))
+      (pad "2" thru_hole circle (at 6 0) (size 1 1) (drill 0.5) (layers "*.Cu" "*.Mask") (net "MOSI")))"#;
+    let board = format!("{}{extra})", board.trim_end().strip_suffix(')').unwrap());
+    for (middle, lengths) in [(6, vec![4.0, 4.0]), (1, vec![9.0])] {
+        let board = board
+            .replace("(at 6 4)", &format!("(at {middle} 4)"))
+            .replace("(at 6 0)", &format!("(at {} 0)", 12 - middle));
+        for split in [false, true] {
+            let board = if split {
+                board.replace("(start 0 4) (end 12 4)", &format!("(start 0 4) (end {middle} 4)"))
+                    .replacen("(footprint", &format!(r#"(segment (start {middle} 4) (end 12 4) (width 0.2) (layer "F.Cu") (net "MOSI"))
+                    (segment (start {middle} 4) (end {middle} 4) (width 0.2) (layer "F.Cu") (net "MOSI")) (footprint"#),1)
+            } else {
+                board.clone()
+            };
+            let r = board_report(&board, "", 1);
+            let mut actual: Vec<_> = r["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|d| d["rule_id"] == "RP-001" && d["nets"] == json!(["MOSI"]))
+                .map(|d| d["metrics"]["gap_length_mm"].as_f64().unwrap())
+                .collect();
+            actual.sort_by(f64::total_cmp);
+            assert_eq!(actual, lengths);
+        }
+    }
+}
+
+#[test]
+fn zero_length_branch_preserves_the_through_route_and_full_circle() {
+    let native = include_str!(
+        "../../../tests/fixtures/rp/rp001_boundary_interior_end_unref/branch.kicad_pcb"
+    );
+    let zero = r#"(segment (start 0.6 0) (end 0.6 0) (width 0.2) (layer "F.Cu") (net "SCK"))"#;
+    let circle =
+        r#"(arc (start 10 0) (mid 12 0) (end 10 0) (width 0.2) (layer "F.Cu") (net "MOSI"))"#;
+    let prefix = native.trim_end().strip_suffix(')').unwrap();
+    let baseline = board_report(&format!("{prefix}{circle})"), "", 1);
+    let variant = board_report(&format!("{prefix}{circle}{zero})"), "", 1);
+    assert_eq!(baseline["diagnostics"], variant["diagnostics"]);
+    assert!(
+        baseline["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["metrics"]["gap_length_mm"] == (std::f64::consts::TAU * 1e6).round() / 1e6)
+    );
+}

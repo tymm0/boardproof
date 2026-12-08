@@ -170,6 +170,9 @@ fn routes<'a>(ctx: &AnalysisContext<'a>, pairs: &[nets::Pair]) -> Vec<Route<'a>>
     }
     let mut selected = BTreeMap::new();
     for (i, t) in ctx.graph.tracks.iter().enumerate() {
+        if t.mid.is_none() && t.start == t.end {
+            continue;
+        }
         if let Some(net) = t.net.as_deref().filter(|&n| {
             *selected.entry(n).or_insert_with(|| {
                 signal(n, ctx)
@@ -271,6 +274,7 @@ enum Under {
     Floating,
 }
 
+#[derive(Clone)]
 struct Piece {
     a: P,
     b: P,
@@ -341,47 +345,99 @@ fn chord(
         lo = hi;
     }
 }
-fn terminal(ctx: &AnalysisContext<'_>, route: &Route<'_>, p: P) -> bool {
-    ctx.spatial
-        .query(route.layer, [p].into_iter())
-        .into_iter()
-        .any(|i| {
-            let s = &ctx.spatial.surfaces[i];
-            if let Feature::Pad(id) = s.feature {
-                s.net.as_deref() == Some(route.net)
-                    && (ctx.graph.pads[id].center == p || contains(&s.region, p))
-            } else {
-                false
+/// Stations come from actual pad/track copper contacts in the IR physical graph.
+fn pad_stations(ctx: &AnalysisContext<'_>) -> BTreeMap<usize, BTreeSet<i64>> {
+    use boardproof_ir::{CopperEdge, CopperNode};
+    let mut taps = BTreeMap::<_, BTreeSet<_>>::new();
+    for net in ctx.spatial.physical_nets.values() {
+        let terminals: BTreeSet<_> = net
+            .node_indices()
+            .filter(|&i| matches!(net[i], CopperNode::Pad(_)))
+            .flat_map(|i| net.neighbors(i))
+            .collect();
+        for edge in net.raw_edges() {
+            if let CopperEdge::Track {
+                track,
+                start_nm,
+                length_nm,
+                ..
+            } = edge.weight
+            {
+                for (node, at) in [
+                    (edge.source(), start_nm),
+                    (edge.target(), start_nm + length_nm),
+                ] {
+                    if terminals.contains(&node) {
+                        taps.entry(track).or_default().insert(at);
+                    }
+                }
             }
-        })
-}
-fn trim(pieces: &mut [Piece], margin: f64, from_end: bool) {
-    let mut left = margin;
-    for offset in 0..pieces.len() {
-        if left <= 0.0 {
-            break;
-        }
-        let idx = if from_end {
-            pieces.len() - 1 - offset
-        } else {
-            offset
-        };
-        let p = &mut pieces[idx];
-        if p.length <= left {
-            left -= p.length;
-            p.length = 0.0;
-        } else {
-            let t = left / p.length;
-            if from_end {
-                p.b = interpolate(p.b, p.a, t);
-            } else {
-                p.a = interpolate(p.a, p.b, t);
-            }
-            p.length -= left;
-            break;
         }
     }
+    taps
 }
+
+fn outside_escapes(
+    parts: Vec<Piece>,
+    mut taps: Vec<f64>,
+    total: f64,
+    margin: f64,
+    closed: bool,
+) -> Vec<Piece> {
+    if taps.is_empty() || margin == 0.0 {
+        return parts;
+    }
+    taps.sort_by(f64::total_cmp);
+    if closed {
+        taps.insert(0, taps[taps.len() - 1] - total);
+        taps.push(taps[1] + total);
+    }
+    let mut keep = Vec::new();
+    let mut start = 0.0_f64;
+    for tap in taps {
+        let end = (tap - margin).clamp(0., total);
+        if start < end {
+            keep.push((start, end));
+        }
+        start = start.max(tap + margin);
+    }
+    if start < total {
+        keep.push((start, total));
+    }
+    let mut pos = 0.;
+    let mut range = 0;
+    let mut out = Vec::new();
+    for p in parts {
+        let end = pos + p.length;
+        while range < keep.len() {
+            let (a, b) = keep[range];
+            if a >= end {
+                break;
+            }
+            let lo = a.max(pos);
+            let hi = b.min(end);
+            if lo < hi {
+                if lo == pos && hi == end {
+                    out.push(p.clone());
+                } else {
+                    out.push(Piece {
+                        a: interpolate(p.a, p.b, (lo - pos) / p.length),
+                        b: interpolate(p.a, p.b, (hi - pos) / p.length),
+                        length: hi - lo,
+                        ..p.clone()
+                    });
+                }
+            }
+            if b > end {
+                break;
+            }
+            range += 1;
+        }
+        pos = end;
+    }
+    out
+}
+
 struct Items {
     keys: Vec<String>,
     uuids: Vec<String>,
@@ -675,9 +731,10 @@ impl VerificationEngine for ReturnPathEngine {
         let refs = References::build(ctx);
         let pairs = nets::pairs(ctx);
         let selected = routes(ctx, &pairs);
+        let pad_stations = pad_stations(ctx);
         let projected: Vec<_> = selected
             .into_par_iter()
-            .map(|route| project(ctx, &refs, route, &skipped))
+            .map(|route| project(ctx, &refs, route, &skipped, &pad_stations))
             .collect();
 
         let (detours, (coverage, symmetry)) = rayon::join(
@@ -717,6 +774,7 @@ fn project<'a>(
     refs: &References,
     route: Route<'a>,
     skipped: &BTreeSet<&str>,
+    pad_stations: &BTreeMap<usize, BTreeSet<i64>>,
 ) -> Projected<'a> {
     let layer = if route.layer == "F.Cu" {
         "B.Cu"
@@ -733,6 +791,8 @@ fn project<'a>(
         };
     }
     let mut parts = vec![];
+    let mut taps = Vec::new();
+    let mut offset = 0.;
     for &(i, reverse) in &route.tracks {
         let first = parts.len();
         let line = &ctx.spatial.centerlines[i];
@@ -757,6 +817,18 @@ fn project<'a>(
                 }
             }
         }
+        let length: f64 = parts[first..].iter().map(|p| p.length).sum();
+        if let Some(stations) = pad_stations.get(&i) {
+            for &station in stations {
+                let at = if station == length.round() as i64 {
+                    length
+                } else {
+                    (station as f64).min(length)
+                };
+                taps.push(offset + if reverse { length - at } else { at });
+            }
+        }
+        offset += length;
     }
     if parts.is_empty() {
         return Projected {
@@ -769,13 +841,7 @@ fn project<'a>(
     }
     let closed = parts.first().map(|p| p.a) == parts.last().map(|p| p.b);
     let margin = ctx.config.return_path.pad_escape_margin_nm as f64;
-    if terminal(ctx, &route, parts[0].a) {
-        trim(&mut parts, margin, false);
-    }
-    if terminal(ctx, &route, parts.last().unwrap().b) {
-        trim(&mut parts, margin, true);
-    }
-    parts.retain(|p| p.length > 0.0);
+    let mut parts = outside_escapes(parts, taps, offset, margin, closed);
     if closed && parts.first().map(|p| p.a) == parts.last().map(|p| p.b) {
         if let Some(anchor) = parts.iter().position(|p| p.reference.is_some()) {
             parts.rotate_left(anchor);
@@ -790,10 +856,16 @@ fn project<'a>(
             continue;
         }
         let mut end = start + 1;
-        while end < parts.len() && parts[end].reference.is_none() {
+        while end < parts.len()
+            && parts[end].reference.is_none()
+            && parts[end - 1].b == parts[end].a
+        {
             end += 1;
         }
-        let entry = start.checked_sub(1).and_then(|i| parts[i].reference);
+        let entry = start
+            .checked_sub(1)
+            .filter(|&i| parts[i].b == parts[start].a)
+            .and_then(|i| parts[i].reference);
         let exit = parts
             .get(end)
             .or_else(|| {
@@ -803,6 +875,7 @@ fn project<'a>(
                     None
                 }
             })
+            .filter(|p| p.a == parts[end - 1].b)
             .and_then(|p| p.reference);
         if let Some(d) = gap(ctx, refs, &route, layer, &parts[start..end], entry, exit) {
             crossings.push(Crossing {
