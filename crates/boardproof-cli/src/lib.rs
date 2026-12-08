@@ -457,11 +457,14 @@ fn run_check<WOut: Write, WErr: Write>(
         }
     }
 
-    // 3. Resolve `[project].entry` vs explicit CLI file target.
-    let explicit_cli_file_target = args.target.is_some() && !raw_target.is_dir();
+    // A configured entry can disambiguate the requested directory within its scope.
     let effective_target: PathBuf = match loaded_cfg.resolved_project_entry() {
         Some(config_entry) => {
-            if explicit_cli_file_target {
+            let explicit_target_wins = args.target.is_some()
+                && (!raw_target.is_dir()
+                    || !safety::canonicalize_best_effort(&config_entry)
+                        .starts_with(safety::canonicalize_best_effort(raw_target)));
+            if explicit_target_wins {
                 if args.verbose && config_entry != raw_target {
                     let _ = writeln!(
                         stderr,

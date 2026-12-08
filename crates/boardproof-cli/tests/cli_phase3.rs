@@ -417,6 +417,73 @@ fn project_entry_resolves_multi_project_dir_and_explicit_file_overrides_entry() 
 }
 
 #[test]
+fn explicit_directory_keeps_ancestor_settings_and_selects_its_own_board() {
+    let root = tempfile::tempdir().unwrap();
+    let a = root.path().join("a");
+    let b = root.path().join("b");
+    for dir in [&a, &b] {
+        fs::create_dir(dir).unwrap();
+    }
+    fs::copy(
+        fixture_path("rp/rp001_usb_crosses_bcu_split/clean.kicad_pcb"),
+        a.join("clean.kicad_pcb"),
+    )
+    .unwrap();
+    fs::copy(
+        fixture_path("rp/rp001_usb_crosses_bcu_split/split.kicad_pcb"),
+        b.join("split.kicad_pcb"),
+    )
+    .unwrap();
+    fs::write(
+        root.path().join(".boardproof.toml"),
+        "[project]\nentry='a/clean.kicad_pcb'\n[dfm]\nfab_profile='pcbway-2l-1oz'\n",
+    )
+    .unwrap();
+    for (cwd, target, code, entry) in [
+        (root.path(), None, 0, "a/clean.kicad_pcb"),
+        (root.path(), Some("a"), 0, "a/clean.kicad_pcb"),
+        (root.path(), Some("b"), 1, "b/split.kicad_pcb"),
+        (b.as_path(), Some("."), 1, "b/split.kicad_pcb"),
+        (
+            root.path(),
+            Some("b/split.kicad_pcb"),
+            1,
+            "b/split.kicad_pcb",
+        ),
+    ] {
+        let run = boardproof_bin()
+            .current_dir(cwd)
+            .args(["check", "--engines", "rp", "--format", "json"])
+            .args(target)
+            .output()
+            .unwrap();
+        assert_eq!(run.status.code(), Some(code), "{target:?}");
+        let report: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
+        assert_eq!(report["project"]["entry"], entry);
+        assert_eq!(report["project"]["fab_profiles"][0], "pcbway-2l-1oz");
+        assert_eq!(
+            report["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["rule_id"] == "RP-001"),
+            code == 1
+        );
+    }
+    fs::copy(a.join("clean.kicad_pcb"), b.join("second.kicad_pcb")).unwrap();
+    assert_eq!(
+        boardproof_bin()
+            .current_dir(root.path())
+            .args(["check", "b"])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(2)
+    );
+}
+
+#[test]
 fn bad_config_and_rule_filters_enforce_strict_exit_codes() {
     let tmp = TempDir::new("bad_cfg");
     let board = fixture_path("rp/rp001_usb_crosses_bcu_split/split.kicad_pcb");
