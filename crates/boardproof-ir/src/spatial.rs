@@ -240,6 +240,8 @@ pub struct SpatialIndex {
     pub zone_states: Vec<FillState>,
     /// Source zones contributing saved copper to each merged island.
     pub island_zones: BTreeMap<usize, BTreeSet<usize>>,
+    /// Actual annuli removed after both routed and saved-zone connectivity were resolved.
+    stripped_rings: BTreeMap<Feature, BTreeSet<String>>,
     pub verified_ties: Vec<Vec<usize>>,
     outline: RTree<OutlineEdge>,
     drills: RTree<Entry>,
@@ -248,6 +250,12 @@ pub struct SpatialIndex {
 }
 
 impl SpatialIndex {
+    pub fn ring_was_stripped(&self, feature: Feature, layer: &str) -> bool {
+        self.stripped_rings
+            .get(&feature)
+            .is_some_and(|layers| layers.contains(layer))
+    }
+
     pub fn drills_in_box(&self, a: PointNm, b: PointNm) -> Vec<Feature> {
         let bounds = AABB::from_corners([a.x as f64, a.y as f64], [b.x as f64, b.y as f64]);
         let mut found = self
@@ -372,6 +380,13 @@ impl SpatialIndex {
     fn remove_rings(&mut self, remove: &BTreeSet<usize>) {
         if remove.is_empty() {
             return;
+        }
+        for &i in remove {
+            let s = &self.surfaces[i];
+            self.stripped_rings
+                .entry(s.feature)
+                .or_default()
+                .insert(s.layer.clone());
         }
         self.layers.clear();
         let mut next = 0;

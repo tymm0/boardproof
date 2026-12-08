@@ -213,33 +213,21 @@ fn holes(c: &mut Check<'_, '_>) {
     let g = c.ctx.graph;
     let p = c.p;
     let index = c.ctx.spatial;
-    let flashed: BTreeSet<_> = index
-        .surfaces
-        .iter()
-        .filter(|s| matches!(s.feature, Feature::Pad(_) | Feature::Via(_)))
-        .map(|s| (s.feature, s.layer.as_str()))
-        .collect();
     for &f in &index.drill_features {
         let Some((axis, r)) = drill(g, f) else {
             continue;
         };
         let center = boardproof_ir::geometry::interpolate(axis.a, axis.b, 0.5);
-        let (plated, kind, layers, strip) = match f {
+        let (plated, kind, layers) = match f {
             Feature::Pad(i) => {
                 let pad = &g.pads[i];
                 (
                     pad.plated,
                     if pad.plated { "pth_pad" } else { "npth_pad" },
                     &pad.layers,
-                    pad.remove_unused_layers,
                 )
             }
-            Feature::Via(i) => (
-                true,
-                "via",
-                &g.vias[i].layers,
-                g.vias[i].remove_unused_layers,
-            ),
+            Feature::Via(i) => (true, "via", &g.vias[i].layers),
             _ => continue,
         };
         let slot = axis.a != axis.b;
@@ -263,7 +251,7 @@ fn holes(c: &mut Check<'_, '_>) {
         );
         if plated && c.enabled("DFM-004") {
             for layer in layers {
-                if strip && !flashed.contains(&(f, layer.as_str())) {
+                if index.ring_was_stripped(f, layer) {
                     continue;
                 }
                 let (ring, min, rec) = match f {

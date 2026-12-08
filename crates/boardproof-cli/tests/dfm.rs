@@ -382,3 +382,31 @@ fn abutting_net_tie_exempts_only_a_route_landing_on_its_own_pad() {
         );
     }
 }
+
+#[test]
+fn missing_copper_on_retained_plated_layers_reports_total_breakout() {
+    let via = r#"(via (at -10 10) (size 0.39) (drill 0.4) (layers "F.Cu" "B.Cu")
+        (net "GNDA") (remove_unused_layers yes) (keep_end_layers yes))"#;
+    let pth = r#"(footprint "Connector:Header" (layer "F.Cu") (at -15 10) (property "Reference" "J7")
+        (pad "1" thru_hole circle (at 0 0) (size 0.6 0.6) (drill 0.6) (layers "*.Cu" "*.Mask")
+          (remove_unused_layers yes) (keep_end_layers yes) (net "GNDA")))"#;
+    let board = add_to_clean_board(&format!("{via}\n{pth}"));
+    let report = board_diagnostics(&board, JLC, &[4], "");
+    let ds = report["diagnostics"].as_array().unwrap();
+    assert_eq!(ds.len(), 4, "{ds:?}");
+    for side in ["F.Cu", "B.Cu"] {
+        for (kind, mm) in [("via", -0.005), ("pth_pad", 0.0)] {
+            assert!(ds.iter().any(|d| d["location"]["scope"] == side
+                && d["subtype"] == kind
+                && d["severity"] == "error"
+                && d["metrics"]["measured_mm"] == mm));
+        }
+    }
+    let restored = board
+        .replace("(size 0.39)", "(size 1)")
+        .replace("(size 0.6 0.6)", "(size 1.4 1.4)");
+    assert_eq!(
+        board_diagnostics(&restored, JLC, &[4], "")["diagnostics"],
+        json!([])
+    );
+}
