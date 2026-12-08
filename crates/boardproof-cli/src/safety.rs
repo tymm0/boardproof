@@ -187,12 +187,15 @@ pub fn collect_protected_inputs(target: &Path, config_path: Option<&Path>) -> Ve
         }
     }
 
-    let dir_opt = if target.is_dir() {
-        Some(target)
+    let dir = if target.is_dir() {
+        target
     } else {
-        target.parent()
+        target
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."))
     };
-    if let Some(Ok(entries)) = dir_opt.map(std::fs::read_dir) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
             let p = entry.path();
             if p.is_file() && is_protected_design_or_config_path(&p) {

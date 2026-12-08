@@ -484,6 +484,45 @@ fn explicit_directory_keeps_ancestor_settings_and_selects_its_own_board() {
 }
 
 #[test]
+fn bare_target_protects_differently_named_siblings() {
+    let dir = tempfile::tempdir().unwrap();
+    let board = dir.path().join("board.kicad_pcb");
+    let schematic = dir.path().join("sibling.kicad_sch");
+    fs::copy(
+        fixture_path("compat/kicad10_usb_breakout/board.kicad_pcb"),
+        &board,
+    )
+    .unwrap();
+    fs::copy(
+        fixture_path("compat/kicad10_power_stage/main.kicad_sch"),
+        &schematic,
+    )
+    .unwrap();
+    let expected = fs::read(&schematic).unwrap();
+    fs::create_dir(dir.path().join("reports")).unwrap();
+    let alias = dir.path().join("reports/schematic.html");
+    fs::hard_link(&schematic, &alias).unwrap();
+    for target in ["board.kicad_pcb", "./board.kicad_pcb"] {
+        let result = boardproof_bin()
+            .current_dir(dir.path())
+            .args([
+                "check",
+                target,
+                "--json-out",
+                "first.json",
+                "--html-out",
+                "reports/schematic.html",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2), "{target}");
+        assert!(!dir.path().join("first.json").exists());
+        assert!(same_file::is_same_file(&alias, &schematic).unwrap());
+        assert_eq!(fs::read(&schematic).unwrap(), expected);
+    }
+}
+
+#[test]
 fn bad_config_and_rule_filters_enforce_strict_exit_codes() {
     let tmp = TempDir::new("bad_cfg");
     let board = fixture_path("rp/rp001_usb_crosses_bcu_split/split.kicad_pcb");
