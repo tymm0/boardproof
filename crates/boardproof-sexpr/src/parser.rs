@@ -121,7 +121,7 @@ impl<'a> Cursor<'a> {
 pub fn parse(source: &str) -> Result<Document<'_>, ParseError> {
     let mut cursor = Cursor {
         source,
-        pos: Span::new(1, 1, 0),
+        pos: Span::new(1, 1, if source.starts_with('\u{feff}') { 3 } else { 0 }),
         line_has_token: false,
     };
     let mut entries = Vec::<Entry<'_>>::new();

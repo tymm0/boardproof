@@ -108,6 +108,31 @@ fn deeply_nested_success_and_error_paths_are_stack_safe() {
 }
 
 #[test]
+fn leading_bom_preserves_byte_offsets_and_display_columns() {
+    let bom = "\u{feff}";
+    let source = format!("{bom}(root \"{bom}\")");
+    let doc = parse(&source).unwrap();
+    let root = doc.roots().next().unwrap();
+    assert_eq!(root.span(), Span::new(1, 1, 3));
+    assert_eq!(root.raw(), &source[3..]);
+    assert_eq!(root.children().nth(1).unwrap().text(), Some(bom));
+    let malformed = format!("{bom}# first line\r\n  )");
+    assert!(
+        matches!(parse(&malformed), Err(ParseError::Syntax { span, .. })
+        if span == Span::new(2, 3, malformed.len() - 1))
+    );
+    assert_eq!(
+        parse(&format!("a {bom}"))
+            .unwrap()
+            .roots()
+            .nth(1)
+            .unwrap()
+            .text(),
+        Some(bom)
+    );
+}
+
+#[test]
 fn exact_decimal_boundaries() {
     for (input, value) in [
         ("-9223372036854.775808", i64::MIN),

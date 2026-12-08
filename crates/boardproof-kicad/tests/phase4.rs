@@ -38,6 +38,30 @@ fn sheet_instances_power_domains_and_shared_labels() {
 }
 
 #[test]
+fn bom_preserves_a_linked_board_and_schematic() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = |ext| {
+        std::fs::read_to_string(fixture(
+            "kicad9_tiny_tapeout_root_path",
+            &format!("main.{ext}"),
+        ))
+        .unwrap()
+    };
+    let project = temp.path().join("main.kicad_sch");
+    let load = |prefix: &str| {
+        for ext in ["kicad_sch", "kicad_pcb"] {
+            std::fs::write(
+                project.with_extension(ext),
+                format!("{prefix}{}", source(ext)),
+            )
+            .unwrap();
+        }
+        serde_json::to_value(load_target(&project).unwrap()).unwrap()
+    };
+    assert_eq!(load(""), load("\u{feff}"));
+}
+
+#[test]
 fn variants_resolve_before_classification_and_linking() {
     let path = fixture("kicad10_variants_dnp_board", "main.kicad_pro");
     let base = load_target(&path).unwrap();
