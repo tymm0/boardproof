@@ -155,6 +155,37 @@ impl Surface {
         })
     }
 
+    /// A track can terminate inside a bore only if its copper actually reaches
+    /// the same-net land on this layer. The drill center itself is never copper.
+    pub fn contacts_track_endpoint(&self, graph: &DesignGraph, track: &Self, at: PointNm) -> bool {
+        let Feature::Track(i) = track.feature else {
+            return false;
+        };
+        let t = &graph.tracks[i];
+        if self.net.is_none()
+            || self.net != track.net
+            || self.layer != track.layer
+            || (at != t.start && at != t.end)
+        {
+            return false;
+        }
+        let on_land = match self.feature {
+            Feature::Pad(k) => graph.pads[k]
+                .copper_on(&self.layer)
+                .is_some_and(|rings| contains(rings, at)),
+            Feature::Via(k) => {
+                let via = &graph.vias[k];
+                let diameter = via
+                    .layer_diameters
+                    .get(&self.layer)
+                    .unwrap_or(&via.diameter_nm);
+                distance(at, via.center) <= *diameter as f64 / 2.0
+            }
+            _ => false,
+        };
+        on_land && self.touches(track)
+    }
+
     /// Contact locations between same-net copper on this layer. Intersections
     /// are rounded to the nearest nm. A drill center is never an assumed contact.
     pub fn copper_contacts(&self, other: &Self) -> Vec<PointNm> {

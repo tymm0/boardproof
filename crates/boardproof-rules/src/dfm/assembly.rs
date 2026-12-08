@@ -255,15 +255,20 @@ fn junctions(c: &mut Check<'_, '_>) {
                 continue;
             }
             let ids = c.ctx.spatial.query(&t.layer, std::iter::once(at));
+            let Some(track_surface) = ids
+                .iter()
+                .map(|&j| &c.ctx.spatial.surfaces[j])
+                .find(|s| s.feature == Feature::Track(i))
+            else {
+                continue;
+            };
             if ids.iter().any(|&j| {
                 let s = &c.ctx.spatial.surfaces[j];
-                s.net == t.net
-                    && s.contains(at)
-                    && match s.feature {
-                        Feature::Pad(k) => g.pads[k].teardrops.as_ref().is_some_and(|v| v.enabled),
-                        Feature::Via(k) => g.vias[k].teardrops.as_ref().is_some_and(|v| v.enabled),
-                        _ => false,
-                    }
+                (match s.feature {
+                    Feature::Pad(k) => g.pads[k].teardrops.as_ref().is_some_and(|v| v.enabled),
+                    Feature::Via(k) => g.vias[k].teardrops.as_ref().is_some_and(|v| v.enabled),
+                    _ => false,
+                }) && s.contacts_track_endpoint(g, track_surface, at)
             }) {
                 continue;
             }
@@ -291,8 +296,8 @@ fn junctions(c: &mut Check<'_, '_>) {
                     Feature::Pad(k) => {
                         let pad = &g.pads[k];
                         if pad.geometry_on(&t.layer).is_none_or(|v| v.shape != "rect")
-                            || !s.contains(at)
-                            || s.contains(away)
+                            || !s.contacts_track_endpoint(g, track_surface, at)
+                            || s.contacts_track_endpoint(g, track_surface, away)
                         {
                             continue;
                         }

@@ -384,6 +384,61 @@ fn abutting_net_tie_exempts_only_a_route_landing_on_its_own_pad() {
 }
 
 #[test]
+fn teardrops_at_drilled_terminals_require_same_layer_copper_contact() {
+    let routes = r#"(segment (start 10 10) (end 12 10) (width 0.1) (layer "F.Cu") (net "GNDA"))
+        (segment (start 10 10) (end 12 11) (width 0.1) (layer "F.Cu") (net "GNDA"))"#;
+    for terminal in [
+        r#"(via (at 10 10) (size 0.8) (drill 0.4) (layers "F.Cu" "B.Cu") (net "GNDA") (teardrops (enabled yes)))"#,
+        r#"(footprint "Test:J2" (at 10 10) (layer "F.Cu") (property "Reference" "J2")
+            (pad "1" thru_hole circle (at 0 0) (size 0.8 0.8) (drill 0.4) (layers "*.Cu" "*.Mask") (net "GNDA") (teardrops (enabled yes))))"#,
+    ] {
+        for (land, routes, clean) in [
+            (terminal.to_owned(), routes.to_owned(), true),
+            (
+                terminal.replace("enabled yes", "enabled no"),
+                routes.to_owned(),
+                false,
+            ),
+            (terminal.replace("GNDA", "DGND"), routes.to_owned(), false),
+            (
+                terminal.to_owned(),
+                routes
+                    .replace("12 10", "10.09 10")
+                    .replace("12 11", "10.09 10.04"),
+                false,
+            ),
+        ] {
+            let report = board_diagnostics(
+                &add_to_clean_board(&format!("{land}\n{routes}")),
+                JLC,
+                &[9],
+                "",
+            );
+            let findings = report["diagnostics"].as_array().unwrap();
+            assert_eq!(findings.is_empty(), clean, "{report}");
+            if !clean {
+                assert!(findings.iter().any(|d| d["subtype"] == "acute_junction"));
+            }
+        }
+    }
+}
+
+#[test]
+fn rectangular_plated_pad_entry_survives_drill_subtraction() {
+    let layout = r#"(footprint "Connector:Header" (layer "F.Cu") (at 10 10) (property "Reference" "J7")
+        (pad "1" thru_hole rect (at 0 0) (size 3 1) (drill 0.4) (layers "*.Cu" "*.Mask") (net "GNDA")))
+        (segment (start 10 10) (end 13 11.5) (width 0.15) (layer "F.Cu") (net "GNDA"))"#;
+    let report = board_diagnostics(&add_to_clean_board(layout), JLC, &[9], "");
+    assert_eq!(report["diagnostics"][0]["subtype"], "acute_pad_entry");
+    assert_eq!(report["diagnostics"][0]["metrics"]["angle_deg"], 26.565);
+    let orthogonal = layout.replace("13 11.5", "10 12");
+    assert_eq!(
+        board_diagnostics(&add_to_clean_board(&orthogonal), JLC, &[9], "")["diagnostics"],
+        json!([])
+    );
+}
+
+#[test]
 fn unnamed_footprints_do_not_create_blank_references() {
     let silk = r#"(footprint "Graphic:Marker" (layer "F.Cu") (at 0 0)
         (fp_line (start -0.1 0) (end 0.1 0) (stroke (width 0.04) (type solid)) (layer "F.SilkS")))"#;

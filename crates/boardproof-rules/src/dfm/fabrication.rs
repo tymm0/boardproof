@@ -93,9 +93,7 @@ pub(super) fn spacing(
                             let reach = radius.saturating_add(t.width_nm / 2 + 1);
                             let nearest = Shape::axis(axis, 0.0).gap(&target, reach);
                             [t.start, t.end].into_iter().any(|at| {
-                                ctx.graph.pads[k]
-                                    .copper_on(&pad.layer)
-                                    .is_some_and(|r| boardproof_ir::geometry::contains(r, at))
+                                pad.contacts_track_endpoint(ctx.graph, surface, at)
                                     && Shape::axis(Curve::line(at, at), 0.0)
                                         .gap(&target, reach)
                                         .zip(nearest)
