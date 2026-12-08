@@ -92,3 +92,93 @@ fn explicit_paths_choose_the_right_footprint_in_either_order() {
     link_domains(&mut g, true);
     assert!(g.components[j].footprint.is_none());
 }
+
+fn pin_issue(reference: &str, number: &str) -> SyncIssue {
+    SyncIssue::PinMismatch {
+        reference: reference.into(),
+        number: number.into(),
+    }
+}
+#[test]
+fn parity_preserves_named_nets_nc_pads_and_repeated_pin_numbers() {
+    let base = fixture("ee/ee012_clean/main.kicad_pcb");
+    for (a, b) in [
+        ("SDA", "SCL"),
+        ("+3V3", "+5V"),
+        ("Net-(user-label)", "Net-(other-label)"),
+    ] {
+        let mut g = base.clone();
+        for p in g.components.iter_mut().flat_map(|c| &mut c.pins) {
+            p.net = if p.number == "1" { a } else { b }.into();
+        }
+        for p in &mut g.pads {
+            p.net = Some(if p.number == "1" { b } else { a }.into());
+        }
+        link_domains(&mut g, true);
+        assert_eq!(
+            g.sync_issues,
+            [
+                pin_issue("R1", "1"),
+                pin_issue("R1", "2"),
+                pin_issue("R2", "1"),
+                pin_issue("R2", "2")
+            ]
+        );
+    }
+    let usb = usb_pair();
+    for n in ["A4", "A9", "B4", "B9"] {
+        assert!(!usb.sync_issues.contains(&pin_issue("J1", n)));
+    }
+    let nc = usb
+        .components
+        .iter()
+        .flat_map(|c| &c.pins)
+        .find(|p| p.net.starts_with("unconnected-("))
+        .unwrap();
+    let mut g = base.clone();
+    let c = g
+        .components
+        .iter_mut()
+        .find(|c| c.reference == "R1")
+        .unwrap();
+    let fp = c.footprint.unwrap();
+    let p = &mut c.pins[0];
+    let number = p.number.clone();
+    *p = nc.clone();
+    p.number = number.clone();
+    let pad = g
+        .pads
+        .iter()
+        .position(|p| p.footprint == fp && p.number == number)
+        .unwrap();
+    g.pads[pad].net = None;
+    link_domains(&mut g, true);
+    assert!(g.sync_issues.is_empty());
+    g.pads[pad].net = Some("GND".into());
+    link_domains(&mut g, true);
+    assert!(g.sync_issues.contains(&pin_issue("R1", &number)));
+    let mut g = base.clone();
+    g.pads[pad].net = None;
+    link_domains(&mut g, true);
+    assert!(g.sync_issues.contains(&pin_issue("R1", &number)));
+    let mut g = base;
+    let c = g
+        .components
+        .iter_mut()
+        .find(|c| c.reference == "R1")
+        .unwrap();
+    let mut duplicate = c.pins[0].clone();
+    duplicate.net = "CONFLICT".into();
+    let num = duplicate.number.clone();
+    c.pins.push(duplicate);
+    for _ in 0..2 {
+        link_domains(&mut g, true);
+        assert_eq!(g.sync_issues, [pin_issue("R1", &num)]);
+        g.components
+            .iter_mut()
+            .find(|c| c.reference == "R1")
+            .unwrap()
+            .pins
+            .reverse();
+    }
+}

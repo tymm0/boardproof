@@ -158,7 +158,17 @@ impl Circuit {
             }
         }
         for (id, c, p) in self.pins {
-            g.components[c].pins[p].net = names[&sets.find_mut(id)].2.clone();
+            let root = sets.find_mut(id);
+            let (rank, _, name) = &names[&root];
+            let pin = &mut g.components[c].pins[p];
+            pin.net = name.clone();
+            pin.net_origin = Some(if *rank < 5 {
+                boardproof_ir::NetNameOrigin::Named
+            } else if counts[&root] == 1 {
+                boardproof_ir::NetNameOrigin::Unconnected
+            } else {
+                boardproof_ir::NetNameOrigin::Generated
+            });
         }
     }
 }
@@ -582,6 +592,7 @@ impl Decoder<'_> {
                             at: p,
                             no_connect: nc,
                             net: String::new(),
+                            net_origin: None,
                         });
                     }
                 }

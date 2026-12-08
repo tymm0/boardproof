@@ -155,6 +155,13 @@ pub struct Component {
     pub pins: Vec<Pin>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NetNameOrigin {
+    Named,
+    Generated,
+    Unconnected,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pin {
     pub number: String,
@@ -163,6 +170,8 @@ pub struct Pin {
     pub at: PointNm,
     pub no_connect: bool,
     pub net: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net_origin: Option<NetNameOrigin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -255,6 +264,9 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
         }
     }
     let mut expected = BTreeMap::new();
+    let mut conflicting = BTreeSet::new();
+    let mut generated = BTreeSet::new();
+    let mut unconnected = BTreeSet::new();
     let mut board_refs = BTreeMap::new();
     for (&fp, &selected) in &matches {
         let reference = g.components[selected].reference.clone();
@@ -273,7 +285,33 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
             if c.on_board {
                 board_refs.insert(fp, reference.clone());
                 for p in &c.pins {
-                    expected.insert((reference.clone(), p.number.clone()), Some(p.net.clone()));
+                    let key = (reference.clone(), p.number.clone());
+                    if expected
+                        .insert(key.clone(), Some(p.net.clone()))
+                        .is_some_and(|old| old.as_ref() != Some(&p.net))
+                    {
+                        conflicting.insert(key);
+                    }
+                    // Older serialized graphs have only the spelling. The reader
+                    // records provenance for new graphs, even for generated-looking labels.
+                    let origin = p.net_origin.unwrap_or_else(|| {
+                        if p.net.starts_with("unconnected-(") || p.net.is_empty() && p.no_connect {
+                            NetNameOrigin::Unconnected
+                        } else if p.net.starts_with("Net-(") {
+                            NetNameOrigin::Generated
+                        } else {
+                            NetNameOrigin::Named
+                        }
+                    });
+                    match origin {
+                        NetNameOrigin::Unconnected => {
+                            unconnected.insert(p.net.clone());
+                        }
+                        NetNameOrigin::Generated => {
+                            generated.insert(p.net.clone());
+                        }
+                        NetNameOrigin::Named => {}
+                    }
                 }
             }
         }
@@ -293,13 +331,18 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
                         .insert(key.clone(), p.net.clone())
                         .is_some_and(|old| old != p.net)
                     {
-                        issues.insert(SyncIssue::PinMismatch {
-                            reference: key.0,
-                            number: key.1,
-                        });
+                        conflicting.insert(key);
                     }
                 }
             }
+        }
+        for key in conflicting {
+            expected.remove(&key);
+            actual.remove(&key);
+            issues.insert(SyncIssue::PinMismatch {
+                reference: key.0,
+                number: key.1,
+            });
         }
         // A bijection between named equivalence classes tolerates generated net names
         // while detecting splits and shorts, including missing and extra pads.
@@ -318,9 +361,15 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
         let mut compared = BTreeMap::new();
         for key in expected.keys().chain(actual.keys()) {
             let equal = match (expected.get(key), actual.get(key)) {
-                (Some(Some(s)), Some(Some(p))) => *compared
-                    .entry((s, p))
-                    .or_insert_with(|| sch[s.as_str()] == pcb[p.as_str()]),
+                (Some(Some(s)), Some(Some(p))) => *compared.entry((s, p)).or_insert_with(|| {
+                    (s == p
+                        || generated.contains(s) && p.starts_with("Net-(")
+                        || unconnected.contains(s) && p.starts_with("unconnected-("))
+                        && sch[s.as_str()] == pcb[p.as_str()]
+                }),
+                (Some(Some(s)), Some(None)) => {
+                    unconnected.contains(s) && sch[s.as_str()].len() == 1
+                }
                 _ => false,
             };
             if !equal {
@@ -334,9 +383,7 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
         // annotations and per-net lookups share one key across both domains.
         let aliases: BTreeMap<_, _> = compared
             .into_iter()
-            .filter(|((s, p), equal)| {
-                *equal && s != p && (s.starts_with("Net-(") || s.starts_with("unconnected-("))
-            })
+            .filter(|((s, p), equal)| *equal && s != p)
             .map(|((s, p), _)| (s.as_str(), p.as_str()))
             .collect();
         for pin in g.components.iter_mut().flat_map(|c| &mut c.pins) {
