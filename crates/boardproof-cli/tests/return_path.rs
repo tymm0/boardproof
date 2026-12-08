@@ -473,3 +473,38 @@ fn narrow_physical_cuts_keep_their_return_detours() {
             .any(|d| d["subtype"] == "board_slot" && d["metrics"]["gap_length_mm"] == 0.65)
     );
 }
+
+#[test]
+fn lateral_margin_stops_at_the_endpoints_and_uses_each_covered_reference() {
+    let edge =
+        include_str!("../../../tests/fixtures/rp/rp001_boundary_interior_end_unref/edge.kicad_pcb");
+    let config = "[return_path]\nedge_proximity_margin_mm = 0.1";
+    let count = |s: &str| {
+        board_report(s, config, 0)["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["subtype"] == "pour_edge_proximity")
+            .count()
+    };
+    for (x, y, warn) in [
+        ("9", "2.9", 0),
+        ("9", "2.900001", 1),
+        ("10", "0", 0),
+        ("10.05", "0", 0),
+    ] {
+        let s = edge
+            .replace("(end 9 2.95)", &format!("(end {x} {y})"))
+            .replace("(start 1 2.95)", &format!("(start 1 {y})"));
+        assert_eq!(count(&s), warn);
+    }
+    let hole = r#"(via (at 5 2.95) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net "GND"))"#;
+    let drilled = format!("{}{hole})", edge.trim_end().strip_suffix(')').unwrap());
+    assert_eq!(count(&drilled), 1);
+    let domains =
+        include_str!("../../../tests/fixtures/rp/rp001_agnd_dgnd_domain_split/domains.kicad_pcb")
+            .replace("(xy 4 ", "(xy 5 ")
+            .replace("(xy 6 ", "(xy 5 ")
+            .replace("(start 1 0) (end 9 0)", "(start 4.95 -1) (end 4.95 1)");
+    assert_eq!(count(&domains), 1);
+}

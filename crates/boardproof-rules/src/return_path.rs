@@ -632,35 +632,38 @@ fn gap(
     Some(d)
 }
 
+fn lateral_corridor(a: P, b: P, margin: i64) -> Ring {
+    let scale = margin as f64 / distance(a, b);
+    let dx = libm::round((a.y as f64 - b.y as f64) * scale) as i64;
+    let dy = libm::round((b.x as f64 - a.x as f64) * scale) as i64;
+    let offset =
+        |p: P, sign: i64| P::new(p.x.saturating_add(sign * dx), p.y.saturating_add(sign * dy));
+    vec![offset(a, -1), offset(b, -1), offset(b, 1), offset(a, 1)]
+}
+
 /// Optional lateral edge warning for an otherwise covered centerline.
 fn near_edge(
     ctx: &AnalysisContext<'_>,
-    refs: &References,
     route: &Route<'_>,
     layer: &str,
     parts: &[Piece],
 ) -> Option<Diagnostic> {
     let margin = ctx.config.return_path.edge_proximity_margin_nm;
-    if margin <= 0 || parts.is_empty() || parts.iter().any(|p| p.reference.is_none()) {
+    if margin <= 0 {
         return None;
     }
     for p in parts {
-        let corridor = vec![capsule(p.a, p.b, margin as f64)];
-        let copper = ctx
-            .spatial
-            .query(layer, corridor.iter().flatten().copied())
-            .into_iter()
-            .filter(|&i| {
-                let s = &ctx.spatial.surfaces[i];
-                s.feature == Feature::Island
-                    && s.net.as_deref().is_some_and(|n| ground(n, ctx))
-                    && refs.grounded.contains(&refs.component[i])
-            })
-            .flat_map(|i| ctx.spatial.surfaces[i].region.iter().cloned())
-            .collect::<Region>();
-        if !boolean(&corridor, &copper, Boolean::Difference)
-            .ok()?
-            .is_empty()
+        let Some(reference) = p.reference else {
+            continue;
+        };
+        if p.a == p.b {
+            continue;
+        }
+        let corridor = lateral_corridor(p.a, p.b, margin);
+        // Each island is already the union of the connected fill on this net and layer.
+        let surface = &ctx.spatial.surfaces[reference];
+        if boolean(&[corridor], &surface.region, Boolean::Difference)
+            .is_ok_and(|outside| !outside.is_empty())
         {
             let mut d = diagnostic(
                 ctx,
@@ -870,7 +873,7 @@ fn project<'a>(
             parts.rotate_left(anchor);
         }
     }
-    let edge = near_edge(ctx, refs, &route, layer, &parts);
+    let edge = near_edge(ctx, &route, layer, &parts);
     let mut crossings = vec![];
     let mut start = 0;
     while start < parts.len() {
