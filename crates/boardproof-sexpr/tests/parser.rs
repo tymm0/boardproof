@@ -75,13 +75,34 @@ fn exact_decimal_boundaries() {
         ("+.000001000", 1),
         ("-0.000", 0),
         ("0001.", 1_000_000),
+        ("1e-05", 10),
+        ("1E-4", 100),
+        ("-2.5e-6", -3),
+        ("0.0000005", 1),
+        ("-0.000000500", -1),
+        ("0.035560000000000004", 35_560),
+        ("0.0355601", 35_560),
+        ("0.9999995", 1_000_000),
+        ("-0.000000499999", 0),
+        ("9223372036854.77580749", i64::MAX),
+        ("-9223372036854.77580849", i64::MIN),
+        ("000e999999999999999999999", 0),
+        ("9e-999999999999999999999", 0),
     ] {
         assert_eq!(parse_mm_to_nm(input), Ok(value));
     }
-    for input in ["", "+", ".", "-.", "1e-6", "NaN", "0.1.2", " 1", "--1"] {
+    for input in [
+        "", "+", ".", "-.", "1e", "e1", "1e-+", "1e2e0", "0e+?", "NaN", "0.1.2", " 1", "--1",
+    ] {
         assert_eq!(parse_mm_to_nm(input), Err(ParseError::InvalidDecimal));
     }
-    assert_eq!(parse_mm_to_nm(".0000001"), Err(ParseError::SubNanometer));
+    for input in [
+        "9223372036854.7758075",
+        "-9223372036854.7758085",
+        "1e999999999999999999999",
+    ] {
+        assert_eq!(parse_mm_to_nm(input), Err(ParseError::Overflow));
+    }
     assert_eq!(
         parse_mm_to_nm("-9223372036854.775809"),
         Err(ParseError::Overflow)
@@ -106,6 +127,8 @@ proptest! {
     #[test]
     fn coordinates_round_trip(n in any::<i64>()) {
         prop_assert_eq!(parse_mm_to_nm(&format_nm(n.into())), Ok(n));
+        prop_assert_eq!(parse_mm_to_nm(&format!("{n}e-6")), Ok(n));
+        prop_assert_eq!(parse_mm_to_nm(&format!("{n}00.0E-8")), Ok(n));
     }
 
     #[test]

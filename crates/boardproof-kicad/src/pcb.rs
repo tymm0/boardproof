@@ -388,14 +388,38 @@ mod tests {
     }
 
     #[test]
+    fn coordinate_spellings_preserve_an_editor_saved_routed_board() {
+        let original = include_str!(
+            "../../../tests/fixtures/compat/v01_same_board_kicad9_vs_10/kicad9/board.kicad_pcb"
+        );
+        let converted = original
+            .replace("(start 5 -0.4)", "(start 5E+0 -4e-1)")
+            .replace("(width 0.3)", "(width 0.2999995)")
+            .replace("(end 5 2.5)", "(end 500e-2 2.5000000000000004)");
+        let read = |source| decode(source, "board.kicad_pcb".into()).unwrap();
+        let graph = read(&converted);
+        assert_ne!(original, converted);
+        assert!(
+            graph
+                .tracks
+                .iter()
+                .any(|t| t.start.y == -400_000 && t.width_nm == 300_000 && t.end.y == 2_500_000)
+        );
+        assert_eq!(
+            serde_json::to_value(graph).unwrap(),
+            serde_json::to_value(read(original)).unwrap()
+        );
+    }
+
+    #[test]
     fn rejects_extra_roots_unknown_net_numbers_and_invalid_coordinates() {
         let base = "(kicad_pcb (version 20241229) (segment (start 0 0) (end 1 1) (width 1) (layer F.Cu) (net 8)))";
         for (board, message) in [
             (base.to_owned(), "unknown net ID 8"),
             (
-                base.replace("(start 0 0)", "(start 0.0000001 0)")
+                base.replace("(start 0 0)", "(start 0.1e- 0)")
                     .replace("(net 8)", "(net 0)"),
-                "exact number of nanometers",
+                "decimal",
             ),
             (format!("{base} ()"), "expression after board"),
             ("(kicad_sch)".to_owned(), "expected (kicad_pcb"),
