@@ -95,8 +95,16 @@ pub(super) fn build(g: &DesignGraph, index: &SpatialIndex) -> BTreeMap<String, C
         let net = nets.entry(name.to_owned()).or_default();
         if let Feature::Track(t) = s.feature {
             let path = &index.centerlines[t];
-            station(t, closest(path, path[0]), &mut stations, net);
-            station(t, closest(path, *path.last().unwrap()), &mut stations, net);
+            let first = station(t, closest(path, path[0]), &mut stations, net);
+            if path.len() > 1 && path.first() == path.last() {
+                let length: f64 = path.windows(2).map(|w| distance(w[0], w[1])).sum();
+                stations
+                    .entry(t)
+                    .or_default()
+                    .insert(libm::round(length) as i64, first);
+            } else {
+                station(t, closest(path, *path.last().unwrap()), &mut stations, net);
+            }
         } else {
             let node = match s.feature {
                 Feature::Pad(p) => net.add_node(CopperNode::Pad(p)),

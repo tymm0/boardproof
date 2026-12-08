@@ -80,6 +80,13 @@ pub fn distance(a: P, b: P) -> f64 {
 /// The inscribed angle at B determines the length of the circular arc
 /// A–B–C, including major arcs. Degenerate triples follow the saved polyline.
 pub fn arc_length(a: P, b: P, c: P) -> f64 {
+    if a == c {
+        return PI
+            * libm::hypot(
+                (i128::from(b.x) - i128::from(a.x)) as f64,
+                (i128::from(b.y) - i128::from(a.y)) as f64,
+            );
+    }
     let cross = (orient(a, b, c) as f64).abs();
     if cross == 0.0 {
         return distance(a, b) + distance(b, c);
@@ -161,11 +168,34 @@ pub fn arc_with_error(start: P, mid: P, end: P, error_nm: i64) -> Result<Ring, &
             return Err("arc extent exceeds integer clipping range");
         }
     }
-    let (ax, ay) = (mid.x as f64 - start.x as f64, mid.y as f64 - start.y as f64);
+    let (ax, ay) = ((mid.x - start.x) as f64, (mid.y - start.y) as f64);
+    if start == end && start != mid {
+        let diameter = libm::hypot(ax, ay);
+        if diameter > i32::MAX as f64 {
+            return Err("arc extent exceeds integer clipping range");
+        }
+        let angle = libm::atan2(-ay, -ax);
+        let mut out = vec![start];
+        for (from, endpoint) in [(angle, mid), (angle + PI, end)] {
+            let half =
+                circular_points_with_error(ax / 2., ay / 2., diameter / 2., from, PI, error_nm);
+            for p in &half[1..half.len() - 1] {
+                out.push(P::new(
+                    start.x.checked_add(p.x).ok_or("arc coordinate overflow")?,
+                    start.y.checked_add(p.y).ok_or("arc coordinate overflow")?,
+                ));
+            }
+            out.push(endpoint);
+        }
+        out.dedup();
+        return Ok(out);
+    }
     let (bx, by) = (end.x as f64 - start.x as f64, end.y as f64 - start.y as f64);
     let cross = orient(start, mid, end) as f64;
     if cross == 0.0 {
-        return Ok(vec![start, mid, end]);
+        let mut line = vec![start, mid, end];
+        line.dedup();
+        return Ok(line);
     }
     let (aa, bb) = (ax * ax + ay * ay, bx * bx + by * by);
     let (x, y) = (
