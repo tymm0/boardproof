@@ -384,7 +384,7 @@ fn abutting_net_tie_exempts_only_a_route_landing_on_its_own_pad() {
 }
 
 #[test]
-fn native_rotated_0402_fills_distinguish_solid_lands_from_spokes() {
+fn native_0201_and_rotated_0402_fills_distinguish_solid_lands_from_spokes() {
     let native = include_str!(
         "../../../tests/fixtures/dfm/dfm010_0402_tombstone/native_connections.kicad_pcb"
     );
@@ -407,8 +407,8 @@ fn native_rotated_0402_fills_distinguish_solid_lands_from_spokes() {
         })
         .collect();
     refs.sort_unstable();
-    refs.retain(|r| matches!(*r, "R3" | "R4"));
-    assert_eq!(refs, ["R3"]);
+    // R1 and R2 each have two extra paste-only stencil apertures.
+    assert_eq!(refs, ["R1", "R3"]);
 }
 
 #[test]

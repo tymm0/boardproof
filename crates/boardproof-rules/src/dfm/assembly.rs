@@ -425,7 +425,12 @@ fn passives(c: &mut Check<'_, '_>) {
     let span = cfg.and_then(|r| r.max_package_span_mm).unwrap_or(2.4) * 1e6;
     let ratio = cfg.and_then(|r| r.max_copper_width_ratio).unwrap_or(3.0);
     let mut pads = BTreeMap::<usize, Vec<usize>>::new();
-    for (i, p) in g.pads.iter().enumerate() {
+    for (i, p) in g
+        .pads
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| !p.layers.is_empty())
+    {
         pads.entry(p.footprint).or_default().push(i)
     }
     let surfaces: BTreeMap<_, _> = c
