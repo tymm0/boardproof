@@ -183,7 +183,135 @@ fn diameter(adj: &Adj, pads: &[usize], sweeps: u32, over: impl Fn(f64) -> bool) 
     best
 }
 
-pub(super) fn check(c: &Rail<'_, '_>, net: &Network) -> Vec<Diagnostic> {
+enum SheetBudget {
+    Exceeded(f64),
+    Within,
+    Unresolved,
+}
+
+/// The ambient, shorted-sheet network gives a lower bound by Rayleigh monotonicity.
+/// Any trial voltage gives R >= (Vs - Vt)^2 / dissipated power, even with residual error.
+fn cold_lower(
+    net: &Network,
+    ideal: &UnionFind<usize>,
+    source: usize,
+    load: usize,
+    ambient: f64,
+) -> f64 {
+    let (s, t) = (ideal.find(source), ideal.find(load));
+    if s == t {
+        return 0.0;
+    }
+    let mut rs = vec![];
+    for e in &net.links {
+        let [a, b] = e.ends.map(|n| ideal.find(n));
+        if a != b {
+            rs.push(Resistor {
+                a,
+                b,
+                ohms: physics::resistance(e.length, e.area, ambient),
+            });
+        }
+    }
+    let v = potentials(net.nodes, &rs, s, t).unwrap_or_else(|| {
+        let mut trial = vec![0.0; net.nodes];
+        trial[s] = 1.0;
+        trial
+    });
+    let power = rs
+        .iter()
+        .map(|r| (v[r.a] - v[r.b]).powi(2) / r.ohms)
+        .sum::<f64>();
+    let energy_bound = if power > 0.0 {
+        (v[s] - v[t]).powi(2) / power
+    } else {
+        0.0
+    };
+    // Series bridges also certify a bound if the iterative solve exhausted its budget.
+    let mut counts = vec![topology::Counts::default(); net.nodes];
+    counts[s].add_role(Terminal::Source);
+    counts[t].add_role(Terminal::Load);
+    let pairs = rs.iter().map(|r| [r.a, r.b]).collect::<Vec<_>>();
+    let bridges = topology::modes(&counts, &pairs)
+        .into_iter()
+        .zip(&rs)
+        .filter(|(mode, _)| *mode == topology::Mode::Series)
+        .map(|(_, r)| r.ohms)
+        .sum();
+    energy_bound.max(bridges)
+}
+
+fn sheet_budget(
+    net: &Network,
+    ideal: &UnionFind<usize>,
+    routed: impl Fn() -> Network,
+    c: &Rail<'_, '_>,
+    known_pair: bool,
+    over: impl Fn(f64) -> bool,
+) -> SheetBudget {
+    let (Some(source), Some(load)) = (
+        net.pads.iter().find(|p| p.2 == Terminal::Source),
+        net.pads.iter().find(|p| p.2 == Terminal::Load),
+    ) else {
+        return SheetBudget::Unresolved;
+    };
+    // Shorting all supplies together and all loads together minimizes dissipation
+    // for any allocation of the specified total current across these terminals.
+    let mut optimistic = ideal.clone();
+    for &(node, _, role) in &net.pads {
+        match role {
+            Terminal::Source => {
+                optimistic.union(node, source.0);
+            }
+            Terminal::Load => {
+                optimistic.union(node, load.0);
+            }
+            _ => {}
+        }
+    }
+    let ambient = c.ctx.config.ambient_temp_c;
+    let lower = cold_lower(net, &optimistic, source.0, load.0, ambient);
+    if over(lower) {
+        return SheetBudget::Exceeded(lower);
+    }
+    if !known_pair {
+        return SheetBudget::Unresolved;
+    }
+    // Removing sheet paths and applying the entire current to every resistor on
+    // a remaining path bounds the hot resistance from above.
+    let routed = routed();
+    let mut adj = vec![vec![]; routed.nodes];
+    let amps = c.current.unwrap();
+    for e in &routed.links {
+        let [a, b] = e.ends;
+        let hot = ambient + physics::rise(e.area, e.k, amps);
+        let weight = libm::ceil(physics::resistance(e.length, e.area, hot) * 1e12) as u64;
+        adj[a].push((b, weight));
+        adj[b].push((a, weight));
+    }
+    let starts = routed
+        .pads
+        .iter()
+        .filter(|p| p.2 == Terminal::Source)
+        .map(|p| p.0)
+        .collect::<Vec<_>>();
+    let d = shortest(&adj, &starts);
+    if routed
+        .pads
+        .iter()
+        .any(|p| p.2 == Terminal::Load && d[p.0] != u64::MAX && !over(d[p.0] as f64 * 1e-12))
+    {
+        SheetBudget::Within
+    } else {
+        SheetBudget::Unresolved
+    }
+}
+
+pub(super) fn check(
+    c: &Rail<'_, '_>,
+    net: &Network,
+    routed: impl Fn() -> Network,
+) -> Vec<Diagnostic> {
     if net.pads.len() < 2 {
         return vec![];
     }
@@ -281,33 +409,78 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network) -> Vec<Diagnostic> {
     let mut out = vec![];
     for (group, pads) in terminals {
         if let Some(ends) = endpoints.get(&group).filter(|p| p.len() >= 2) {
-            let pad = &c.ctx.graph.pads[*ends.first().unwrap()];
+            let mut ends = ends.iter().copied().collect::<Vec<_>>();
+            ends.sort_by_key(|&p| pad_key(p));
+            let pad = &graph.pads[ends[0]];
             let refs = ends
                 .iter()
-                .map(|&p| {
-                    c.ctx.graph.footprints[c.ctx.graph.pads[p].footprint]
-                        .reference
-                        .clone()
-                })
-                .collect();
+                .map(|&p| graph.footprints[graph.pads[p].footprint].reference.clone())
+                .collect::<BTreeSet<_>>();
+            if refs.len() < 2 {
+                continue;
+            }
+            let budget = if primary_groups.len() == 1 {
+                sheet_budget(net, &ideal, &routed, c, known_pair, over)
+            } else {
+                SheetBudget::Unresolved
+            };
+            let (mode, severity, confidence, lower) = match budget {
+                SheetBudget::Within => continue,
+                SheetBudget::Exceeded(r) => (
+                    "sheet_resistance_lower_bound",
+                    Severity::Warning,
+                    Confidence::High,
+                    Some(r),
+                ),
+                SheetBudget::Unresolved => (
+                    "unmodeled_sheet_resistance",
+                    Severity::Info,
+                    Confidence::Medium,
+                    None,
+                ),
+            };
             let mut d = c.finding(
                 "THM-002",
-                "unmodeled_sheet_resistance",
+                mode,
                 "board",
                 Some(pad.center),
-                refs,
-                Severity::Info,
-                Confidence::Medium,
+                refs.into_iter().collect(),
+                severity,
+                confidence,
             );
             d.location.line = pad.source_line;
-            d.message = format!(
-                "The resistance between terminals on {} depends on extended copper whose sheet resistance is unresolved.",
-                c.name
-            );
-            d.metrics.insert(
-                "resistance_mode".into(),
-                MetricValue::Text("unmodeled_sheet_resistance".into()),
-            );
+            d.message = if let Some(r) = lower {
+                let mv = physics::quant(r, 1e6) as f64 * current / 1000.0;
+                number(&mut d, "resistance_lower_bound_mohm", r * 1000.0);
+                number(&mut d, "voltage_drop_mv", mv);
+                if let Some(v) = c.voltage.filter(|&v| v > 0.0) {
+                    number(&mut d, "voltage_drop_pct", mv / (10.0 * v));
+                }
+                format!(
+                    "{} exceeds its voltage-drop budget even with ideal pours. The modeled copper alone drops at least {mv:.3} mV at {current} A.",
+                    c.name
+                )
+            } else {
+                format!(
+                    "The resistance between terminals on {} depends on extended copper whose sheet resistance is unresolved.",
+                    c.name
+                )
+            };
+            number(&mut d, "current_a", current);
+            d.metrics
+                .insert("resistance_mode".into(), MetricValue::Text(mode.into()));
+            d.kicad_uuids = ends
+                .iter()
+                .filter_map(|&p| graph.pads[p].uuid.clone())
+                .collect();
+            let keys = ends
+                .iter()
+                .map(|&p| {
+                    let (reference, number, center, _) = pad_key(p);
+                    format!("{reference}.{number}@{},{}", center.x, center.y)
+                })
+                .collect::<Vec<_>>();
+            identify(&mut d, &keys);
             out.push(d);
             continue;
         }

@@ -143,12 +143,18 @@ pub(super) struct Network {
     pub nodes: usize,
     pub unmodeled_joints: BTreeSet<usize>,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sheets {
+    Contract,
+    Omit,
+}
 impl Network {
     pub fn build(
         ctx: &AnalysisContext<'_>,
         raw: &CopperGraph,
         term: &Terminals<'_>,
         sources: &[String],
+        sheets: Sheets,
     ) -> Self {
         // Regions wholly inside the union of routed copper add no sheet conductance.
         // Other extended surfaces establish connectivity but have no sheet-resistance model.
@@ -158,6 +164,9 @@ impl Network {
             let CopperNode::Surface(id) = raw[n] else {
                 continue;
             };
+            if sheets == Sheets::Omit {
+                continue;
+            }
             let s = &ctx.spatial.surfaces[id];
             let copper = ctx
                 .spatial
@@ -397,7 +406,7 @@ impl Counts {
             loads: self.loads - b.loads,
         }
     }
-    fn add_role(&mut self, r: Terminal) {
+    pub(super) fn add_role(&mut self, r: Terminal) {
         match r {
             Terminal::Source => self.sources += 1,
             Terminal::Load | Terminal::Connector => self.loads += 1,

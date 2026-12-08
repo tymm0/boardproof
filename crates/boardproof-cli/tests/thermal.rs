@@ -362,6 +362,58 @@ const COINCIDENT: &str =
     include_str!("../../../tests/fixtures/thm/thm002_coincident_pour/coincident.kicad_pcb");
 
 #[test]
+fn a_local_pour_preserves_proven_drop_and_only_unresolved_budgets_get_an_advisory() {
+    let wide = include_str!("../../../tests/fixtures/thm/thm002_coincident_pour/wider.kicad_pcb");
+    let local = |from: usize| wide.replace("(xy 0 ", &format!("(xy {from} "));
+    let cfg = "[thermal]\nmax_ir_drop_mv=100";
+    let findings =
+        |board: &str, cfg: &str| board_report(board, "THM-002", cfg)["diagnostics"].clone();
+    let report = findings(&local(18), cfg);
+    let d = &report[0];
+    assert_eq!(d["subtype"], "sheet_resistance_lower_bound");
+    assert_eq!(d["severity"], "warning");
+    assert_eq!(d["confidence"], "high");
+    assert_eq!(d["metrics"]["current_a"], 2.0);
+    let lower = d["metrics"]["resistance_lower_bound_mohm"]
+        .as_f64()
+        .unwrap();
+    assert!((58.0..62.0).contains(&lower));
+    assert_eq!(d["refs"], json!(["J1", "U1"]));
+    assert_eq!(
+        findings(&local(12), cfg)[0]["subtype"],
+        "unmodeled_sheet_resistance"
+    );
+    let second = r#"(footprint "Motor:Motor" (at 90 0) (layer "F.Cu") (property "Reference" "M2")
+        (pad "1" smd rect (at 0 0) (size 0.6 0.6) (layers "F.Cu") (net "PWR_2A")))"#;
+    let branched = format!(
+        "{} {second})",
+        local(18).trim_end().strip_suffix(')').unwrap()
+    );
+    assert_eq!(
+        findings(&branched, cfg)[0]["subtype"],
+        "sheet_resistance_lower_bound"
+    );
+    let volts = "[thermal]\nmax_ir_drop_mv=2000\nmax_ir_drop_percent=3\n[nets.PWR_2A]\nvoltage_v=1";
+    assert_eq!(
+        findings(&local(12), volts)[0]["subtype"],
+        "sheet_resistance_lower_bound"
+    );
+    assert_eq!(findings(wide, "[thermal]\nmax_ir_drop_mv=1500"), json!([]));
+    let alone = wide
+        .replace(
+            r#"(net "PWR_2A")))
+  (footprint "Test:U1" (layer "F.Cu") (at 100 0) (property "Reference" "U1")
+    (pad "1" smd rect (at 0 0)"#,
+            r#"(net "PWR_2A"))
+    (pad "2" smd rect (at 100 0)"#,
+        )
+        .replace("Test:J1", "Package_SO:IC")
+        .replace(r#""J1""#, r#""U1""#);
+    assert!(!alone.contains("Test:U1"));
+    assert_eq!(findings(&alone, cfg), json!([]));
+}
+
+#[test]
 fn coincident_fill_is_redundant_across_straight_and_curved_track_surfaces() {
     let route = r#"(segment (start 0 0) (end 100 0) (width 0.15) (layer "F.Cu") (net "PWR_2A"))"#;
     let part = |a: usize, b: usize| {

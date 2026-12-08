@@ -216,7 +216,8 @@ impl VerificationEngine for ThermalEngine {
                 .nets
                 .get(name)
                 .map_or(&[][..], |n| n.source_refs.as_slice());
-            let net = topology::Network::build(ctx, raw, &terms, sources);
+            let network = |sheets| topology::Network::build(ctx, raw, &terms, sources, sheets);
+            let net = network(topology::Sheets::Contract);
             if c.enabled("THM-001") || c.enabled("THM-003") {
                 let modes = topology::modes(
                     &net.counts(),
@@ -226,7 +227,7 @@ impl VerificationEngine for ThermalEngine {
             }
             if c.current.is_some_and(|i| i > 0.0) {
                 if c.enabled("THM-002") {
-                    out.extend(drop::check(&c, &net))
+                    out.extend(drop::check(&c, &net, || network(topology::Sheets::Omit)))
                 }
                 if c.enabled("THM-004") {
                     out.extend(vias::check(&c, &net))

@@ -187,6 +187,7 @@ expression: results
         "PWR_2A"
       ],
       {
+        "current_a": 2.0,
         "resistance_mode": "unmodeled_sheet_resistance"
       }
     ]
