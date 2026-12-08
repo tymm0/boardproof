@@ -27,6 +27,42 @@ pub(super) fn syntax_error(path: &Path, source: ParseError) -> Error {
         source,
     }
 }
+
+pub(super) struct SheetDirectory<'a> {
+    directory: &'a Path,
+    canonical: PathBuf,
+}
+
+fn canonicalize(path: &Path) -> Result<PathBuf, Error> {
+    fs::canonicalize(path).map_err(|source| Error::Io {
+        path: path.to_owned(),
+        source,
+    })
+}
+
+impl<'a> SheetDirectory<'a> {
+    fn new(directory: &'a Path) -> Result<Self, Error> {
+        let canonical = canonicalize(if directory.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            directory
+        })?;
+        Ok(Self {
+            directory,
+            canonical,
+        })
+    }
+
+    /// Resolve the identity used for reads and the spelling used in diagnostics.
+    pub(super) fn resolve(&self, file: &Path) -> Result<(PathBuf, PathBuf), Error> {
+        let canonical = canonicalize(file)?;
+        let local = canonical
+            .strip_prefix(&self.canonical)
+            .map_err(|_| Error::SheetOutsideProject { path: file.into() })?;
+        let display = self.directory.join(local);
+        Ok((canonical, display))
+    }
+}
 fn entry(target: &Path) -> Result<PathBuf, Error> {
     if !target.try_exists().map_err(|source| Error::Io {
         path: target.into(),
@@ -261,11 +297,12 @@ pub fn load_design(
             })?
     };
     if mode != LoadMode::Board {
+        let directory = SheetDirectory::new(dir)?;
         let mut roots = BTreeMap::new();
         for row in items(project.pointer("/schematic/top_level_sheets")) {
             if let Some(f) = row.get("filename").and_then(Value::as_str) {
                 roots.insert(
-                    dir.join(f),
+                    directory.resolve(&dir.join(f))?.1,
                     row.get("name")
                         .and_then(Value::as_str)
                         .unwrap_or("")
@@ -275,9 +312,10 @@ pub fn load_design(
         }
         let main = sibling("kicad_sch");
         if main.is_file() {
-            roots.insert(main, String::new());
+            roots.insert(directory.resolve(&main)?.1, String::new());
         }
         schematic::load(
+            &directory,
             roots,
             file.file_stem().and_then(|s| s.to_str()).unwrap_or(""),
             has_board,

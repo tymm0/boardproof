@@ -35,6 +35,8 @@ pub enum KicadLoadError {
         /// Missing path provided by the caller.
         path: PathBuf,
     },
+    #[error("schematic sheet is outside the project directory: {}", path.display())]
+    SheetOutsideProject { path: PathBuf },
     /// The target path is not a recognized KiCad file or project directory.
     #[error("unsupported target file (expected .kicad_pro, .kicad_pcb, .kicad_sch, or directory): {}", path.display())]
     UnsupportedTarget {

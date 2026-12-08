@@ -1,6 +1,6 @@
 use crate::{
     KicadLoadError, normalize_posix_path,
-    project::{read, syntax_error},
+    project::{SheetDirectory, read, syntax_error},
     syntax::*,
 };
 use boardproof_ir::{Component, ComponentRole, DesignGraph, EngineeringValue, Pin, PointNm as P};
@@ -732,6 +732,7 @@ impl Decoder<'_> {
 }
 
 pub(super) fn load(
+    directory: &SheetDirectory<'_>,
     roots: BTreeMap<PathBuf, String>,
     project: &str,
     board: bool,
@@ -757,17 +758,19 @@ pub(super) fn load(
     // Bus aliases may be declared on a different root or child. Cache unique
     // files before instantiation so every instance sees the same dictionary.
     let mut sources = BTreeMap::new();
+    let mut resolved = BTreeMap::new();
     let mut pending: Vec<_> = todo.iter().map(|s| s.file.clone()).collect();
     let mut aliases = g.settings.bus_aliases.clone();
-    while let Some(file) = pending.pop() {
-        let canonical = std::fs::canonicalize(&file).map_err(|source| KicadLoadError::Io {
-            path: file.clone(),
-            source,
-        })?;
+    while let Some(reference) = pending.pop() {
+        if resolved.contains_key(&reference) {
+            continue;
+        }
+        let (canonical, file) = directory.resolve(&reference)?;
+        resolved.insert(reference, (canonical.clone(), file.clone()));
         if sources.contains_key(&canonical) {
             continue;
         }
-        let source = read(&file)?;
+        let source = read(&canonical)?;
         let doc = parse(&source).map_err(|e| syntax_error(&file, e))?;
         if let Some(root) = doc.roots().next() {
             for n in root.children() {
@@ -803,20 +806,17 @@ pub(super) fn load(
     let mut c = Circuit::default();
     let mut files = BTreeSet::new();
     while let Some(mut sheet) = todo.pop() {
-        let file = sheet.file.clone();
-        let canonical = std::fs::canonicalize(&file).map_err(|source| KicadLoadError::Io {
-            path: file.clone(),
-            source,
-        })?;
-        if sheet.ancestors.contains(&canonical) {
+        let (canonical, file) = &resolved[&sheet.file];
+        sheet.file = file.clone();
+        if sheet.ancestors.contains(canonical) {
             return Err(syntax_error(
-                &file,
+                file,
                 ParseError::at(Span::new(1, 1, 0), "circular sheet reference"),
             ));
         }
-        let doc = &documents[&canonical];
-        sheet.ancestors.push(canonical);
-        files.insert(normalize_posix_path(&file));
+        let doc = &documents[canonical];
+        sheet.ancestors.push(canonical.clone());
+        files.insert(normalize_posix_path(file));
         Decoder {
             c: &mut c,
             g,
@@ -825,7 +825,7 @@ pub(super) fn load(
             board,
         }
         .sheet(doc, sheet, &mut todo)
-        .map_err(|e| syntax_error(&file, e))?;
+        .map_err(|e| syntax_error(file, e))?;
     }
     g.schematic_files = files.into_iter().collect();
     c.finish(g);
