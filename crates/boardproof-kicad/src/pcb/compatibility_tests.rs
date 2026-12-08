@@ -158,3 +158,38 @@ fn silk_height_and_advance_follow_native_font_axes() {
     );
     assert_eq!(ink.text_height_nm, Some(1_200_000));
 }
+
+#[test]
+fn padstack_modes_select_only_their_active_pad_and_via_geometry() {
+    let board = include_str!(
+        "../../../../tests/fixtures/compat/kicad9_zones_and_teardrops/board.kicad_pcb"
+    );
+    let normal = board
+        .replace("mode front_inner_back", "mode normal")
+        .replace("mode custom", "mode normal");
+    let g = decode(&normal, String::new()).unwrap();
+    let pad = &g.pads[0];
+    for layer in ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"] {
+        let geometry = pad.geometry_on(layer).unwrap();
+        assert_eq!(
+            (geometry.shape.as_str(), geometry.offset_nm.x),
+            ("rect", 200_000)
+        );
+    }
+    assert_eq!(pad.drill_size_nm, PointNm::new(500_000, 500_000));
+    assert_eq!(g.vias[0].drill_nm, 300_000);
+    assert!(g.vias[0].layer_diameters.is_empty());
+    let stale = board
+        .replace(
+            "(layer \"Inner\"",
+            "(layer \"In2.Cu\" (shape rect) (size 0.4 0.4)) (layer \"Inner\"",
+        )
+        .replace(
+            "(mode custom)",
+            "(mode custom) (layer \"Inner\" (size 0.2))",
+        );
+    let active = decode(&stale, String::new()).unwrap();
+    assert_eq!(active.pads[0].geometry_on("In2.Cu").unwrap().shape, "oval");
+    assert_eq!(active.vias[0].layer_diameters["In2.Cu"], 700_000);
+    assert!(!active.vias[0].layer_diameters.contains_key("In1.Cu"));
+}

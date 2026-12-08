@@ -529,12 +529,18 @@ fn stack_layers<'d, 'a>(
 ) -> Result<BTreeMap<String, Node<'d, 'a>>> {
     let mut result = BTreeMap::new();
     if let Some(stack) = child(n, "padstack") {
+        let mode = value(stack, "mode");
+        if mode == Some("normal") {
+            return Ok(result);
+        }
         for row in stack.children().filter(|v| v.is_list("layer")) {
             let key = text_arg(row, 0)?;
-            for layer in layers
-                .iter()
-                .filter(|l| *l == key || (key == "Inner" && l.starts_with("In")))
-            {
+            if mode == Some("front_inner_back") && !matches!(key, "F.Cu" | "Inner" | "B.Cu") {
+                continue;
+            }
+            for layer in layers.iter().filter(|l| {
+                *l == key || (mode != Some("custom") && key == "Inner" && l.starts_with("In"))
+            }) {
                 result.insert(layer.clone(), row);
             }
         }
