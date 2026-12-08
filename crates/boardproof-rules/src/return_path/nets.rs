@@ -315,7 +315,12 @@ struct Measurement {
     lengths: (i64, i64),
 }
 /// Contract physical junctions and barrels, then require one connected open chain of tracks.
-fn standalone_path(graph: &boardproof_ir::CopperGraph) -> bool {
+fn track_degrees(
+    graph: &boardproof_ir::CopperGraph,
+) -> Option<(
+    petgraph::unionfind::UnionFind<usize>,
+    BTreeMap<usize, usize>,
+)> {
     use petgraph::{unionfind::UnionFind, visit::EdgeRef};
     let mut joints = UnionFind::new(graph.node_count());
     for edge in graph.edge_references() {
@@ -334,12 +339,38 @@ fn standalone_path(graph: &boardproof_ir::CopperGraph) -> bool {
             joints.find(edge.target().index()),
         );
         if !components.union(a, b) {
-            return false;
+            return None;
         }
         *degrees.entry(a).or_insert(0) += 1;
         *degrees.entry(b).or_insert(0) += 1;
     }
-    degrees.values().all(|&d| d <= 2) && degrees.values().filter(|&&d| d == 1).count() == 2
+    Some((joints, degrees))
+}
+fn standalone_path(graph: &boardproof_ir::CopperGraph) -> bool {
+    track_degrees(graph).is_some_and(|(_, degrees)| {
+        degrees.values().all(|&d| d <= 2) && degrees.values().filter(|&&d| d == 1).count() == 2
+    })
+}
+
+// On a bidirectional bus, identify the same two physical endpoints on both
+// legs. A protection tap is interior and dangling copper has no terminal.
+fn terminal_ends(graph: &boardproof_ir::CopperGraph, leg: &Leg<'_>) -> Option<[usize; 2]> {
+    let (joints, degrees) = track_degrees(graph)?;
+    let mut ends = Vec::new();
+    for (&fp, pads) in &leg.terminals {
+        let roots: BTreeSet<_> = pads
+            .iter()
+            .map(|p| joints.find(p.index()))
+            .filter(|root| degrees.contains_key(root))
+            .collect();
+        if roots.len() > 1 {
+            return None;
+        }
+        if roots.first().is_some_and(|r| degrees[r] == 1) {
+            ends.push(fp);
+        }
+    }
+    ends.try_into().ok()
 }
 
 fn measurements(
@@ -370,10 +401,27 @@ fn measurements(
             lengths: (pos.length_nm, neg.length_nm),
         }];
     }
+    let common_drivers: Vec<_> = pos.drivers.intersection(&neg.drivers).copied().collect();
+    let inferred;
+    let shared = if shared.len() > 2 && common_drivers.is_empty() {
+        let (Some(p), Some(n)) = (
+            terminal_ends(&ctx.spatial.physical_nets[&pair.pos], pos),
+            terminal_ends(&ctx.spatial.physical_nets[&pair.neg], neg),
+        ) else {
+            return vec![];
+        };
+        if p != n {
+            return vec![];
+        }
+        inferred = p;
+        &inferred[..]
+    } else {
+        shared
+    };
     let sources: Vec<_> = if let [first, _] = shared {
         vec![*first]
     } else {
-        pos.drivers.intersection(&neg.drivers).copied().collect()
+        common_drivers
     };
     let mut result = vec![];
     for source in sources {

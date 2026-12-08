@@ -107,6 +107,86 @@ fn uncached_teardrop_preserves_reference_checks_and_ordinary_fill_warnings() {
 }
 
 #[test]
+fn unmatched_series_resistors_and_ambiguous_bidirectional_branches_do_not_define_endpoints() {
+    let native = include_str!("../../../tests/fixtures/ee/ee004_clamp_at_port/main.kicad_pcb");
+    let routed = native
+        .replace("(at 8 2)", "(at 12 2)")
+        .replace("(end 8 2)", "(end 12 2)");
+    let cfg = "[rules.\"RP-001\"]\nenabled=false\n[rules.\"RP-002\"]\nenabled=false\n[rules.\"RP-003\"]\nenabled=false";
+    let tee = r#"(segment (start 4 0) (end 4 -2) (width 0.1) (layer "F.Cu") (net "DP"))
+        (segment (start 4 2) (end 4 5) (width 0.1) (layer "F.Cu") (net "DM"))
+        (footprint "CAN:Transceiver" (at 4 0) (layer "F.Cu") (property "Reference" "U2")
+        (pad "1" smd rect (at 0 -2) (size 0.2 0.2) (layers "F.Cu") (net "DP"))
+        (pad "2" smd rect (at 0 5) (size 0.2 0.2) (layers "F.Cu") (net "DM")))"#;
+    let branched = format!("{}{tee})", routed.trim_end().strip_suffix(')').unwrap());
+    assert_eq!(board_report(&branched, cfg, 0)["diagnostics"], json!([]));
+    let mut terminated = routed.trim_end().strip_suffix(')').unwrap().to_owned();
+    for (name, reference, y, end) in [("DP", "R1", 0, 8), ("DM", "R2", 2, 12)] {
+        terminated = terminated
+            .replace(&format!("(end {end} {y})"), &format!("(end 4 {y})"))
+            .replace(
+                &format!("(at {end} {y}) (size 0.2 0.2) (layers \"F.Cu\") (net \"{name}\")"),
+                &format!("(at {end} {y}) (size 0.2 0.2) (layers \"F.Cu\") (net \"MCU_{name}\")"),
+            );
+        terminated.push_str(&format!(r#"(footprint "Resistor:R_0402" (at 4 {y}) (layer "F.Cu") (property "Reference" "{reference}") (property "Value" "22")
+            (pad "1" smd rect (at 0 0) (size 0.2 0.2) (layers "F.Cu") (net "{name}"))
+            (pad "2" smd rect (at 1 0) (size 0.2 0.2) (layers "F.Cu") (net "MCU_{name}")))
+            (segment (start 5 {y}) (end {end} {y}) (width 0.1) (layer "F.Cu") (net "MCU_{name}"))"#));
+    }
+    terminated.push(')');
+    assert_eq!(board_report(&terminated, cfg, 0)["diagnostics"], json!([]));
+}
+
+#[test]
+fn bidirectional_usb_pair_measures_connector_to_mcu_through_the_protection_tap() {
+    let native = include_str!("../../../tests/fixtures/ee/ee004_clamp_at_port/main.kicad_pcb");
+    let sch = include_str!("../../../tests/fixtures/ee/ee004_clamp_at_port/main.kicad_sch")
+        .replace("(pin input line", "(pin bidirectional line");
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("main.kicad_sch"), sch).unwrap();
+    std::fs::write(dir.path().join("main.kicad_pro"), "{}").unwrap();
+    for (x, count) in [("10.5", 0), ("10.500001", 1)] {
+        let moved = native
+            .replace("(at 8 2)", &format!("(at {x} 2)"))
+            .replace("(end 8 2)", &format!("(end {x} 2)"))
+            .replace("(pintype \"input\")", "(pintype \"bidirectional\")");
+        for stub in [false, true] {
+            let board = if stub {
+                moved.replacen("(segment",r#"(segment (start 1 2) (end 1 5) (width 0.1) (layer "F.Cu") (net "DM")) (segment"#,1)
+            } else {
+                moved.clone()
+            };
+            std::fs::write(dir.path().join("main.kicad_pcb"), board).unwrap();
+            for pcb_only in [false, true] {
+                let mut cmd = Command::new(env!("CARGO_BIN_EXE_boardproof"));
+                cmd.current_dir(dir.path()).args([
+                    "check",
+                    "main.kicad_pro",
+                    "--format",
+                    "json",
+                    "--engines",
+                    "rp",
+                    "--disable-rule",
+                    "RP-001,RP-002,RP-003",
+                ]);
+                if pcb_only {
+                    cmd.arg("--pcb-only");
+                }
+                let r = cmd.output().unwrap();
+                assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+                let r = common::checked_report(&r.stdout);
+                let ds = r["diagnostics"].as_array().unwrap();
+                assert_eq!(ds.len(), count, "{pcb_only} {x} {stub}");
+                if count > 0 {
+                    assert_eq!(ds[0]["refs"], json!(["J1", "U1"]));
+                    assert_eq!(ds[0]["metrics"]["delta_length_mm"], 2.500001);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn primary_reference_uses_length_then_ground_name_and_respects_configuration() {
     let native =
         include_str!("../../../tests/fixtures/rp/rp001_agnd_dgnd_domain_split/domains.kicad_pcb")
