@@ -27,6 +27,14 @@ pub const PROTECTED_CONFIG_FILENAMES: [&str; 2] = ["boardproof.toml", ".boardpro
 /// Errors returned when an output destination violates read-only path safety rules (Exit Code `2`).
 #[derive(Debug, Error)]
 pub enum PathSafetyError {
+    /// A filesystem alias could not be resolved.
+    #[error("cannot resolve report path `{path}`: {source}", path = path.display())]
+    Resolution {
+        /// Path being checked.
+        path: PathBuf,
+        /// Filesystem error.
+        source: std::io::Error,
+    },
     /// Destination targets a protected KiCad design-file extension or BoardProof config file.
     #[error("refusing to write {flag} to protected design/config file `{}`", path.display())]
     ProtectedFile {
@@ -110,56 +118,50 @@ pub fn is_protected_design_or_config_path(path: &Path) -> bool {
 /// relative paths against the current working directory.
 #[must_use]
 pub fn canonicalize_best_effort(path: &Path) -> PathBuf {
-    if let Ok(canon) = std::fs::canonicalize(path) {
-        return canon;
-    }
-
-    let abs = if path.is_absolute() {
-        path.to_path_buf()
-    } else if let Ok(cwd) = std::env::current_dir() {
-        cwd.join(path)
-    } else {
-        path.to_path_buf()
-    };
-
-    let normalized = normalize_lexical(&abs);
-
-    // Walk up until we find an existing ancestor to canonicalize (resolving symlinks in parent dirs).
-    let mut missing_tail: Vec<std::ffi::OsString> = Vec::new();
-    let mut cursor = normalized.as_path();
-    loop {
-        if cursor.exists() {
-            let mut base = std::fs::canonicalize(cursor).unwrap_or_else(|_| cursor.to_path_buf());
-            for seg in missing_tail.iter().rev() {
-                base.push(seg);
-            }
-            return base;
-        }
-        match cursor.file_name() {
-            Some(name) => {
-                missing_tail.push(name.to_os_string());
-                match cursor.parent() {
-                    Some(parent) => cursor = parent,
-                    None => return normalized,
-                }
-            }
-            None => return normalized,
-        }
-    }
+    resolve_destination(path).unwrap_or_else(|_| path.to_owned())
 }
 
-fn normalize_lexical(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
+/// Resolve existing aliases in traversal order, including a missing symlink referent.
+pub(crate) fn resolve_destination(path: &Path) -> std::io::Result<PathBuf> {
+    if let Ok(existing) = std::fs::canonicalize(path) {
+        return Ok(existing);
+    }
+    let absolute = std::env::current_dir()?.join(path);
+    resolve_components(&absolute, 0)
+}
+
+fn resolve_components(path: &Path, links: usize) -> std::io::Result<PathBuf> {
+    use std::io::{Error, ErrorKind};
+    if links >= 40 {
+        return Err(Error::new(
+            ErrorKind::InvalidInput,
+            "too many symbolic links",
+        ));
+    }
+    let mut resolved = PathBuf::new();
+    for part in path.components() {
+        match part {
             Component::ParentDir => {
-                out.pop();
+                resolved.pop();
             }
-            other => out.push(other.as_os_str()),
+            Component::CurDir => {}
+            Component::Normal(name) => {
+                resolved.push(name);
+                match std::fs::symlink_metadata(&resolved) {
+                    Ok(meta) if meta.is_symlink() => {
+                        let dest = std::fs::read_link(&resolved)?;
+                        resolved.pop();
+                        resolved = resolve_components(&resolved.join(dest), links + 1)?;
+                    }
+                    Ok(_) => resolved = std::fs::canonicalize(&resolved)?,
+                    Err(error) if error.kind() == ErrorKind::NotFound => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            root => resolved.push(root.as_os_str()),
         }
     }
-    out
+    Ok(resolved)
 }
 
 /// Build a platform-appropriate canonical comparison key (case-folded on Windows and macOS).
@@ -252,7 +254,11 @@ pub fn validate_output_paths(
         }
 
         // 1b. Canonicalize (resolving symlinks) and re-check protected design/config extension.
-        let canonical_dest = canonicalize_best_effort(req.path);
+        let canonical_dest =
+            resolve_destination(req.path).map_err(|source| PathSafetyError::Resolution {
+                path: req.path.to_owned(),
+                source,
+            })?;
         if is_protected_design_or_config_path(&canonical_dest) {
             return Err(PathSafetyError::ProtectedFile {
                 flag: req.flag,

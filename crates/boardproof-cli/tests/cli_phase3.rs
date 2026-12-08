@@ -522,6 +522,47 @@ fn bare_target_protects_differently_named_siblings() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn output_preflight_resolves_linked_and_uncreated_destinations() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("nested/inside")).unwrap();
+    symlink("nested/inside", root.join("link")).unwrap();
+    symlink("missing.kicad_sch", root.join("future.txt")).unwrap();
+    symlink("loop-b", root.join("loop-a")).unwrap();
+    symlink("loop-a", root.join("loop-b")).unwrap();
+    let board = fixture_path("compat/kicad10_usb_breakout/board.kicad_pcb");
+    let check = |first: &str, second: &str| {
+        boardproof_bin()
+            .current_dir(root)
+            .arg("check")
+            .arg(&board)
+            .args([
+                "--json-out",
+                first,
+                "--html-out",
+                second,
+                "--fail-on",
+                "none",
+            ])
+            .output()
+            .unwrap()
+    };
+    for (a, b) in [
+        ("nested/new", "link/../new"),
+        ("first", "future.txt"),
+        ("first", "loop-a"),
+    ] {
+        assert_eq!(check(a, b).status.code(), Some(2), "{a}, {b}");
+        assert!(!root.join(a).exists());
+    }
+    assert!(root.join("future.txt").is_symlink());
+    assert!(!root.join("missing.kicad_sch").exists());
+    assert_eq!(check("nested/new", "other").status.code(), Some(0));
+}
+
 #[test]
 fn bad_config_and_rule_filters_enforce_strict_exit_codes() {
     let tmp = TempDir::new("bad_cfg");
