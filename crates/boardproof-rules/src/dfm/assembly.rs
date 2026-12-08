@@ -147,7 +147,7 @@ fn silk(c: &mut Check<'_, '_>, index: &MaskIndex) {
             }
             site
         };
-        if s.stroke_width_nm > 0 || (s.text.is_none() && !s.filled) {
+        if !s.filled && (s.stroke_width_nm > 0 || s.text.is_none()) {
             c.measure(
                 "DFM-008",
                 "stroke_width",

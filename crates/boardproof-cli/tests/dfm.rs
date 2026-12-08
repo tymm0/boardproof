@@ -384,6 +384,27 @@ fn abutting_net_tie_exempts_only_a_route_landing_on_its_own_pad() {
 }
 
 #[test]
+fn filled_silk_checks_ink_clearance_with_or_without_an_outline_stroke() {
+    for fill in ["(fill solid)", "", "(fill none)"] {
+        let graphic = format!(
+            r#"(gr_poly (pts (xy -0.1 -0.1) (xy 0.1 -0.1) (xy 0 0.1))
+            (stroke (width 0.02) (type solid)) {fill} (layer "F.SilkS"))"#
+        );
+        let board = add_to_clean_board(&graphic);
+        let report = board_diagnostics(&board, JLC, &[8], "");
+        let ds = report["diagnostics"].as_array().unwrap();
+        assert_eq!(
+            ds.iter().filter(|d| d["subtype"] == "silk_to_pad").count(),
+            1
+        );
+        assert_eq!(
+            ds.iter().filter(|d| d["subtype"] == "stroke_width").count(),
+            usize::from(fill == "(fill none)")
+        );
+    }
+}
+
+#[test]
 fn shared_mask_openings_only_exempt_declared_tie_partners() {
     for side in ["F", "B"] {
         let board = add_to_clean_board(
