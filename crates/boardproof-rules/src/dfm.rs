@@ -168,10 +168,8 @@ impl Check<'_, '_> {
         let measured = libm::floor(nm + 1e-6) as i64;
         let (limit, severity) = if measured < min {
             (min, find_rule_catalog(id)?.default_severity)
-        } else if let Some(rec) = rec.filter(|&r| measured < r) {
-            (rec, Severity::Warning)
         } else {
-            return None;
+            (rec.filter(|&r| measured < r)?, Severity::Warning)
         };
         let msg = format!(
             "{} measures {} mm, below the {} mm limit.",
