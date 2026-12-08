@@ -81,7 +81,10 @@ impl<'a> Terminals<'a> {
             .or(p.pin_function.as_deref())
             .unwrap_or_default()
             .to_ascii_uppercase();
-        let battery = fp.reference.starts_with("BT")
+        let battery = fp
+            .reference
+            .strip_prefix("BT")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
             || fp.library_id.to_ascii_lowercase().contains("battery");
         if sources.is_empty()
             && (battery

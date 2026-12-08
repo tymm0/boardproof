@@ -287,3 +287,63 @@ fn thermal_fixtures() {
     insta::assert_json_snapshot!(results);
     insta::assert_json_snapshot!("thermal_waivers", waivers);
 }
+
+const USB_BOARD: &str =
+    include_str!("../../../tests/fixtures/compat/kicad10_usb_breakout/board.kicad_pcb");
+
+fn native_board(items: &str) -> String {
+    format!(
+        "{}\n{items})",
+        USB_BOARD.trim_end().strip_suffix(')').unwrap()
+    )
+}
+
+fn board_report(board: &str, rule: &str, config: &str) -> Value {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("case.kicad_pcb"), board).unwrap();
+    std::fs::write(tmp.path().join("boardproof.toml"), config).unwrap();
+    let run = |threads| check(tmp.path().to_str().unwrap(), "case", rule, None, threads);
+    let serial = run("1");
+    assert_eq!(serial, run("8"));
+    common::checked_report(&serial.1)
+}
+
+#[test]
+fn battery_source_evidence_and_source_overrides() {
+    let layout = r#"(footprint "Connector:Header" (layer "B.Cu") (at 4 17) (property "Reference" "J7")
+        (pad "1" thru_hole circle (at 0 0) (size 1.2 1.2) (drill 0.6) (layers "*.Cu") (net "12V_MOTOR_2A")))
+      (footprint "Package_SO:SOIC" (layer "B.Cu") (at 20 17) (property "Reference" "U7")
+        (pad "1" smd rect (at 0 0) (size 0.6 0.6) (layers "B.Cu") (net "12V_MOTOR_2A")))
+      (footprint "Switch:Push" (layer "B.Cu") (at 20 14) (property "Reference" "BTN1")
+        (pad "1" smd rect (at 0 0) (size 0.6 0.6) (layers "B.Cu") (net "12V_MOTOR_2A")))
+      (segment (start 4 17) (end 20 17) (width 0.15) (layer "B.Cu") (net "12V_MOTOR_2A"))
+      (segment (start 20 17) (end 20 14) (width 1) (layer "B.Cu") (net "12V_MOTOR_2A"))"#;
+    for (name, lib, attr, explicit, source) in [
+        ("BTN1", "Switch:Push", "", false, "J7"),
+        ("BTN_RST", "Switch:Push", "", false, "J7"),
+        ("BT1", "Test:Holder", "", false, "BT1"),
+        ("X7", "Battery:Holder", "", false, "X7"),
+        ("BT1", "Battery:Holder", "(attr dnp)", false, "J7"),
+        ("BT1", "Battery:Holder", "", true, "J7"),
+    ] {
+        let board = native_board(
+            &layout
+                .replace("BTN1", name)
+                .replace("Switch:Push\"", &format!("{lib}\" {attr}")),
+        );
+        let cfg = if explicit {
+            "[thermal]\nmax_ir_drop_mv=1\n[nets.'12V_MOTOR_2A']\nsource_refs=['J7']"
+        } else {
+            "[thermal]\nmax_ir_drop_mv=1"
+        };
+        let r = board_report(&board, "THM-002", cfg);
+        assert_eq!(
+            r["diagnostics"][0]["metrics"]["start_ref"], source,
+            "{name}"
+        );
+        if source == "J7" {
+            let r = board_report(&board, "THM-001", cfg);
+            assert_eq!(r["diagnostics"][0]["subtype"], "series_established");
+        }
+    }
+}
