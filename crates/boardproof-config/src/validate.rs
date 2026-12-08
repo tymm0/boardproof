@@ -429,6 +429,7 @@ fn invalid_limit(section: &[&str], key: &str, raw: &Value) -> bool {
     }
     match section {
         _ if fab && key == "applicable_copper_oz" => !n.is_finite() || n <= 0.0,
+        ["rules", "DFM-009"] if key == "min_angle_deg" => !(0.0..=180.0).contains(&n),
         ["net_classes", _] if key == "max_temp_rise_c" => !n.is_finite() || n <= 0.0,
         ["net_classes", _] | ["rules", _] => !n.is_finite() || n < 0.0,
         ["return_path"] if key.ends_with("_mm2") => !n.is_finite() || n < 0.0,
@@ -758,6 +759,51 @@ fn validate_semantics(
                 help,
             ));
         }
+    }
+
+    let check_order = |path: &[&str], low: &str, high: &str, (min, max): (f64, f64)| {
+        if min <= max {
+            return Ok(());
+        }
+        let high_span = locate_span(source, path, None, high, true);
+        let span = if high_span.is_empty() {
+            locate_span(source, path, None, low, true)
+        } else {
+            high_span
+        };
+        Err(make_diag(
+            source_name,
+            source,
+            span,
+            format!("{low} must be at most {high}"),
+            "inverted bounds",
+            None,
+        ))
+    };
+    check_order(
+        &["return_path"],
+        "max_loop_area_mm2",
+        "error_loop_area_mm2",
+        (
+            cfg.return_path.max_loop_area_mm2,
+            cfg.return_path.error_loop_area_mm2,
+        ),
+    )?;
+    if let Some(rule) = cfg.rules.get("EE-006") {
+        check_order(
+            &["rules", "EE-006"],
+            "min_ohms",
+            "max_ohms",
+            rule.pullup_range(),
+        )?;
+    }
+    if let Some(rule) = cfg.rules.get("EE-008") {
+        check_order(
+            &["rules", "EE-008"],
+            "min_load_pf",
+            "max_load_pf",
+            rule.load_capacitance_range(),
+        )?;
     }
 
     // Validate project numeric ranges.

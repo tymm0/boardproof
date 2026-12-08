@@ -433,9 +433,8 @@ fn i2c(ctx: &AnalysisContext<'_>, c: &Circuit<'_>, out: &mut Vec<Diagnostic>) {
         }
         let cfg = setting(ctx, "EE-006");
         let ohms = 1. / conductance;
-        if !unknown
-            && (ohms < cfg.min_ohms.unwrap_or(1000.) || ohms > cfg.max_ohms.unwrap_or(10000.))
-        {
+        let (min, max) = cfg.pullup_range();
+        if !unknown && (ohms < min || ohms > max) {
             let mut diag = finding(
                 "EE-006",
                 "pullup_resistance",

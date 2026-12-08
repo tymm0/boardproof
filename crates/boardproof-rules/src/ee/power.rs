@@ -158,8 +158,8 @@ fn crystal(
             || named(q, &["XI", "XO"])
     };
     let cfg = setting(ctx, "EE-008");
-    let lo = cfg.min_load_pf.unwrap_or(4.) * 1e-12;
-    let hi = cfg.max_load_pf.unwrap_or(47.) * 1e-12;
+    let (min_pf, max_pf) = cfg.load_capacitance_range();
+    let (lo, hi) = (min_pf * 1e-12, max_pf * 1e-12);
     for p in d.pins.iter().filter(|p| {
         !c.ground(&p.net)
             && !p.no_connect

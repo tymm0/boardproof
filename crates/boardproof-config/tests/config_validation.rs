@@ -236,6 +236,64 @@ fn ambient_temperature_requires_positive_copper_resistivity() {
 }
 
 #[test]
+fn effective_limits_check_order_including_single_overrides() {
+    for (section, low, high, default_low, default_high) in [
+        (
+            "return_path",
+            "max_loop_area_mm2",
+            "error_loop_area_mm2",
+            15,
+            50,
+        ),
+        ("rules.'EE-006'", "min_ohms", "max_ohms", 1000, 10000),
+        ("rules.'EE-008'", "min_load_pf", "max_load_pf", 4, 47),
+    ] {
+        for (values, invalid) in [
+            (format!("{low}=1.0\n{high}=2.0"), None),
+            (format!("{low}=2.0\n{high}=2.0"), None),
+            (format!("{low}=2.0\n{high}=1.0"), Some("1.0".to_owned())),
+            (
+                format!("{low}={}.0", default_high + 1),
+                Some(format!("{}.0", default_high + 1)),
+            ),
+            (
+                format!("{high}={}.0", default_low - 1),
+                Some(format!("{}.0", default_low - 1)),
+            ),
+        ] {
+            let src = format!("[{section}]\n{values}");
+            let result = load_config_from_str("config", &src);
+            if let Some(token) = invalid {
+                let ConfigError::Validation(err) = result.unwrap_err() else {
+                    panic!()
+                };
+                assert_eq!(
+                    &src[err.span.offset()..err.span.offset() + err.span.len()],
+                    token
+                );
+            } else {
+                result.unwrap();
+            }
+        }
+    }
+    for (angle, valid) in [
+        ("0.0", true),
+        ("180.0", true),
+        ("180.0001", false),
+        ("-0.1", false),
+    ] {
+        assert_eq!(
+            load_config_from_str(
+                "config",
+                &format!("[rules.'DFM-009']\nmin_angle_deg={angle}")
+            )
+            .is_ok(),
+            valid
+        );
+    }
+}
+
+#[test]
 fn unknown_keys_across_sections_yield_suggestions_and_exact_locations() {
     let cases = [
         (

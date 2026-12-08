@@ -624,6 +624,22 @@ pub struct RuleOverrideConfig {
     /// Minimum routed net length in mm evaluated by `RP-003` (default `10.0`).
     pub min_net_length_mm: Option<f64>,
 }
+impl RuleOverrideConfig {
+    /// Effective pull-up resistance limits, in ohms.
+    pub fn pullup_range(&self) -> (f64, f64) {
+        (
+            self.min_ohms.unwrap_or(1000.0),
+            self.max_ohms.unwrap_or(10000.0),
+        )
+    }
+    /// Effective crystal load capacitance limits, in picofarads.
+    pub fn load_capacitance_range(&self) -> (f64, f64) {
+        (
+            self.min_load_pf.unwrap_or(4.0),
+            self.max_load_pf.unwrap_or(47.0),
+        )
+    }
+}
 
 /// `[[waivers]]` auditable rule suppression entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
