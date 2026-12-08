@@ -202,7 +202,7 @@ pub(super) fn land<'a>(p: &'a Pad, layer: &str) -> Option<Shape<'a>> {
             let r =
                 libm::round(size.x.min(size.y) as f64 * geo.roundrect_ratio.unwrap_or(0.0)) as i64;
             let (x, y) = (size.x / 2 - r, size.y / 2 - r);
-            if x == 0 || y == 0 {
+            if x <= 0 || y <= 0 {
                 let (c, r) = capsule(center, p.angle_deg, size);
                 return Some(Shape::axis(c, r));
             }

@@ -384,6 +384,26 @@ fn abutting_net_tie_exempts_only_a_route_landing_on_its_own_pad() {
 }
 
 #[test]
+fn fully_rounded_odd_nm_lands_have_the_same_clearance_as_capsules() {
+    for (width, angle) in [("0.500001", 0), ("0.700001", 90)] {
+        let items = format!(
+            r#"(footprint "Test:Rounded" (layer "F.Cu") (at 10 10) (property "Reference" "TP1")
+            (pad "1" smd roundrect (at 0 0 {angle}) (size {width} 0.500001) (roundrect_rratio 0.5)
+                (layers "F.Cu" "F.Mask") (net "VSSA")))
+            (segment (start 10.44 9) (end 10.44 11) (width 0.2) (layer "F.Cu") (net "USB_VBUS"))"#
+        );
+        let round = add_to_clean_board(&items);
+        let oval = round
+            .replace("smd roundrect", "smd oval")
+            .replace("(roundrect_rratio 0.5)", "");
+        let ds = &board_diagnostics(&round, JLC, &[2], "")["diagnostics"];
+        assert_eq!(ds, &board_diagnostics(&oval, JLC, &[2], "")["diagnostics"]);
+        assert_eq!(ds.as_array().unwrap().len(), 1);
+        assert_eq!(ds[0]["metrics"]["measured_mm"], 0.089999);
+    }
+}
+
+#[test]
 fn empty_visible_labels_have_no_printed_ink() {
     for label in ["", "U"] {
         let graphic = format!(
