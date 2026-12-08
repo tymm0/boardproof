@@ -134,6 +134,84 @@ fn stale_pour_cannot_verify_its_own_bridge() {
     );
 }
 
+fn patch_zone(
+    g: &boardproof_ir::DesignGraph,
+    id: &str,
+    net: Option<&str>,
+    area: Ring,
+) -> boardproof_ir::CopperZone {
+    let mut z = g.zones[0].clone();
+    z.net = net.map(str::to_owned);
+    z.id = id.into();
+    z.outline = vec![area.clone()];
+    z.outline_arcs.clear();
+    z.polygons = vec![boardproof_ir::ZonePolygon {
+        boundary: area,
+        is_island: false,
+    }];
+    z
+}
+#[test]
+fn zone_conflicts_are_symmetric_layer_local_and_require_positive_area() {
+    use boardproof_ir::FillState::*;
+    let mut g = board(USB);
+    let area = rect(26_000_000, 10_000_000, 27_000_000, 11_000_000);
+    let a = patch_zone(&g, "plane-a", Some("GND"), area.clone());
+    let b = patch_zone(&g, "plane-b", Some("+3V3"), area.clone());
+    for (net, layer, left, stale) in [
+        (Some("+3V3"), "F.Cu", 26_500_000, true),
+        (Some("GND"), "F.Cu", 26_500_000, false),
+        (Some("+3V3"), "B.Cu", 26_500_000, false),
+        (Some("+3V3"), "F.Cu", 27_000_000, false),
+    ] {
+        let mut b = b.clone();
+        b.layer = layer.into();
+        b.net = net.map(str::to_owned);
+        b.polygons[0].boundary = rect(left, 10_000_000, left + 500_000, 11_000_000);
+        g.zones = vec![a.clone(), b];
+        for _ in 0..2 {
+            let s = SpatialIndex::build(&g).unwrap();
+            assert_eq!(
+                s.zone_states,
+                [if stale {
+                    StaleFillDetected
+                } else {
+                    UnverifiedCachedFill
+                }; 2]
+            );
+            g.zones.reverse();
+        }
+    }
+    g.zones = vec![patch_zone(&g, "netless", None, area.clone())];
+    let duplicate = g.zones[0].polygons[0].clone();
+    g.zones[0].polygons.push(duplicate);
+    let mut graphic = g.copper_graphics[0].clone();
+    graphic.copper = vec![area];
+    graphic.net = None;
+    graphic.footprint = None;
+    assert_eq!(
+        SpatialIndex::build(&g).unwrap().zone_states,
+        [UnverifiedCachedFill]
+    );
+    g.copper_graphics.push(graphic);
+    assert_eq!(
+        SpatialIndex::build(&g).unwrap().zone_states,
+        [StaleFillDetected]
+    );
+    g.copper_graphics.pop();
+    let mut pad = g.pads.iter().find(|p| p.number == "A8").unwrap().clone();
+    pad.net = None;
+    pad.layer_copper.insert(
+        "F.Cu".into(),
+        vec![rect(26_100_000, 10_100_000, 26_500_000, 10_500_000)],
+    );
+    g.pads.push(pad);
+    assert_eq!(
+        SpatialIndex::build(&g).unwrap().zone_states,
+        [StaleFillDetected]
+    );
+}
+
 #[test]
 fn native_arced_zone_respects_curve_budget_and_straight_boundaries() {
     use boardproof_ir::FillState::*;

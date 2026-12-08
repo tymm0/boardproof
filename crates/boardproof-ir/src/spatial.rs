@@ -191,6 +191,16 @@ fn envelope(mut points: impl Iterator<Item = PointNm>) -> Option<AABB<[f64; 2]>>
 }
 
 type OutlineEdge = GeomWithData<Line<[f64; 2]>, (PointNm, PointNm)>;
+struct ZonePiece {
+    zone: usize,
+    floating: bool,
+    region: Region,
+}
+#[derive(Default)]
+struct ZoneCandidates {
+    pieces: Vec<ZonePiece>,
+    conflicts: Vec<(usize, usize, Region)>,
+}
 #[derive(Debug, Clone, Default)]
 pub struct SpatialIndex {
     pub surfaces: Vec<Surface>,
@@ -449,7 +459,8 @@ impl SpatialIndex {
         }
         // A fill under validation cannot provide the copper that exempts itself.
         index.verified_ties = ties::verified(&index, graph);
-        let conflicts = index.add_zones(graph)?;
+        let candidates = index.collect_zones(graph)?;
+        index.check_zone_pairs(graph, &candidates.pieces)?;
         let mut bridges = Vec::new();
         let mut exemptions = BTreeMap::new();
         for group in &index.verified_ties {
@@ -481,7 +492,7 @@ impl SpatialIndex {
                 }
             }
         }
-        for (zone, id, mut overlap) in conflicts {
+        for (zone, id, mut overlap) in candidates.conflicts {
             if let Some(ids) = graph.zones[zone]
                 .net
                 .as_deref()
@@ -501,6 +512,7 @@ impl SpatialIndex {
                 index.zone_states[zone] = FillState::StaleFillDetected;
             }
         }
+        index.insert_zone_surfaces(graph, candidates.pieces)?;
         // A pour may land on an independently verified tie. Record that contact
         // for consumers without allowing it to join two unverified pad groups.
         for mut group in std::mem::take(&mut index.verified_ties) {
@@ -526,12 +538,8 @@ impl SpatialIndex {
         Ok(index)
     }
 
-    fn add_zones(
-        &mut self,
-        graph: &DesignGraph,
-    ) -> Result<Vec<(usize, usize, Region)>, &'static str> {
-        let mut conflicts = vec![];
-        let mut groups = BTreeMap::<(String, Option<String>, bool), Region>::new();
+    fn collect_zones(&mut self, graph: &DesignGraph) -> Result<ZoneCandidates, &'static str> {
+        let mut result = ZoneCandidates::default();
         for (zone_id, zone) in graph.zones.iter().enumerate() {
             let mut state = zone.state;
             let allowed = match graph.external_fillets {
@@ -565,7 +573,7 @@ impl SpatialIndex {
                                     .into_iter()
                                     .flatten(),
                             );
-                        } else if s.net != zone.net {
+                        } else if zone.net.is_none() || s.net != zone.net {
                             let overlap: Region = match &boundary {
                                 Some(index)
                                     if s.region.iter().all(|ring| {
@@ -590,7 +598,7 @@ impl SpatialIndex {
                                 if graph.net_ties.is_empty() {
                                     state = FillState::StaleFillDetected;
                                 } else {
-                                    conflicts.push((zone_id, id, overlap));
+                                    result.conflicts.push((zone_id, id, overlap));
                                 }
                             }
                         }
@@ -601,13 +609,61 @@ impl SpatialIndex {
                         }
                     }
                     let pieces = boolean(&region, &subtract, Boolean::Difference)?;
-                    groups
-                        .entry((zone.layer.clone(), zone.net.clone(), fill.is_island))
-                        .or_default()
-                        .extend(pieces.into_iter().flatten());
+                    result
+                        .pieces
+                        .extend(pieces.into_iter().map(|region| ZonePiece {
+                            zone: zone_id,
+                            floating: fill.is_island,
+                            region,
+                        }));
                 }
             }
             self.zone_states.push(state);
+        }
+        Ok(result)
+    }
+
+    fn check_zone_pairs(
+        &mut self,
+        graph: &DesignGraph,
+        pieces: &[ZonePiece],
+    ) -> Result<(), &'static str> {
+        let mut layers = BTreeMap::<&str, RTree<Entry>>::new();
+        for (i, piece) in pieces.iter().enumerate() {
+            let z = &graph.zones[piece.zone];
+            let Some(bounds) = envelope(piece.region.iter().flatten().copied()) else {
+                continue;
+            };
+            let tree = layers.entry(&z.layer).or_default();
+            for entry in tree.locate_in_envelope_intersecting(&bounds) {
+                let other = &pieces[entry.index];
+                if piece.zone == other.zone
+                    || z.net.is_some() && z.net == graph.zones[other.zone].net
+                {
+                    continue;
+                }
+                if !boolean(&piece.region, &other.region, Boolean::Intersection)?.is_empty() {
+                    self.zone_states[piece.zone] = FillState::StaleFillDetected;
+                    self.zone_states[other.zone] = FillState::StaleFillDetected;
+                }
+            }
+            tree.insert(Entry { bounds, index: i });
+        }
+        Ok(())
+    }
+
+    fn insert_zone_surfaces(
+        &mut self,
+        graph: &DesignGraph,
+        pieces: Vec<ZonePiece>,
+    ) -> Result<(), &'static str> {
+        let mut groups = BTreeMap::<(&str, Option<&str>, bool), Region>::new();
+        for p in pieces {
+            let z = &graph.zones[p.zone];
+            groups
+                .entry((&z.layer, z.net.as_deref(), p.floating))
+                .or_default()
+                .extend(p.region);
         }
         for ((layer, net, floating), rings) in groups {
             for region in boolean(&rings, &[], Boolean::Union)? {
@@ -617,13 +673,13 @@ impl SpatialIndex {
                     } else {
                         Feature::Island
                     },
-                    &layer,
-                    net.as_deref(),
+                    layer,
+                    net,
                     region,
                 );
             }
         }
-        Ok(conflicts)
+        Ok(())
     }
 }
 
