@@ -124,6 +124,46 @@ impl Surface {
             )
         })
     }
+
+    /// Contact locations between same-net copper on this layer. Intersections
+    /// are rounded to the nearest nm. A drill center is never an assumed contact.
+    pub fn copper_contacts(&self, other: &Self) -> Vec<PointNm> {
+        if self.net.is_none() || self.net != other.net || self.layer != other.layer {
+            return vec![];
+        }
+        let [lo, hi] = self.search_box(0);
+        let [a, b] = other.search_box(0);
+        let lo = PointNm::new(lo.x.max(a.x), lo.y.max(a.y));
+        let hi = PointNm::new(hi.x.min(b.x), hi.y.min(b.y));
+        if lo.x > hi.x || lo.y > hi.y {
+            return vec![];
+        }
+        let mut out = Vec::new();
+        for (a, b) in self.edges_in_box(lo, hi) {
+            if other.contains(a) {
+                out.push(a);
+            }
+            if other.contains(b) {
+                out.push(b);
+            }
+            let min = PointNm::new(a.x.min(b.x).max(lo.x), a.y.min(b.y).max(lo.y));
+            let max = PointNm::new(a.x.max(b.x).min(hi.x), a.y.max(b.y).min(hi.y));
+            for (c, d) in other.edges_in_box(min, max) {
+                segment_contacts(a, b, c, d, &mut out);
+            }
+        }
+        for (a, b) in other.edges_in_box(lo, hi) {
+            if self.contains(a) {
+                out.push(a);
+            }
+            if self.contains(b) {
+                out.push(b);
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
 }
 
 #[derive(Debug, Clone)]

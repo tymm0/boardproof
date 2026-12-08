@@ -319,6 +319,30 @@ pub(crate) fn segments_touch(p: P, q: P, s: P, t: P) -> bool {
         || (d == 0 && on_segment(s, t, q))
 }
 
+/// Intersections on the nanometer grid. Collinear overlap contributes both ends.
+pub(crate) fn segment_contacts(a: P, b: P, c: P, d: P, out: &mut Vec<P>) {
+    if !segments_touch(a, b, c, d) {
+        return;
+    }
+    let before = out.len();
+    for p in [a, b, c, d] {
+        if on_segment(a, b, p) && on_segment(c, d, p) {
+            out.push(p);
+        }
+    }
+    if out.len() != before {
+        return;
+    }
+    let u = orient(c, d, a);
+    let divisor = u - orient(c, d, b);
+    let coordinate = |start: i64, end: i64| {
+        let n = (i128::from(end) - i128::from(start)) * u * divisor.signum();
+        let denominator = divisor.abs();
+        (i128::from(start) + (n + denominator / 2).div_euclid(denominator)) as i64
+    };
+    out.push(P::new(coordinate(a.x, b.x), coordinate(a.y, b.y)));
+}
+
 /// Clip an infinite directed line by even-odd parity, then intersect the
 /// result with the finite chord. The half-open vertex rule counts a tangent
 /// twice and a crossing once. Boundary runs count as covered.

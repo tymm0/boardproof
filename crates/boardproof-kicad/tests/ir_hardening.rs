@@ -41,3 +41,50 @@ fn complete_arc_keeps_midpoint_area_and_routed_circumference() {
         .sum();
     assert_eq!(total, 62_831_853);
 }
+
+#[test]
+fn contact_witnesses_follow_copper_around_drills_and_thermal_gaps() {
+    use boardproof_ir::Feature;
+    let g = board(USB);
+    let index = SpatialIndex::build(&g).unwrap();
+    let pth = g.pads.iter().position(|p| p.number == "A1").unwrap();
+    let thermal = g
+        .pads
+        .iter()
+        .position(|p| p.zone_connect == Some(1) && p.geometry.shape == "custom")
+        .unwrap();
+    let pour = index
+        .surfaces
+        .iter()
+        .find(|s| {
+            s.feature == Feature::Island
+                && s.layer == "F.Cu"
+                && s.contains(P::new(2_000_000, 3_000_000))
+        })
+        .unwrap();
+    for (feature, center, drilled) in [
+        (Feature::Via(0), g.vias[0].center, true),
+        (Feature::Pad(pth), g.pads[pth].center, true),
+        (Feature::Pad(thermal), g.pads[thermal].center, false),
+    ] {
+        let s = index
+            .surfaces
+            .iter()
+            .find(|s| s.feature == feature && s.layer == "F.Cu")
+            .unwrap();
+        if drilled {
+            assert!(!s.contains(center) && !pour.contains(center));
+        }
+        let contacts = s.copper_contacts(pour);
+        assert!(!contacts.is_empty(), "{feature:?}");
+        assert_eq!(contacts, pour.copper_contacts(s));
+        assert!(contacts.iter().any(|&p| s.contains(p) && pour.contains(p)));
+    }
+    for s in index
+        .surfaces
+        .iter()
+        .filter(|s| s.net != pour.net || s.layer != pour.layer || s.feature == Feature::Hole)
+    {
+        assert!(s.copper_contacts(pour).is_empty());
+    }
+}
