@@ -100,19 +100,62 @@ fn net_id(node: Node<'_, '_>) -> Result<u32, ParseError> {
         .map_err(|_| ParseError::at(node.span(), "expected numeric net ID"))
 }
 
-fn track_net(net: Node<'_, '_>, table: &NetTable<'_>) -> Result<Option<String>, ParseError> {
+fn numeric_reference(net: Node<'_, '_>) -> Result<Option<u32>, ParseError> {
     let value = argument(net, 0)?;
-    let name = match value.kind() {
-        SExpr::String(name) => name.as_ref(),
-        _ => {
-            let id = net_id(net)?;
-            if id == 0 {
-                return Ok(None);
-            }
-            table
-                .get(&id)
-                .ok_or_else(|| ParseError::at(value.span(), format!("unknown net ID {id}")))?
+    if matches!(value.kind(), SExpr::Atom(atom) if {
+        let digits = atom.strip_prefix(['+', '-']).unwrap_or(atom);
+        !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+    }) {
+        return net_id(net).map(Some);
+    }
+    Ok(None)
+}
+
+fn collect_inline_net<'d>(
+    object: Node<'d, '_>,
+    table: &mut NetTable<'d>,
+) -> Result<(), ParseError> {
+    let kind = tag(object);
+    if !(matches!(kind, "pad" | "segment" | "arc" | "via" | "zone")
+        || kind.starts_with("gr_")
+        || kind.starts_with("fp_"))
+    {
+        return Ok(());
+    }
+    let Some(net) = child(object, "net") else {
+        return Ok(());
+    };
+    let Some(id) = numeric_reference(net)? else {
+        return Ok(());
+    };
+    for name in [scalar(net, 1), value(object, "net_name")]
+        .into_iter()
+        .flatten()
+    {
+        if (id == 0 && !name.is_empty()) || table.get(&id).is_some_and(|old| *old != name) {
+            return Err(ParseError::at(
+                net.span(),
+                format!("conflicting name for net ID {id}"),
+            ));
         }
+        table.insert(id, name);
+    }
+    Ok(())
+}
+
+fn net(object: Node<'_, '_>, table: &NetTable<'_>) -> Result<Option<String>, ParseError> {
+    let name = if let Some(net) = child(object, "net") {
+        match numeric_reference(net)? {
+            Some(0) => return Ok(None),
+            Some(id) => *table
+                .get(&id)
+                .ok_or_else(|| ParseError::at(net.span(), format!("unknown net ID {id}")))?,
+            None => text_arg(net, 0)?,
+        }
+    } else if let Some(net) = child(object, "net_name") {
+        text_arg(net, 0)?
+    } else {
+        return Ok(None);
     };
     Ok((!name.is_empty()).then(|| name.to_owned()))
 }
@@ -129,11 +172,7 @@ fn track(node: Node<'_, '_>, nets: &NetTable<'_>) -> Result<TrackSegment, ParseE
             .or_else(|| child(node, "tstamp"))
             .map(|n| text_arg(n, 0).map(str::to_owned))
             .transpose()?,
-        net: child(node, "net")
-            .or_else(|| child(node, "net_name"))
-            .map(|n| track_net(n, nets))
-            .transpose()?
-            .flatten(),
+        net: net(node, nets)?,
         layer: text_arg(required(node, "layer")?, 0)?.to_owned(),
         width_nm,
         start: point(required(node, "start")?)?,
@@ -182,8 +221,22 @@ pub(super) fn decode(source: &str, entry: String) -> Result<DesignGraph, ParseEr
     let mut nets = NetTable::new();
     for net in board.children().filter(|n| n.is_list("net")) {
         let id = net_id(net)?;
-        if nets.insert(id, text_arg(net, 1)?).is_some() {
+        let name = text_arg(net, 1)?;
+        if id == 0 && !name.is_empty() {
+            return Err(ParseError::at(net.span(), "net ID 0 must be unnamed"));
+        }
+        if nets.insert(id, name).is_some() {
             return Err(ParseError::at(net.span(), format!("duplicate net ID {id}")));
+        }
+    }
+    // A pad or zone may be the only place that associates a code with a name.
+    // Resolve those bindings before any object consumes a numeric reference.
+    for object in board.children() {
+        collect_inline_net(object, &mut nets)?;
+        if object.is_list("footprint") {
+            for item in object.children() {
+                collect_inline_net(item, &mut nets)?;
+            }
         }
     }
     let tracks = board
@@ -210,6 +263,9 @@ pub(super) fn decode(source: &str, entry: String) -> Result<DesignGraph, ParseEr
     copper::decode(board, &nets, &mut graph)?;
     Ok(graph)
 }
+
+#[cfg(test)]
+mod compatibility_tests;
 
 #[cfg(test)]
 mod tests {

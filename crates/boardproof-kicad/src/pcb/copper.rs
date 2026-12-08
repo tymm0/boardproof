@@ -61,13 +61,6 @@ fn dimension(n: Node<'_, '_>, index: usize) -> Result<i64> {
 fn xy(n: Node<'_, '_>, key: &str) -> Result<P> {
     point(required(n, key)?)
 }
-fn net(n: Node<'_, '_>, nets: &NetTable<'_>) -> Result<Option<String>> {
-    child(n, "net")
-        .or_else(|| child(n, "net_name"))
-        .map(|v| track_net(v, nets))
-        .transpose()
-        .map(Option::flatten)
-}
 fn flag(n: Node<'_, '_>, key: &str) -> bool {
     child(n, key).is_some_and(|v| scalar(v, 0) != Some("no"))
         || n.children().any(|v| v.text() == Some(key))
