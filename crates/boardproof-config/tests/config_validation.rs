@@ -204,6 +204,38 @@ fn explicit_fab_selection_requires_nonempty_members() {
 }
 
 #[test]
+fn ambient_temperature_requires_positive_copper_resistivity() {
+    let zero = 20.0 - 1.0 / 0.00393_f64;
+    for (temperature, valid) in [
+        (zero - 0.001, false),
+        (zero, false),
+        (zero + 0.001, true),
+        (-40.0, true),
+        (20.0, true),
+    ] {
+        let value = format!("{temperature:?}");
+        let source = format!("[project]\nambient_temp_c = {value}");
+        let result = load_config_from_str("config", &source);
+        if valid {
+            assert!(result.is_ok());
+        } else {
+            let ConfigError::Validation(err) = result.unwrap_err() else {
+                panic!("expected validation error")
+            };
+            assert_eq!(
+                &source[err.span.offset()..err.span.offset() + err.span.len()],
+                value
+            );
+        }
+    }
+    for value in ["inf", "-inf", "nan"] {
+        assert!(
+            load_config_from_str("config", &format!("[project]\nambient_temp_c={value}")).is_err()
+        );
+    }
+}
+
+#[test]
 fn unknown_keys_across_sections_yield_suggestions_and_exact_locations() {
     let cases = [
         (

@@ -23,7 +23,7 @@ pub(super) fn required_width(current: f64, k: f64, rise: f64, thickness: i64) ->
     ) as i64
 }
 pub(super) fn resistance(length: i64, area: f64, temp_c: f64) -> f64 {
-    let rho = 1.724e-8 * (1.0 + 0.00393 * (temp_c - 20.0));
+    let rho = boardproof_config::schema::copper_resistivity_ohm_m(temp_c);
     rho * length as f64 * 1e-3 / area
 }
 pub(super) fn quant(value: f64, scale: f64) -> i64 {

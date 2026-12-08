@@ -761,14 +761,15 @@ fn validate_semantics(
     }
 
     // Validate project numeric ranges.
-    if !cfg.project.ambient_temp_c.is_finite() {
+    let rho = crate::schema::copper_resistivity_ohm_m(cfg.project.ambient_temp_c);
+    if !rho.is_finite() || rho <= 0.0 {
         let span = locate_span(source, &["project"], None, "ambient_temp_c", true);
         return Err(make_diag(
             source_name,
             source,
             span,
-            "project.ambient_temp_c must be finite",
-            "expected finite temperature",
+            "project.ambient_temp_c must give finite, positive copper resistivity",
+            "invalid temperature for the copper resistance model",
             None,
         ));
     }

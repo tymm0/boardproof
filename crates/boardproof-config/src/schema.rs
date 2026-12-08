@@ -23,6 +23,11 @@ fn default_true() -> bool {
     true
 }
 
+/// Bulk copper resistivity in ohm-metres at the supplied Celsius temperature.
+pub fn copper_resistivity_ohm_m(temp_c: f64) -> f64 {
+    1.724e-8 * (1.0 + 0.00393 * (temp_c - 20.0))
+}
+
 fn default_ambient_temp_c() -> f64 {
     25.0
 }
