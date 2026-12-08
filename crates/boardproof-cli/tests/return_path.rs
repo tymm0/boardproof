@@ -592,6 +592,20 @@ fn return_path_fixtures() {
 fn multilayer_board_without_stackup_explains_skip() {
     let r = report("compat/v01_4l_no_stackup_skips_rp", "board.kicad_pcb", 0);
     assert_eq!(r["diagnostics"], json!([]));
+    let sch = report("compat/kicad10_stm32_pin_functions", "main.kicad_sch", 0);
+    let two = report(
+        "compat/v01_same_board_kicad9_vs_10/kicad10",
+        "board.kicad_pcb",
+        1,
+    );
+    for id in ["RP-001", "RP-002", "RP-003", "RP-004"] {
+        assert_eq!(
+            r["project"]["skipped_rules"][id],
+            r["project"]["return_path_skip_reason"]
+        );
+        assert_eq!(sch["project"]["skipped_rules"][id], "missing pcb");
+        assert!(two["project"]["skipped_rules"].get(id).is_none());
+    }
     assert!(
         r["project"]["return_path_skip_reason"]
             .as_str()

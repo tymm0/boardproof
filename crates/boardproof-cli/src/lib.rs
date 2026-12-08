@@ -751,6 +751,8 @@ fn run_check<WOut: Write, WErr: Write>(
             && (rule.domain.as_str() == "pcb" || matches!(rule.id, "EE-002" | "EE-004" | "EE-012"))
         {
             Some("missing pcb")
+        } else if rule.engine == "rp" {
+            project.return_path_skip_reason.as_deref()
         } else {
             None
         };
