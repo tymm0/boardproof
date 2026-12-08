@@ -238,6 +238,8 @@ pub struct SpatialIndex {
     layers: BTreeMap<String, RTree<Entry>>,
     pub centerlines: Vec<Ring>,
     pub zone_states: Vec<FillState>,
+    /// Source zones contributing saved copper to each merged island.
+    pub island_zones: BTreeMap<usize, BTreeSet<usize>>,
     pub verified_ties: Vec<Vec<usize>>,
     outline: RTree<OutlineEdge>,
     drills: RTree<Entry>,
@@ -740,16 +742,26 @@ impl SpatialIndex {
         graph: &DesignGraph,
         pieces: Vec<ZonePiece>,
     ) -> Result<(), &'static str> {
-        let mut groups = BTreeMap::<(&str, Option<&str>, bool), Region>::new();
+        let mut groups = BTreeMap::<_, (Region, Vec<_>)>::new();
         for p in pieces {
             let z = &graph.zones[p.zone];
-            groups
-                .entry((&z.layer, z.net.as_deref(), p.floating))
-                .or_default()
-                .extend(p.region);
+            let (rings, seeds) = groups
+                .entry((z.layer.as_str(), z.net.as_deref(), p.floating))
+                .or_default();
+            // Boolean subtraction returned one connected polygon per piece. One
+            // seed locates its component after same-net fills have been unioned.
+            if let Some(seed) = p.region.first().and_then(|r| r.first()) {
+                seeds.push(GeomWithData::new(
+                    [seed.x as f64, seed.y as f64],
+                    (p.zone, *seed),
+                ));
+            }
+            rings.extend(p.region);
         }
-        for ((layer, net, floating), rings) in groups {
+        for ((layer, net, floating), (rings, seeds)) in groups {
+            let seeds = RTree::bulk_load(seeds);
             for region in boolean(&rings, &[], Boolean::Union)? {
+                let id = self.surfaces.len();
                 self.insert(
                     if floating {
                         Feature::Floating
@@ -760,6 +772,14 @@ impl SpatialIndex {
                     net,
                     region,
                 );
+                if let Some(surface) = self.surfaces.get(id) {
+                    let zones = seeds
+                        .locate_in_envelope_intersecting(&surface.bounds)
+                        .filter(|seed| surface.contains(seed.data.1))
+                        .map(|seed| seed.data.0)
+                        .collect();
+                    self.island_zones.insert(id, zones);
+                }
             }
         }
         Ok(())

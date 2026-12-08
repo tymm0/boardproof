@@ -345,3 +345,64 @@ fn assert_segmentation_invariance(board: &str, findings: fn(&Reports) -> Vec<Val
         assert_eq!(actual, expected, "split {}", uuid.raw());
     }
 }
+
+#[test]
+fn splitting_before_inside_or_after_a_gap_changes_only_the_parsed_track_count() {
+    let flat = one_line(SPLIT_PLANE);
+    let doc = parse(&flat).unwrap();
+    let track = doc
+        .roots()
+        .next()
+        .unwrap()
+        .children()
+        .find(|n| n.is_list("segment"))
+        .unwrap();
+    let (start, end, uuid) = (
+        child(track, "start"),
+        child(track, "end"),
+        child(track, "uuid"),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let expected = run(dir.path(), "board.kicad_pcb", &flat, "1");
+    let mut split_expected = expected.clone();
+    let terminal = std::str::from_utf8(&expected["terminal"]).unwrap();
+    assert_eq!(terminal.matches("2 tracks,").count(), 1);
+    split_expected.insert(
+        "terminal",
+        terminal.replace("2 tracks,", "3 tracks,").into_bytes(),
+    );
+    for x in [2, 5, 8] {
+        let left = track.raw().replace(end.raw(), &format!("(end {x} 0)"));
+        let right = track
+            .raw()
+            .replace(start.raw(), &format!("(start {x} 0)"))
+            .replace(
+                uuid.raw(),
+                r#"(uuid "f142a852-d454-496a-a64b-cd4373f5bcfa")"#,
+            );
+        let reversed = right
+            .replace(&format!("(start {x} 0)"), "(start 9 0)")
+            .replace("(end 9 0)", &format!("(end {x} 0)"));
+        for halves in [format!("{left} {right}"), format!("{reversed} {left}")] {
+            let source = flat.replace(track.raw(), &halves);
+            assert_same_reports(
+                &split_expected,
+                &run(dir.path(), "board.kicad_pcb", &source, "8"),
+            );
+        }
+    }
+    let finding = diagnostics(&expected)
+        .into_iter()
+        .find(|d| d["rule_id"] == "RP-001")
+        .unwrap();
+    let zone = child(doc.roots().next().unwrap(), "zone");
+    assert_eq!(
+        finding["kicad_uuids"],
+        serde_json::json!([child(zone, "uuid")
+            .children()
+            .nth(1)
+            .unwrap()
+            .text()
+            .unwrap()])
+    );
+}

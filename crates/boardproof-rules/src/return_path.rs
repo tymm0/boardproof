@@ -443,6 +443,22 @@ struct Items {
     uuids: Vec<String>,
 }
 impl Items {
+    fn reference(
+        ctx: &AnalysisContext<'_>,
+        key: String,
+        islands: impl IntoIterator<Item = usize>,
+    ) -> Self {
+        let uuids = islands
+            .into_iter()
+            .filter_map(|i| ctx.spatial.island_zones.get(&i))
+            .flatten()
+            .filter_map(|&z| ctx.graph.zones[z].uuid.clone())
+            .collect::<BTreeSet<_>>();
+        Self {
+            keys: vec![key],
+            uuids: uuids.into_iter().collect(),
+        }
+    }
     fn tracks(ctx: &AnalysisContext<'_>, indices: impl IntoIterator<Item = usize>) -> Self {
         let mut keys = BTreeSet::new();
         let mut uuids = BTreeSet::new();
@@ -567,7 +583,6 @@ fn gap(
         .map(|p| format!("{},{}", p.x, p.y))
         .collect::<Vec<_>>()
         .join("/");
-    let track = &ctx.graph.tracks[parts[0].track];
     let mut d = diagnostic(
         ctx,
         &RULES[0],
@@ -575,10 +590,7 @@ fn gap(
         route.layer,
         route.net,
         Some(parts[0].a),
-        &Items {
-            keys: vec![key],
-            uuids: track.uuid.iter().cloned().collect(),
-        },
+        &Items::reference(ctx, key, entry.into_iter().chain(exit)),
     );
     d.location.line = ctx.graph.tracks[parts[0].track].source_line;
     d.message = format!(
@@ -671,14 +683,24 @@ fn near_edge(
     if margin <= 0 {
         return None;
     }
-    for p in parts {
+    let mut pieces = parts.iter().peekable();
+    while let Some(p) = pieces.next() {
         let Some(reference) = p.reference else {
             continue;
         };
         if p.a == p.b {
             continue;
         }
-        let corridor = lateral_corridor(p.a, p.b, margin);
+        let mut end = p.b;
+        while let Some(q) = pieces.next_if(|q| {
+            q.reference == p.reference
+                && q.a == end
+                && orient(p.a, end, q.b) == 0
+                && (p.a.min(q.b)..=p.a.max(q.b)).contains(&end)
+        }) {
+            end = q.b;
+        }
+        let corridor = lateral_corridor(p.a, end, margin);
         // Each island is already the union of the connected fill on this net and layer.
         let surface = &ctx.spatial.surfaces[reference];
         if corridor_boundary(surface, &corridor)
@@ -692,7 +714,11 @@ fn near_edge(
                 route.layer,
                 route.net,
                 Some(p.a),
-                &Items::tracks(ctx, [p.track]),
+                &Items::reference(
+                    ctx,
+                    format!("{},{}-{},{}", p.a.x, p.a.y, end.x, end.y),
+                    [reference],
+                ),
             );
             d.location.line = ctx.graph.tracks[p.track].source_line;
             d.severity = Severity::Warning;

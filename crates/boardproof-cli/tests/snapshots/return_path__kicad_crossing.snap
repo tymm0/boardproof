@@ -8,7 +8,7 @@ expression: "a[\"diagnostics\"]"
     "engine": "rp",
     "fingerprint": "39efdda1799c37ac",
     "kicad_uuids": [
-      "00000000-0000-4000-8000-000000000001"
+      "00000000-0000-4000-8000-000000000005"
     ],
     "location": {
       "file": "board.kicad_pcb",

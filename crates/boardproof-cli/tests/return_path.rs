@@ -107,6 +107,26 @@ fn uncached_teardrop_preserves_reference_checks_and_ordinary_fill_warnings() {
 }
 
 #[test]
+fn a_split_or_reversed_track_keeps_the_complete_lateral_margin_warning() {
+    let native =
+        include_str!("../../../tests/fixtures/rp/rp001_boundary_interior_end_unref/edge.kicad_pcb");
+    let native = native.replace("(start 1 2.95)", "(start 1 2.75)");
+    let config = "[return_path]\nedge_proximity_margin_mm = 0.1";
+    let baseline = board_report(&native, config, 0);
+    assert_eq!(baseline["diagnostics"].as_array().unwrap().len(), 1);
+    let prefix =
+        r#"(segment (start 5 2.85) (end 1 2.75) (width 0.2) (layer "F.Cu") (net "USB_DP")) "#;
+    let split = native.replace(
+        "(segment (start 1 2.75) (end 9 2.95)",
+        &format!("{prefix}(segment (start 9 2.95) (end 5 2.85)"),
+    );
+    assert_eq!(
+        board_report(&split, config, 0)["diagnostics"],
+        baseline["diagnostics"]
+    );
+}
+
+#[test]
 fn two_nearby_pair_gaps_separated_by_ground_remain_asymmetric() {
     let native = include_str!("../../../tests/fixtures/rp/rp004_pair_asymmetry/board.kicad_pcb");
     let board = native
