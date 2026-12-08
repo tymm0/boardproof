@@ -182,3 +182,72 @@ fn parity_preserves_named_nets_nc_pads_and_repeated_pin_numbers() {
             .reverse();
     }
 }
+
+#[test]
+fn named_rails_preserve_polarity_domains_and_negotiated_limits() {
+    use boardproof_ir::{Net, NetRole::*, VoltageSource};
+    let g = fixture("compat/kicad10_power_stage/main.kicad_sch");
+    for (name, role, nominal, maximum, variable) in [
+        ("+3V3_ANA", PowerRail, Some(3.3), Some(3.3), false),
+        ("12V_MOTOR", PowerRail, Some(12.), Some(12.), false),
+        ("USB_VBUS", PowerRail, None, None, true),
+        ("GNDA", Ground, None, None, false),
+        ("FB", Signal, None, None, false),
+        ("GATE1", Signal, None, None, false),
+        ("OUT_A", Signal, None, None, false),
+    ] {
+        let n = &g.nets[name];
+        assert_eq!(
+            (
+                n.role,
+                n.nominal_voltage_v,
+                n.max_voltage_v,
+                n.variable_voltage
+            ),
+            (role, nominal, maximum, variable),
+            "{name}"
+        );
+    }
+    let u = g.components.iter().find(|c| c.reference == "U1").unwrap();
+    assert!(u.pins.iter().any(|p| p.name == "VI" && p.net == "USB_VBUS"));
+    assert!(u.pins.iter().any(|p| p.name == "VO" && p.net == "+3V3_ANA"));
+    for name in ["VSSA", "GNDA", "GND_ANA", "/motor/VSSA"] {
+        assert_eq!(Net::classify(name).role, Ground);
+    }
+    for name in ["AVDD", "VDDA", "VDDIO"] {
+        let n = Net::classify(name);
+        assert_eq!((n.role, n.nominal_voltage_v), (PowerRail, None));
+    }
+    for name in ["VBUS_SENSE", "GND_DETECT", "12V_OK"] {
+        assert_eq!(Net::classify(name).role, Signal);
+    }
+    for (name, v) in [
+        ("/supply/-5V", -5.0_f64),
+        ("-12V", -12.),
+        ("5V_OUT", 5.),
+        ("VDD_1V8", 1.8),
+    ] {
+        let n = Net::classify(name);
+        assert_eq!(
+            (n.role, n.nominal_voltage_v, n.max_voltage_v),
+            (PowerRail, Some(v), Some(v.abs()))
+        );
+    }
+    let mut n = Net::classify("VBUS_5V");
+    assert_eq!(
+        (
+            n.role,
+            n.variable_voltage,
+            n.nominal_voltage_v,
+            n.max_voltage_v
+        ),
+        (PowerRail, true, Some(5.), None)
+    );
+    n.apply_voltage(Some(5.1), None);
+    assert_eq!(n.max_voltage_v, None);
+    n.apply_voltage(None, Some(20.));
+    assert_eq!(
+        (n.nominal_voltage_v, n.max_voltage_v, n.voltage_source),
+        (Some(5.1), Some(20.), VoltageSource::ExplicitConfig)
+    );
+}

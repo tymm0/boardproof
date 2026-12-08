@@ -198,21 +198,39 @@ impl Net {
             .next()
             .unwrap_or(&leaf)
             .trim_start_matches('+');
-        let volts = token.split_once('V').and_then(|(int, frac)| {
+        let fields = leaf.split('_');
+        let status = fields.clone().any(|s| {
+            matches!(
+                s,
+                "SENSE" | "DETECT" | "MON" | "OK" | "GOOD" | "PG" | "PGOOD" | "EN" | "FAULT" | "OC"
+            )
+        });
+        let volts = fields.clone().filter(|_| !status).find_map(|s| {
+            let unsigned = s.strip_prefix(['+', '-']).unwrap_or(s);
+            let (int, frac) = unsigned.split_once('V')?;
             if int.is_empty() || !frac.bytes().all(|b| b.is_ascii_digit()) {
                 return None;
             }
-            decimal(&format!(
-                "{int}{}{frac}",
-                if frac.is_empty() { "" } else { "." }
-            ))
+            let v = if frac.is_empty() {
+                decimal(int)?
+            } else {
+                if !int.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                decimal(&format!("{int}.{frac}"))?
+            };
+            Some(if s.starts_with('-') { -v } else { v })
         });
+        let variable_voltage = !status
+            && (leaf == "V_EXT"
+                || fields
+                    .clone()
+                    .any(|s| matches!(s, "VBUS" | "VBAT" | "VIN" | "PVIN" | "VSYS")));
         let role = match leaf.as_str() {
-            "GND" | "AGND" | "DGND" | "PGND" | "VSS" | "0V" => NetRole::Ground,
-            "VBUS" | "VBAT" | "VIN" | "PVIN" | "V_EXT" | "VSYS" | "VCC" | "VDD" | "VMOT" => {
-                NetRole::PowerRail
-            }
-            _ if volts.is_some() => NetRole::PowerRail,
+            "GND" | "AGND" | "DGND" | "PGND" | "VSS" | "0V" | "GNDA" | "GNDD" | "VSSA" | "VSSD"
+            | "GND_ANA" | "GND_DIG" => NetRole::Ground,
+            "VCC" | "VDD" | "VMOT" | "AVDD" | "VDDA" | "VDDIO" => NetRole::PowerRail,
+            _ if variable_voltage || volts.is_some() => NetRole::PowerRail,
             _ if leaf.ends_with("SDA") => NetRole::I2cSda,
             _ if leaf.ends_with("SCL") => NetRole::I2cScl,
             "D+" | "USB_D+" | "USB_DP" => NetRole::UsbDp,
@@ -225,12 +243,13 @@ impl Net {
         };
         Self {
             role,
-            variable_voltage: matches!(
-                leaf.as_str(),
-                "VBUS" | "VBAT" | "VSYS" | "VIN" | "PVIN" | "V_EXT"
-            ),
+            variable_voltage,
             nominal_voltage_v: volts,
-            max_voltage_v: volts,
+            max_voltage_v: if variable_voltage {
+                None
+            } else {
+                volts.map(f64::abs)
+            },
             voltage_source: if volts.is_some() {
                 VoltageSource::InferredFromName
             } else {
@@ -245,7 +264,7 @@ impl Net {
             self.max_voltage_v = maximum.or(if self.variable_voltage {
                 None
             } else {
-                self.nominal_voltage_v
+                self.nominal_voltage_v.map(f64::abs)
             });
         }
     }
