@@ -63,14 +63,44 @@ pub(super) fn spacing(ctx: &AnalysisContext<'_>, out: &mut Vec<Diagnostic>) {
             if !matches!(surface.feature, Feature::Track(_) | Feature::Island) {
                 continue;
             }
-            if local.iter().any(|&i| {
-                let pad = &ctx.spatial.surfaces[i];
-                matches!(pad.feature, Feature::Pad(_))
-                    && pad.net == surface.net
-                    && pad.touches(surface)
-            }) {
+            for &landing in &local {
+                let pad = &ctx.spatial.surfaces[landing];
+                let Feature::Pad(k) = pad.feature else {
+                    continue;
+                };
+                if pad.net != surface.net || !pad.touches(surface) {
+                    continue;
+                }
                 for &i in &local {
-                    if matches!(ctx.spatial.surfaces[i].feature, Feature::Graphic(_)) {
+                    let other = &ctx.spatial.surfaces[i];
+                    let exempt = match (surface.feature, other.feature) {
+                        (_, Feature::Graphic(_)) => true,
+                        (Feature::Track(t), Feature::Pad(q)) if q != k && pad.touches(other) => {
+                            // The nearest approach must occur at a landing endpoint.
+                            // A trace crossing the opposite land remains a spacing violation.
+                            let t = &ctx.graph.tracks[t];
+                            let axis = t.mid.map_or_else(
+                                || Curve::line(t.start, t.end),
+                                |m| Curve::through(t.start, m, t.end),
+                            );
+                            let Some(target) = land(&ctx.graph.pads[q], &pad.layer) else {
+                                continue;
+                            };
+                            let reach = radius.saturating_add(t.width_nm / 2 + 1);
+                            let nearest = Shape::axis(axis, 0.0).gap(&target, reach);
+                            [t.start, t.end].into_iter().any(|at| {
+                                ctx.graph.pads[k]
+                                    .copper_on(&pad.layer)
+                                    .is_some_and(|r| boardproof_ir::geometry::contains(r, at))
+                                    && Shape::axis(Curve::line(at, at), 0.0)
+                                        .gap(&target, reach)
+                                        .zip(nearest)
+                                        .is_some_and(|(end, line)| end.nm <= line.nm + 1e-6)
+                            })
+                        }
+                        _ => false,
+                    };
+                    if exempt {
                         tied.insert((i.min(route), i.max(route)));
                     }
                 }

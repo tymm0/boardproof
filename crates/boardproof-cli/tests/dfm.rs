@@ -345,3 +345,40 @@ fn pour_spacing_waivers_survive_spatial_index_rebuilds() {
         before["diagnostics"].as_array().unwrap().len()
     );
 }
+
+fn add_to_clean_board(items: &str) -> String {
+    let board = include_str!("../../../tests/fixtures/dfm/clean/board.kicad_pcb");
+    format!(
+        "{}\n{items}\n)",
+        board.trim_end().strip_suffix(')').unwrap()
+    )
+}
+
+const ABUTTING_TIE: &str = r#"(footprint "NetTie:Abutting" (layer "F.Cu") (at 10 10)
+    (property "Reference" "NT1") (net_tie_pad_groups "1,2")
+    (pad "1" smd rect (at 0 0) (size 0.5 0.5) (layers "F.Cu" "F.Mask") (net "GNDA"))
+    (pad "2" smd rect (at 0.5 0) (size 0.5 0.5) (layers "F.Cu" "F.Mask") (net "DGND")))"#;
+
+#[test]
+fn abutting_net_tie_exempts_only_a_route_landing_on_its_own_pad() {
+    for (end, expected) in [("8 10", 0), ("12 10", 1)] {
+        let trace = format!(
+            r#"(segment (start 10 10) (end {end}) (width 0.6) (layer "F.Cu") (net "GNDA"))"#
+        );
+        let board = add_to_clean_board(&format!("{ABUTTING_TIE}\n{trace}"));
+        let ds = board_diagnostics(&board, JLC, &[2], "");
+        assert_eq!(
+            ds["diagnostics"].as_array().unwrap().len(),
+            expected,
+            "{ds}"
+        );
+        let undeclared = board.replace(r#"(net_tie_pad_groups "1,2")"#, "");
+        assert_eq!(
+            board_diagnostics(&undeclared, JLC, &[2], "")["diagnostics"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+}
