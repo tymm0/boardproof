@@ -81,14 +81,17 @@ fn one_line(source: &str) -> String {
     source.lines().map(str::trim).collect::<Vec<_>>().join(" ")
 }
 
+fn routing_nodes<'d, 'a>(root: Node<'d, 'a>) -> Vec<Node<'d, 'a>> {
+    root.children()
+        .filter(|n| ["segment", "via", "zone"].iter().any(|tag| n.is_list(tag)))
+        .collect()
+}
+
 #[test]
 fn permuting_tracks_vias_and_zones_at_fixed_source_lines_preserves_every_report_byte() {
     let doc = parse(BOARD).unwrap();
     let root = doc.roots().next().unwrap();
-    let routed: Vec<_> = root
-        .children()
-        .filter(|n| ["segment", "via", "zone"].iter().any(|tag| n.is_list(tag)))
-        .collect();
+    let routed = routing_nodes(root);
     for tag in ["segment", "via", "zone"] {
         assert!(routed.iter().any(|n| n.is_list(tag)));
     }
@@ -111,6 +114,58 @@ fn permuting_tracks_vias_and_zones_at_fixed_source_lines_preserves_every_report_
         assert_same_reports(&expected, &check(&declarations));
         declarations.rotate_left(1);
     }
+}
+
+#[test]
+fn reversing_native_multiline_routing_preserves_findings_and_resolves_moved_locations() {
+    let original = parse(BOARD).unwrap();
+    let routed = routing_nodes(original.roots().next().unwrap());
+    let mut reversed = BOARD.to_owned();
+    for (old, new) in routed.iter().zip(routed.iter().rev()).rev() {
+        let offset = old.span().offset;
+        reversed.replace_range(offset..offset + old.raw().len(), new.raw());
+    }
+    assert_ne!(BOARD, reversed);
+    let dir = tempfile::tempdir().unwrap();
+    let report = |source| -> Value {
+        let outputs = run(dir.path(), "board.kicad_pcb", source, "1");
+        serde_json::from_slice(&outputs["report.json"]).unwrap()
+    };
+    let before = report(BOARD);
+    let mut after = report(&reversed);
+    let reordered = parse(&reversed).unwrap();
+    let new_routes = routing_nodes(reordered.roots().next().unwrap());
+    let uuids_by_line = |nodes: &[Node<'_, '_>]| -> BTreeMap<usize, String> {
+        nodes
+            .iter()
+            .map(|node| {
+                let uuid = child(*node, "uuid").children().nth(1).unwrap();
+                (node.span().line, uuid.text().unwrap().to_owned())
+            })
+            .collect()
+    };
+    let old_uuids = uuids_by_line(&routed);
+    let new_uuids = uuids_by_line(&new_routes);
+    let expected = before["diagnostics"].as_array().unwrap();
+    let actual = after["diagnostics"].as_array_mut().unwrap();
+    assert_eq!(expected.len(), actual.len());
+    for (old, new) in expected.iter().zip(actual) {
+        if old["location"]["line"] != new["location"]["line"] {
+            let old_line = old["location"]["line"].as_u64().unwrap() as usize;
+            let new_line = new["location"]["line"].as_u64().unwrap() as usize;
+            let uuid = &old_uuids[&old_line];
+            assert_eq!(uuid, &new_uuids[&new_line]);
+            assert!(
+                new["kicad_uuids"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|id| id.as_str() == Some(uuid.as_str()))
+            );
+            new["location"]["line"] = old["location"]["line"].clone();
+        }
+    }
+    assert_eq!(before, after);
 }
 
 #[test]
