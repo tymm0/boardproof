@@ -205,7 +205,10 @@ pub(super) fn junctions(ctx: &AnalysisContext<'_>, out: &mut Vec<Diagnostic>) {
         .and_then(|r| r.min_angle_deg)
         .unwrap_or(60.0);
     let mut teardrops = BTreeMap::<&str, Vec<_>>::new();
-    for zone in g.zones.iter().filter(|z| z.teardrop_type.is_some()) {
+    for (zone, state) in g.zones.iter().zip(&ctx.spatial.zone_states) {
+        if zone.teardrop_type.is_none() || *state == boardproof_ir::FillState::StaleFillDetected {
+            continue;
+        }
         for contour in zone
             .polygons
             .iter()

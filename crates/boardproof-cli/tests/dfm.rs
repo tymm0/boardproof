@@ -442,6 +442,59 @@ fn rectangular_pad_corners_only_have_inward_edge_rays() {
 }
 
 #[test]
+fn generated_teardrop_exemption_uses_the_layer_fill_state() {
+    let native =
+        include_str!("../../../tests/fixtures/compat/kicad10_usb_breakout/board.kicad_pcb");
+    // The saved B.Cu track runs from the ground via at (2, 8) to (2, 12).
+    let branch = r#"(segment (start 2 12) (end 3 10) (width 0.2) (layer "B.Cu") (net "GND"))"#;
+    let id = "45ad21a3-fd36-4af5-875b-8727767b9a33";
+    let pts = "(pts (xy 1.85 11.6) (xy 2.4 11.6) (xy 2.15 12.15) (xy 1.85 12.15))";
+    let zone = |cache: &str| {
+        format!(
+            r#"(zone (net "GND") (layer "B.Cu") (uuid "{id}")
+        (attr (teardrop (type track_end))) (fill yes) (polygon {pts}) {cache})"#
+        )
+    };
+    let cached = zone(&format!(r#"(filled_polygon (layer "B.Cu") {pts})"#));
+    let uncached = zone("");
+    let intrusion =
+        r#"(via (at 2.2 11.8) (size 0.25) (drill 0.1) (layers "F.Cu" "B.Cu") (net "USB_VBUS"))"#;
+    let check = |teardrop: &str, extra: &str| {
+        let pcb = format!(
+            "{}\n{branch}\n{teardrop}\n{extra})",
+            native.trim_end().strip_suffix(')').unwrap()
+        );
+        board_diagnostics(&pcb, JLC, &[9], "")
+    };
+    let original = board_diagnostics(native, JLC, &[9], "");
+    let bare = check("", intrusion);
+    assert_eq!(
+        bare["diagnostics"].as_array().unwrap().len(),
+        original["diagnostics"].as_array().unwrap().len() + 1
+    );
+    assert!(
+        bare["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["subtype"] == "acute_junction"
+                && d["location"]["scope"] == "B.Cu"
+                && d["location"]["x_mm"] == 2.0
+                && d["location"]["y_mm"] == 12.0
+                && d["metrics"]["angle_deg"] == 26.565)
+    );
+    for (teardrop, extra, state, expected) in [
+        (&cached, "", "unverified_cached_fill", &original),
+        (&uncached, "", "uncached_teardrop", &original),
+        (&cached, intrusion, "stale_fill_detected", &bare),
+    ] {
+        let report = check(teardrop, extra);
+        assert_eq!(report["project"]["zone_fill_states"][id]["B.Cu"], state);
+        assert_eq!(report["diagnostics"], expected["diagnostics"], "{state}");
+    }
+}
+
+#[test]
 fn teardrops_at_drilled_terminals_require_same_layer_copper_contact() {
     let routes = r#"(segment (start 10 10) (end 12 10) (width 0.1) (layer "F.Cu") (net "GNDA"))
         (segment (start 10 10) (end 12 11) (width 0.1) (layer "F.Cu") (net "GNDA"))"#;
