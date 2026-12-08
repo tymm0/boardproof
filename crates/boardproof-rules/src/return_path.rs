@@ -784,7 +784,7 @@ impl VerificationEngine for ReturnPathEngine {
             || {
                 rayon::join(
                     || nets::coverage(ctx, &projected),
-                    || nets::symmetry(ctx, &pairs, &projected),
+                    || nets::symmetry(ctx, &refs, &pairs, &projected),
                 )
             },
         );
@@ -799,7 +799,19 @@ impl VerificationEngine for ReturnPathEngine {
     }
 }
 
+fn crossing_midpoint(pieces: &[Piece]) -> P {
+    let mut left = pieces.iter().map(|p| p.length).sum::<f64>() / 2.;
+    for p in pieces {
+        if left <= p.length {
+            return interpolate(p.a, p.b, left / p.length);
+        }
+        left -= p.length;
+    }
+    pieces.last().unwrap().b
+}
+
 struct Crossing {
+    midpoint: P,
     range: std::ops::Range<usize>,
     anchors: Option<(usize, usize)>,
     finding: Diagnostic,
@@ -940,6 +952,7 @@ fn project<'a>(
             .and_then(|p| p.reference);
         if let Some(d) = gap(ctx, refs, &route, layer, &parts[start..end], entry, exit) {
             crossings.push(Crossing {
+                midpoint: crossing_midpoint(&parts[start..end]),
                 range: start..end,
                 anchors: entry.zip(exit),
                 finding: d,

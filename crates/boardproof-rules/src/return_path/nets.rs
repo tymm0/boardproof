@@ -207,10 +207,25 @@ pub(super) fn coverage(ctx: &AnalysisContext<'_>, projected: &[Projected<'_>]) -
     out
 }
 
-type Segment = GeomWithData<Line<[f64; 2]>, bool>;
+// The two points must be in one continuous region lacking reference copper.
+// An intervening strip of grounded fill distinguishes even very close gaps.
+fn same_void(ctx: &AnalysisContext<'_>, refs: &References, layer: &str, a: P, b: P) -> bool {
+    let reference_layer = if layer == "F.Cu" { "B.Cu" } else { "F.Cu" };
+    ctx.spatial
+        .query(reference_layer, [a, b].into_iter())
+        .into_iter()
+        .all(|i| {
+            let s = &ctx.spatial.surfaces[i];
+            s.feature != Feature::Island
+                || !refs.grounded.contains(&refs.component[i])
+                || s.intervals(a, b).is_empty()
+        })
+}
+
+type Segment = GeomWithData<Line<[f64; 2]>, (usize, usize)>;
 struct Leg<'a> {
     routes: Vec<&'a Projected<'a>>,
-    covered: RTree<Segment>,
+    covered: BTreeMap<&'a str, RTree<Segment>>,
     terminals: BTreeMap<usize, Vec<NodeIndex>>,
     drivers: BTreeSet<usize>,
     length_nm: i64,
@@ -222,18 +237,20 @@ impl<'a> Leg<'a> {
         routes: Vec<&'a Projected<'a>>,
         outputs: &BTreeSet<(usize, &str)>,
     ) -> Self {
-        let covered = RTree::bulk_load(
-            routes
-                .iter()
-                .flat_map(|r| &r.parts)
-                .map(|p| {
-                    Segment::new(
-                        Line::new([p.a.x as f64, p.a.y as f64], [p.b.x as f64, p.b.y as f64]),
-                        p.reference.is_some(),
-                    )
-                })
-                .collect(),
-        );
+        let mut layers = BTreeMap::<_, Vec<_>>::new();
+        for (r, route) in routes.iter().enumerate() {
+            let segments = layers.entry(route.route.layer).or_default();
+            for (i, p) in route.parts.iter().enumerate() {
+                segments.push(Segment::new(
+                    Line::new([p.a.x as f64, p.a.y as f64], [p.b.x as f64, p.b.y as f64]),
+                    (r, i),
+                ));
+            }
+        }
+        let covered = layers
+            .into_iter()
+            .map(|(l, s)| (l, RTree::bulk_load(s)))
+            .collect();
         let mut terminals = BTreeMap::<_, Vec<_>>::new();
         let mut length_nm = 0;
         let mut drivers = BTreeSet::new();
@@ -288,22 +305,54 @@ impl<'a> Leg<'a> {
         }
         lengths
     }
-    fn asymmetric(&self, other: &Self) -> Option<&Piece> {
-        // Compare the other leg at each local crossing. Two legs can each cross
-        // a different void, so a pair of net-wide crossing counts is insufficient.
+    fn asymmetric(
+        &self,
+        other: &Self,
+        ctx: &AnalysisContext<'_>,
+        refs: &References,
+    ) -> Option<&Piece> {
         for route in &self.routes {
+            let Some(partner) = other.covered.get(route.route.layer) else {
+                continue;
+            };
             for crossing in &route.crossings {
-                for p in &route.parts[crossing.range.clone()] {
-                    let mid = interpolate(p.a, p.b, 0.5);
-                    let point = [mid.x as f64, mid.y as f64];
-                    let mut nearest = other.covered.nearest_neighbor_iter_with_distance_2(&point);
-                    if let Some((first, dist)) = nearest.next() {
-                        if first.data
-                            && nearest.take_while(|(_, d)| *d == dist).all(|(s, _)| s.data)
-                        {
-                            return Some(p);
-                        }
-                    }
+                let mid = crossing.midpoint;
+                let point = [mid.x as f64, mid.y as f64];
+                let mut nearest = partner
+                    .nearest_neighbor_iter_with_distance_2(&point)
+                    .peekable();
+                let Some(&(_, distance)) = nearest.peek() else {
+                    continue;
+                };
+                let has_counterpart =
+                    nearest
+                        .take_while(|(_, d)| *d == distance)
+                        .any(|(segment, _)| {
+                            let (r, i) = segment.data;
+                            let other_route = other.routes[r];
+                            let piece = &other_route.parts[i];
+                            if piece.reference.is_none()
+                                && same_void(
+                                    ctx,
+                                    refs,
+                                    route.route.layer,
+                                    mid,
+                                    interpolate(piece.a, piece.b, 0.5),
+                                )
+                            {
+                                return true;
+                            }
+                            // Check the neighboring crossings along this route. A diagonal
+                            // slot can cross the partner several trace widths downstream.
+                            let k = other_route.crossings.partition_point(|c| c.range.end <= i);
+                            [k.checked_sub(1), Some(k)]
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|j| other_route.crossings.get(j))
+                                .any(|c| same_void(ctx, refs, route.route.layer, mid, c.midpoint))
+                        });
+                if !has_counterpart {
+                    return Some(&route.parts[crossing.range.start]);
                 }
             }
         }
@@ -446,6 +495,7 @@ fn measurements(
 }
 pub(super) fn symmetry(
     ctx: &AnalysisContext<'_>,
+    refs: &References,
     pairs: &[Pair],
     projected: &[Projected<'_>],
 ) -> Vec<Diagnostic> {
@@ -490,7 +540,8 @@ pub(super) fn symmetry(
         let asymmetric = if pos.routes.iter().chain(&neg.routes).any(|r| r.skipped) {
             None
         } else {
-            pos.asymmetric(&neg).or_else(|| neg.asymmetric(&pos))
+            pos.asymmetric(&neg, ctx, refs)
+                .or_else(|| neg.asymmetric(&pos, ctx, refs))
         };
         let mut findings = Vec::new();
         for m in &measurements {
@@ -515,7 +566,17 @@ pub(super) fn symmetry(
                 [m] => Some(m.lengths),
                 _ => None,
             };
-            findings.push(("asymmetric_split",p.track,p.a,lengths,&shared,format!("One leg of {}/{} crosses a ground gap while the other stays over reference copper.",pair.pos,pair.neg)));
+            findings.push((
+                "asymmetric_split",
+                p.track,
+                p.a,
+                lengths,
+                &shared,
+                format!(
+                    "The two legs of {}/{} cross different local reference geometry at this gap.",
+                    pair.pos, pair.neg
+                ),
+            ));
         }
         for (subtype, id, point, lengths, endpoints, message) in findings {
             let t = &ctx.graph.tracks[id];
@@ -604,7 +665,7 @@ mod tests {
             spatial.physical_nets.insert(name.into(), g);
             Leg {
                 routes: vec![],
-                covered: RTree::new(),
+                covered: BTreeMap::new(),
                 terminals: BTreeMap::from([
                     (0, vec![nodes[0]]),
                     (1, vec![nodes[1]]),

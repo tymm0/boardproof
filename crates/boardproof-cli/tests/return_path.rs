@@ -107,6 +107,63 @@ fn uncached_teardrop_preserves_reference_checks_and_ordinary_fill_warnings() {
 }
 
 #[test]
+fn two_nearby_pair_gaps_separated_by_ground_remain_asymmetric() {
+    let native = include_str!("../../../tests/fixtures/rp/rp004_pair_asymmetry/board.kicad_pcb");
+    let board = native
+        .replace("(start 4 7) (end 22 7)", "(start 4 2) (end 26 2)")
+        .replace("(xy 14 6) (xy 16 6)", "(xy 14 0.5) (xy 16 0.5)")
+        .replace(
+            "(xy 30 60)",
+            "(xy 30 60) (xy 16 60) (xy 16 1.5) (xy 14 1.5) (xy 14 60)",
+        );
+    let r = board_report(&board, "", 1);
+    let ds = r["diagnostics"].as_array().unwrap();
+    assert_eq!(ds.iter().filter(|d| d["rule_id"] == "RP-001").count(), 2);
+    assert_eq!(
+        ds.iter()
+            .filter(|d| d["subtype"] == "asymmetric_split")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn differential_legs_crossing_one_diagonal_void_remain_symmetric() {
+    let template = include_str!("../../../tests/fixtures/rp/rp004_pair_asymmetry/board.kicad_pcb");
+    let cfg = "[rules.\"RP-001\"]\nenabled=false\n[rules.\"RP-002\"]\nenabled=false\n[rules.\"RP-003\"]\nenabled=false";
+    for sign in [-1, 1] {
+        let board = template
+            .replace("(start 4 7) (end 22 7)", "(start 4 2) (end 26 2)")
+            .replace(
+                "(xy 14 -2) (xy 14 6) (xy 16 6) (xy 16 -2)",
+                &format!(
+                    "(xy {} -2) (xy {} 6) (xy {} 6) (xy {} -2)",
+                    14 - 2 * sign,
+                    14 + 6 * sign,
+                    15 + 6 * sign,
+                    15 - 2 * sign
+                ),
+            );
+        for split in [false, true] {
+            let source = if split {
+                board.replacen("(start 4 0) (end 26 0)", "(start 4 0) (end 14.5 0)",1)
+                .replacen("(footprint",r#"(segment (start 14.5 0) (end 26 0) (width 0.15) (layer "F.Cu") (net "DATA_P")) (footprint"#,1)
+            } else {
+                board.clone()
+            };
+            let r = board_report(&source, cfg, 0);
+            assert_eq!(r["diagnostics"], json!([]));
+        }
+        let clean_leg = board.replace("(start 4 2) (end 26 2)", "(start 4 7) (end 26 7)");
+        let r = board_report(&clean_leg, cfg, 0);
+        let ds = r["diagnostics"].as_array().unwrap();
+        assert_eq!(ds.len(), 1);
+        assert_eq!(ds[0]["subtype"], "asymmetric_split");
+        assert_eq!(ds[0]["metrics"]["delta_length_mm"], 0.);
+    }
+}
+
+#[test]
 fn unmatched_series_resistors_and_ambiguous_bidirectional_branches_do_not_define_endpoints() {
     let native = include_str!("../../../tests/fixtures/ee/ee004_clamp_at_port/main.kicad_pcb");
     let routed = native
