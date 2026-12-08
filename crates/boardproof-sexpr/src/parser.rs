@@ -41,23 +41,27 @@ impl<'a> Cursor<'a> {
         if ch == 'x' || matches!(ch, '0'..='7') {
             let (radix, limit) = if ch == 'x' {
                 self.advance(ch);
+                if !self.peek().is_some_and(|c| c.is_ascii_hexdigit()) {
+                    out.extend_from_slice(b"\\x");
+                    return Ok(());
+                }
                 (16, 2)
             } else {
                 (8, 3)
             };
             let mut value = 0;
-            for i in 0..limit {
+            for _ in 0..limit {
                 let Some((c, digit)) = self.peek().and_then(|c| c.to_digit(radix).map(|d| (c, d)))
                 else {
-                    if i == 0 {
-                        value = u32::from(b'x');
-                    }
                     break;
                 };
                 self.advance(c);
                 value = value * radix + digit;
             }
-            out.push(value as u8);
+            out.push(
+                u8::try_from(value)
+                    .map_err(|_| ParseError::at(start, "numeric string escape exceeds one byte"))?,
+            );
             return Ok(());
         }
         let byte = match ch {

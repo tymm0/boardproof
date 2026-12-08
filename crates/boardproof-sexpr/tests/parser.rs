@@ -52,6 +52,46 @@ fn reports_the_offending_source_position() {
 }
 
 #[test]
+fn numeric_escapes_in_schematic_labels_and_properties_preserve_source() {
+    let original =
+        include_str!("../../../tests/fixtures/compat/kicad10_extended_tokens/main.kicad_sch");
+    let source = original
+        .replace("\"BUS_PWR\"", r#""BUS\xz\x""#)
+        .replace("\"Fixture waiver\"", r#""Fixture \303\xA9 \"A\"""#);
+    let doc = parse(&source).unwrap();
+    let root = doc.roots().next().unwrap();
+    let label = root
+        .children()
+        .find(|n| n.is_list("global_label"))
+        .unwrap()
+        .children()
+        .nth(1)
+        .unwrap();
+    assert_eq!(label.text(), Some(r"BUS\xz\x"));
+    assert_eq!(label.raw(), r#""BUS\xz\x""#);
+    let reason = root
+        .children()
+        .filter(|n| n.is_list("symbol"))
+        .flat_map(|n| n.children())
+        .find(|p| {
+            p.is_list("property")
+                && p.children().nth(1).unwrap().text() == Some("BoardProof_Ignore_Reason")
+        })
+        .unwrap();
+    assert_eq!(
+        reason.children().nth(2).unwrap().text(),
+        Some("Fixture é \"A\"")
+    );
+    for escape in [r"\400", r"\501", r"\777"] {
+        let invalid = original.replace("BUS_PWR", escape);
+        let offset = invalid.find(escape).unwrap();
+        assert!(
+            matches!(parse(&invalid), Err(ParseError::Syntax { span, .. }) if span.offset == offset)
+        );
+    }
+}
+
+#[test]
 fn deeply_nested_success_and_error_paths_are_stack_safe() {
     let depth = 75_000;
     let mut source = "(".repeat(depth);
