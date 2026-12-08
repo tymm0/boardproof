@@ -251,3 +251,85 @@ fn named_rails_preserve_polarity_domains_and_negotiated_limits() {
         (Some(5.1), Some(20.), VoltageSource::ExplicitConfig)
     );
 }
+
+#[test]
+fn quantities_keep_voltage_ratings_independent_of_part_values() {
+    use boardproof_ir::{ComponentRole::*, EngineeringValue, Properties};
+    let g = fixture("compat/kicad10_power_stage/main.kicad_sch");
+    let component = |r: &str| g.components.iter().find(|c| c.reference == r).unwrap();
+    for (refdes, want, rating) in [
+        ("C1", 1e-5, Some(16.)),
+        ("C2", 1e-7, None),
+        ("C3", 1e-5, Some(16.)),
+    ] {
+        let v = &component(refdes).value;
+        assert!((v.capacitance_f.unwrap() - want).abs() < 1e-16);
+        assert_eq!(v.rating_v, rating);
+    }
+    assert_eq!(component("RN1").pins.len(), 8);
+    assert_eq!(component("RN1").value.resistance_ohm, Some(22.));
+    assert!(
+        ["Q1", "Q2", "Q3", "Q4"]
+            .iter()
+            .all(|r| component(r).role == Transistor)
+    );
+    assert_eq!(
+        component("U2")
+            .pins
+            .iter()
+            .find(|p| p.name == "SW")
+            .unwrap()
+            .net,
+        component("L1").pins[1].net
+    );
+    let props = Properties::new();
+    for s in ["16V 10uF", "10uF, 16V", "X7R 10uF 16V", "10 µF / 16 V"] {
+        let v = EngineeringValue::parse(s, Capacitor, &props);
+        assert!((v.capacitance_f.unwrap() - 1e-5).abs() < 1e-16);
+        assert_eq!(v.rating_v, Some(16.));
+    }
+    for s in ["100", "104", "10MF", "10 V"] {
+        assert_eq!(
+            EngineeringValue::parse(s, Capacitor, &props).capacitance_f,
+            None
+        );
+    }
+    for s in ["100", "104"] {
+        assert_eq!(
+            EngineeringValue::parse(s, Inductor, &props).inductance_h,
+            None
+        );
+    }
+    for (s, want) in [
+        ("5.1KOHM", 5100.),
+        ("22 Ω", 22.),
+        ("22Ω", 22.),
+        ("1MΩ", 1e6),
+        ("4k7", 4700.),
+        ("0R", 0.),
+    ] {
+        assert_eq!(
+            EngineeringValue::parse(s, Resistor, &props).resistance_ohm,
+            Some(want)
+        );
+    }
+    for (s, want) in [("22PF", 22e-12), ("1mF", 1e-3), ("100NF", 1e-7)] {
+        assert!(
+            (EngineeringValue::parse(s, Capacitor, &props)
+                .capacitance_f
+                .unwrap()
+                - want)
+                .abs()
+                < 1e-18
+        );
+    }
+    assert_eq!(
+        EngineeringValue::parse("10 V", Capacitor, &props).rating_v,
+        Some(10.)
+    );
+    let props = Properties::from([("Voltage".into(), "25 V".into())]);
+    assert_eq!(
+        EngineeringValue::parse("16V 10uF", Capacitor, &props).rating_v,
+        Some(25.)
+    );
+}

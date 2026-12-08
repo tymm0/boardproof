@@ -73,27 +73,31 @@ fn decimal(s: &str) -> Option<f64> {
 
 fn quantity(s: &str, role: ComponentRole) -> Option<f64> {
     let units: &[&str] = match role {
-        ComponentRole::Resistor => &["Ohm", "ohm", "Ω"],
-        ComponentRole::Capacitor => &["F", "f"],
-        ComponentRole::Inductor => &["H", "h"],
+        ComponentRole::Resistor => &["ohm", "Ω", "Ω"],
+        ComponentRole::Capacitor => &["F"],
+        ComponentRole::Inductor => &["H"],
         _ => return None,
     };
-    let s = units.iter().find_map(|u| s.strip_suffix(u)).unwrap_or(s);
+    let stripped = units.iter().find_map(|u| {
+        let (num, suffix) = s.split_at_checked(s.len().checked_sub(u.len())?)?;
+        suffix.eq_ignore_ascii_case(u).then_some(num)
+    });
+    let s = stripped.unwrap_or(s);
     if let Some(v) = decimal(s) {
-        return Some(v);
+        return (stripped.is_some() || role == ComponentRole::Resistor).then_some(v);
     }
     let at = s.find(|c: char| !c.is_ascii_digit() && c != '.')?;
     let (whole, tail) = s.split_at(at);
     let prefix = tail.chars().next()?;
     let frac = &tail[prefix.len_utf8()..];
     let scale = match prefix {
-        'p' => 1e-12,
-        'n' => 1e-9,
-        'u' | 'µ' | 'μ' => 1e-6,
+        'p' | 'P' => 1e-12,
+        'n' | 'N' => 1e-9,
+        'u' | 'U' | 'µ' | 'μ' => 1e-6,
         'm' => 1e-3,
         'R' | 'r' if role == ComponentRole::Resistor => 1.,
         'K' | 'k' => 1e3,
-        'M' => 1e6,
+        'M' if role == ComponentRole::Resistor => 1e6,
         'G' => 1e9,
         _ => return None,
     };
@@ -113,7 +117,7 @@ impl EngineeringValue {
     pub fn parse(value: &str, role: ComponentRole, properties: &Properties) -> Self {
         let voltage = |s: &str| decimal(s.trim().strip_suffix(['V', 'v'])?.trim());
         let parts: Vec<_> = value
-            .split(|c: char| c.is_whitespace() || c == '/')
+            .split(|c: char| c.is_whitespace() || matches!(c, '/' | ','))
             .filter(|s| !s.is_empty())
             .collect();
         let mut rating = parts.iter().enumerate().find_map(|(i, s)| {
@@ -135,18 +139,18 @@ impl EngineeringValue {
             }
         }
         // Accept spaced units (e.g. "10 uF") without consuming a tolerance or rating.
-        let v = parts.first().and_then(|first| {
-            let mut joined = (*first).to_owned();
-            let mut primary = quantity(first, role);
-            for &unit in parts
-                .iter()
-                .skip(1)
-                .take_while(|s| s.chars().all(char::is_alphabetic))
-            {
-                joined.push_str(unit);
-                primary = quantity(&joined, role).or(primary);
+        let v = parts.iter().enumerate().find_map(|(i, &part)| {
+            if let Some(&unit) = parts.get(i + 1) {
+                if unit.eq_ignore_ascii_case("V") || unit == "%" {
+                    return None;
+                }
+                if decimal(part).is_some() && unit.chars().all(char::is_alphabetic) {
+                    if let Some(value) = quantity(&format!("{part}{unit}"), role) {
+                        return Some(value);
+                    }
+                }
             }
-            primary
+            quantity(part, role)
         });
         Self {
             resistance_ohm: (role == ComponentRole::Resistor).then_some(v).flatten(),
