@@ -173,12 +173,53 @@ impl Network {
                 surfaces.push(n);
             }
         }
+        // A wide end cap can reach a subdivision station farther down the same
+        // continuous centerline. Such a contact would short part of the run.
+        let mut axes = BTreeMap::<_, Vec<_>>::new();
+        let mut runs = BTreeMap::new();
+        for i in raw.node_indices() {
+            if let CopperNode::TrackPoint { track, .. } = raw[i]
+                && runs.insert(track, track).is_none()
+            {
+                let t = &ctx.graph.tracks[track];
+                if t.mid.is_none() && t.start != t.end {
+                    let (dx, dy) = traces::direction(t.start, t.end);
+                    let offset = i128::from(dx) * i128::from(t.start.y)
+                        - i128::from(dy) * i128::from(t.start.x);
+                    axes.entry((&t.layer, dx, dy, offset)).or_default().push((
+                        t.start.min(t.end),
+                        t.start.max(t.end),
+                        track,
+                    ));
+                }
+            }
+        }
+        for spans in axes.values_mut() {
+            spans.sort_unstable();
+            let (_, mut end, mut run) = spans[0];
+            for &(a, b, t) in spans.iter() {
+                if a > end {
+                    run = t;
+                }
+                end = end.max(b);
+                runs.insert(t, run);
+            }
+        }
         let mut joints = UnionFind::new(raw.node_count());
         for e in raw.edge_references() {
             if matches!(e.weight(), CopperEdge::Contact)
                 && !matches!(raw[e.source()], CopperNode::Surface(_))
                 && !matches!(raw[e.target()], CopperNode::Surface(_))
             {
+                if let (
+                    CopperNode::TrackPoint { track: t, at: a },
+                    CopperNode::TrackPoint { track: u, at: b },
+                ) = (raw[e.source()], raw[e.target()])
+                    && a != b
+                    && runs[&t] == runs[&u]
+                {
+                    continue;
+                }
                 joints.union(e.source().index(), e.target().index());
             }
         }
@@ -244,6 +285,7 @@ impl Network {
             }
         }
         let mut links = vec![];
+        let mut straight_spans = BTreeSet::new();
         for edge in raw.edge_references() {
             let (part, length, area, k) = match edge.weight() {
                 CopperEdge::Contact => continue,
@@ -256,6 +298,17 @@ impl Network {
                     layer,
                 } => {
                     if *thickness_nm <= 0 {
+                        continue;
+                    }
+                    // Overlapping collinear declarations share stations at both
+                    // overlap endpoints. The physical copper conducts only once.
+                    if ctx.graph.tracks[*track].mid.is_none()
+                        && let (
+                            CopperNode::TrackPoint { at: a, .. },
+                            CopperNode::TrackPoint { at: b, .. },
+                        ) = (raw[edge.source()], raw[edge.target()])
+                        && !straight_spans.insert((layer, a.min(b), a.max(b), *width_nm))
+                    {
                         continue;
                     }
                     let k = if matches!(layer.as_str(), "F.Cu" | "B.Cu") {

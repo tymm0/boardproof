@@ -355,6 +355,57 @@ fn battery_source_evidence_and_source_overrides() {
     }
 }
 
+const NECK: &str =
+    include_str!("../../../tests/fixtures/thm/thm003_unknown_curr_split_neck/single.kicad_pcb");
+
+#[test]
+fn physical_neck_chain_survives_subdivision_overlap_and_midpoint_tap() {
+    let base = NECK.lines().map(str::trim).collect::<Vec<_>>().join(" ");
+    let seg = |a: &str, b: &str| {
+        format!(
+            r#"(segment (start {a} 0) (end {b} 0) (width 0.2) (layer "F.Cu") (net "MOTORBUS"))"#
+        )
+    };
+    let original = seg("8", "9.5");
+    assert!(base.contains(&original));
+    let cfg = "[nets.MOTORBUS]\ncurrent_a=3";
+    let diagnostic = |pcb: &str| board_report(pcb, "THM-003", cfg)["diagnostics"].clone();
+    let expected = diagnostic(&base);
+    assert_eq!(expected[0]["metrics"]["exposed_length_mm"], 1.5);
+    let tap =
+        r#"(footprint "TestPoint:Sense" (at 8.75 2) (layer "F.Cu") (property "Reference" "TP9")
+        (pad "1" smd circle (at 0 0) (size 0.5 0.5) (layers "F.Cu") (net "MOTORBUS")))
+        (segment (start 8.75 0) (end 8.75 2) (width 0.15) (layer "F.Cu") (net "MOTORBUS"))"#
+            .replace('\n', " ");
+    for (a, b) in [("8.75", "8.75"), ("8.752", "8.75"), ("8.25", "8.25")] {
+        let split = format!("{} {} {tap}", seg(a, "8"), seg(b, "9.5"));
+        assert_eq!(
+            diagnostic(&base.replace(&original, &split)),
+            expected,
+            "{a} {b}"
+        );
+    }
+    // Two sub-threshold necks meet a third active, wide branch at a Y.
+    let branch = r#"(footprint "Motor:Motor" (layer "F.Cu") (at 8.75 3) (property "Reference" "M2")
+        (pad "1" smd circle (at 0 0) (size 0.5 0.5) (layers "F.Cu") (net "MOTORBUS")))
+        (segment (start 8.75 0) (end 8.75 3) (width 1) (layer "F.Cu") (net "MOTORBUS"))"#;
+    let y = base
+        .replace(
+            &original,
+            &format!(
+                "{} {} {branch}",
+                seg("8", "8.75"),
+                seg("8.75", "9.5").replace("(end 9.5 0)", "(end 9.5 0.2)")
+            ),
+        )
+        .replace("(start 9.5 0)", "(start 9.5 0.2)");
+    assert!(diagnostic(&y).as_array().unwrap().is_empty());
+    for (end, count) in [("9", 0), ("9.000001", 1)] {
+        let pcb = base.replace("9.5 0", &format!("{end} 0"));
+        assert_eq!(diagnostic(&pcb).as_array().unwrap().len(), count);
+    }
+}
+
 #[test]
 fn a_short_track_in_a_drill_bore_needs_contact_to_claim_pad_entry() {
     let base = include_str!("../../../tests/fixtures/thm/thm001_2a_thin_trace/board.kicad_pcb");

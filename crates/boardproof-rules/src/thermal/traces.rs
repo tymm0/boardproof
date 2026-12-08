@@ -151,6 +151,17 @@ struct Piece {
     k: f64,
     thickness: i64,
 }
+// Canonical integer direction of an unoriented straight span.
+pub(super) fn direction(a: P, b: P) -> (i64, i64) {
+    let (lo, hi) = (a.min(b), a.max(b));
+    let (dx, dy) = (hi.x - lo.x, hi.y - lo.y);
+    let (mut x, mut y) = (dx, dy.abs());
+    while y != 0 {
+        (x, y) = (y, x % y);
+    }
+    (dx / x.max(1), dy / x.max(1))
+}
+
 fn chains(c: &Rail<'_, '_>, pieces: &[Piece], ids: &[usize], same_width: bool) -> Vec<Vec<usize>> {
     let mut joints = BTreeMap::<(&str, P), Vec<usize>>::new();
     for &i in ids {
@@ -160,15 +171,44 @@ fn chains(c: &Rail<'_, '_>, pieces: &[Piece], ids: &[usize], same_width: bool) -
             joints.entry((&t.layer, at)).or_default().push(i)
         }
     }
+    let mut degree = BTreeMap::new();
+    for p in pieces {
+        for at in [p.a, p.b] {
+            *degree
+                .entry((c.ctx.graph.tracks[p.track].layer.as_str(), at))
+                .or_insert(0) += 1;
+        }
+    }
     let mut sets = UnionFind::new(pieces.len());
-    for ends in joints.values() {
-        if let &[i, j] = ends.as_slice() {
+    for (joint @ (_, at), ends) in &joints {
+        let mut join = |i: usize, j: usize| {
             let (a, b) = (&pieces[i], &pieces[j]);
             if a.mode == b.mode
                 && (!same_width
                     || c.ctx.graph.tracks[a.track].width_nm == c.ctx.graph.tracks[b.track].width_nm)
             {
                 sets.union(i, j);
+            }
+        };
+        if degree[joint] == 2
+            && let &[i, j] = ends.as_slice()
+        {
+            join(i, j);
+            continue;
+        }
+        let mut axes = BTreeMap::<_, Vec<_>>::new();
+        for &i in ends {
+            let p = &pieces[i];
+            let other = if p.a == *at { p.b } else { p.a };
+            axes.entry(direction(*at, other))
+                .or_default()
+                .push((i, other));
+        }
+        for pairs in axes.values() {
+            if let &[(i, a), (j, b)] = pairs.as_slice()
+                && (a < *at) != (b < *at)
+            {
+                join(i, j);
             }
         }
     }
@@ -197,7 +237,41 @@ fn emit_chain(
         .unwrap()];
     let t = &g.tracks[worst.track];
     let width = t.width_nm;
-    let length: i64 = ids.iter().map(|&i| pieces[i].length).sum();
+    let mut lines = BTreeMap::<_, Vec<_>>::new();
+    let mut geometry = Vec::new();
+    let mut length = 0;
+    for &i in ids {
+        let p = &pieces[i];
+        let t = &g.tracks[p.track];
+        let (a, b) = (p.a.min(p.b), p.a.max(p.b));
+        if t.mid.is_some() {
+            length += p.length;
+            geometry.push((a, b, t.width_nm));
+        } else {
+            let (dx, dy) = direction(a, b);
+            let offset = i128::from(dx) * i128::from(a.y) - i128::from(dy) * i128::from(a.x);
+            lines
+                .entry((dx, dy, offset, t.width_nm))
+                .or_default()
+                .push((a, b));
+        }
+    }
+    for ((_, _, _, w), mut spans) in lines {
+        spans.sort_unstable();
+        let mut run = spans[0];
+        for (a, b) in spans.into_iter().skip(1) {
+            if a <= run.1 {
+                run.1 = run.1.max(b);
+            } else {
+                geometry.push((run.0, run.1, w));
+                length += libm::round(distance(run.0, run.1)) as i64;
+                run = (a, b);
+            }
+        }
+        geometry.push((run.0, run.1, w));
+        length += libm::round(distance(run.0, run.1)) as i64;
+    }
+    geometry.sort_unstable();
     let is_neck = rule == "THM-003";
     let min = if is_neck {
         c.setting(rule)
@@ -209,6 +283,7 @@ fn emit_chain(
             .unwrap_or(0.50)
     };
     let mut refs = BTreeSet::new();
+    let mut pad_uuids = BTreeSet::new();
     let mut endpoints = BTreeMap::<P, usize>::new();
     for &i in ids {
         for at in [pieces[i].a, pieces[i].b] {
@@ -241,6 +316,7 @@ fn emit_chain(
                         || track.is_some_and(|route| s.contacts_track_endpoint(g, route, at)) =>
                 {
                     enters_pad = true;
+                    pad_uuids.extend(g.pads[i].uuid.iter().cloned());
                     refs.insert(g.footprints[g.pads[i].footprint].reference.clone());
                 }
                 _ => {}
@@ -342,15 +418,12 @@ fn emit_chain(
             boardproof_ir::nm_to_mm(nominal)
         )
     }
-    let mut uuids = BTreeSet::new();
-    for &i in ids {
-        let piece = &pieces[i];
-        uuids.extend(g.tracks[piece.track].uuid.iter().cloned());
+    for (a, b, w) in geometry {
         d.overlay_geometry.push(OverlayPrimitive::Polyline {
-            points_mm: [piece.a, piece.b]
+            points_mm: [a, b]
                 .map(|p| (boardproof_ir::nm_to_mm(p.x), boardproof_ir::nm_to_mm(p.y)))
                 .to_vec(),
-            width_mm: boardproof_ir::nm_to_mm(g.tracks[piece.track].width_nm),
+            width_mm: boardproof_ir::nm_to_mm(w),
             dashed: false,
             style: if d.severity == Severity::Error {
                 OverlayStyle::Error
@@ -359,7 +432,7 @@ fn emit_chain(
             },
         })
     }
-    d.kicad_uuids = uuids.into_iter().collect();
+    d.kicad_uuids = pad_uuids.into_iter().collect();
     let keys = endpoints
         .iter()
         .filter(|(_, degree)| **degree != 2)
