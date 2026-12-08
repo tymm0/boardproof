@@ -323,6 +323,12 @@ reason = "Unused waiver to verify --strict-waivers warning."
     assert_eq!(after_json["summary"]["waived"], 0);
     assert_eq!(after_json["diagnostics"][0]["rule_id"], "RP-001");
     assert_eq!(after_json["diagnostics"][1]["rule_id"], "WAIVER-EXPIRED");
+    let expired: boardproof_rules::Diagnostic =
+        serde_json::from_value(after_json["diagnostics"][1].clone()).unwrap();
+    assert!(matches!(
+        expired.metrics["waiver_index"],
+        boardproof_rules::MetricValue::Int(_)
+    ));
 }
 
 #[test]

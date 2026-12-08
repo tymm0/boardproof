@@ -94,6 +94,28 @@ fn golden_report() -> ReportV1 {
 }
 
 #[test]
+fn metric_tokens_round_trip_exactly() {
+    use MetricValue::*;
+    for value in [
+        Int(1),
+        Float(1.0),
+        Float(-0.0),
+        Float(0.125),
+        Int((1i64 << 53) + 1),
+        Int(i64::MIN),
+        Int(i64::MAX),
+        Null,
+        Bool(true),
+        Text("1".into()),
+    ] {
+        let bytes = serde_json::to_vec(&value).unwrap();
+        let parsed: MetricValue = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(parsed, value);
+        assert_eq!(serde_json::to_vec(&parsed).unwrap(), bytes);
+    }
+}
+
+#[test]
 fn report_formats_match_golden_snapshots_and_are_byte_identical() {
     let report = golden_report();
     let executed = vec![

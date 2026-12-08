@@ -161,10 +161,10 @@ pub enum OverlayPrimitive {
 #[serde(untagged)]
 pub enum MetricValue {
     Null,
+    /// Exact integer count or nanometer value. Try integers first in untagged deserialization.
+    Int(i64),
     /// Floating-point SI measurement (mm, °C, mV, Ω, A).
     Float(f64),
-    /// Exact integer count or nanometer value.
-    Int(i64),
     /// Boolean classification flag.
     Bool(bool),
     /// Machine-readable string value (e.g., `"domain_split"`, `"exact"`).
