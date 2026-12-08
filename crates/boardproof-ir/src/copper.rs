@@ -128,6 +128,8 @@ pub struct ZonePolygon {
 #[serde(rename_all = "snake_case")]
 pub enum FillState {
     Unfilled,
+    /// A generated KiCad teardrop with no cached copper on this layer.
+    UncachedTeardrop,
     FilledEmpty,
     StaleFillDetected,
     UnverifiedCachedFill,

@@ -53,6 +53,58 @@ fn kicad_9_and_10_save_the_same_crossing() {
 }
 
 #[test]
+fn uncached_teardrop_preserves_reference_checks_and_ordinary_fill_warnings() {
+    let split =
+        include_str!("../../../tests/fixtures/rp/rp001_usb_crosses_bcu_split/split.kicad_pcb");
+    let clean =
+        include_str!("../../../tests/fixtures/rp/rp001_usb_crosses_bcu_split/clean.kicad_pcb");
+    let temp = tempfile::tempdir().unwrap();
+    let id = "923074c2-68e8-43ce-9e8a-b082bababd69";
+    for (board, attr, state, exit, expected) in [
+        (
+            split,
+            "(attr (teardrop (type padvia)))",
+            "uncached_teardrop",
+            1,
+            vec!["RP-001"],
+        ),
+        (
+            clean,
+            "(attr (teardrop (type track_end)))",
+            "uncached_teardrop",
+            0,
+            vec![],
+        ),
+        (clean, "", "unfilled", 0, vec!["RP-003"]),
+    ] {
+        let zone = format!(
+            r#"(zone (net "GND") (layer "B.Cu") (uuid "{id}") {attr} (polygon (pts (xy 1 -1) (xy 2 -1.1) (xy 2 -0.9))))"#
+        );
+        let prefix = board.trim_end().strip_suffix(')').unwrap();
+        std::fs::write(
+            temp.path().join("board.kicad_pcb"),
+            format!("{prefix}{zone}\n)"),
+        )
+        .unwrap();
+        let r = report(temp.path().to_str().unwrap(), "board.kicad_pcb", exit);
+        assert_eq!(r["project"]["zone_fill_states"][id]["B.Cu"], state);
+        assert_eq!(
+            r["project"]["unfilled_zones"].as_array().unwrap().len(),
+            usize::from(attr.is_empty())
+        );
+        assert_eq!(
+            r["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|d| d["rule_id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
+}
+
+#[test]
 fn return_path_fixtures() {
     let cases = [
         (

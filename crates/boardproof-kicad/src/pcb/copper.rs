@@ -679,6 +679,7 @@ fn zone(n: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGraph) -> Result<()>
         .collect::<Result<Vec<_>>>()?;
     let fill = child(n, "fill");
     let filled = fill.and_then(|v| scalar(v, 0)) == Some("yes");
+    let teardrop = child(n, "attr").and_then(|attr| child(attr, "teardrop"));
     let smoothing = fill
         .filter(|v| matches!(value(*v, "smoothing"), Some("fillet" | "chamfer")))
         .and_then(|v| child(v, "radius"))
@@ -704,6 +705,8 @@ fn zone(n: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGraph) -> Result<()>
         }
         let state = if !polygons.is_empty() {
             FillState::UnverifiedCachedFill
+        } else if teardrop.is_some() {
+            FillState::UncachedTeardrop
         } else if filled {
             FillState::FilledEmpty
         } else {
@@ -714,10 +717,7 @@ fn zone(n: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGraph) -> Result<()>
                 .map(|v| length(v, 0))
                 .transpose()?,
             source_line: n.span().line.try_into().ok(),
-            teardrop_type: child(n, "attr")
-                .and_then(|v| child(v, "teardrop"))
-                .and_then(|v| value(v, "type"))
-                .map(str::to_owned),
+            teardrop_type: teardrop.and_then(|v| value(v, "type")).map(str::to_owned),
             id: id.clone(),
             layer,
             net: net(n, nets)?,

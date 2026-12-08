@@ -193,6 +193,12 @@ fn layer_contours_drills_masks_and_physical_graph() {
     ));
     assert_eq!(p.source_line, Some(6));
     assert_eq!(graph.zones[0].teardrop_type.as_deref(), Some("padvia"));
+    assert_eq!(
+        graph.zones[0].state,
+        boardproof_ir::FillState::UncachedTeardrop
+    );
+    assert!(graph.zones[0].polygons.is_empty());
+    assert!(!graph.zones[0].outline.is_empty());
     assert_eq!(graph.board_outline.regions[0].len(), 2);
     assert_eq!(graph.silkscreen.len(), 1);
     let spatial = SpatialIndex::build(&graph).unwrap();
