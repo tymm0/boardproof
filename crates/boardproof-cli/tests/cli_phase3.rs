@@ -257,6 +257,25 @@ fn all_four_formats_and_out_files_are_byte_identical_and_verbose_stays_on_stderr
 
 #[test]
 fn waivers_as_of_expiry_and_strict_waivers_behave_deterministically() {
+    for (date, valid) in [
+        ("+202-+1-+1", false),
+        ("1900-02-29", false),
+        ("2025-02-29", false),
+        ("2000-02-29", true),
+        ("2024-02-29", true),
+    ] {
+        let output = boardproof_bin()
+            .args(["check", "--as-of", date, "--fail-on", "none"])
+            .arg(fixture_path("compat/kicad10_usb_breakout/board.kicad_pcb"))
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(if valid { 0 } else { 2 }),
+            "{date}"
+        );
+    }
+
     let tmp = TempDir::new("waivers");
     let board = fixture_path("rp/rp001_usb_crosses_bcu_split/split.kicad_pcb");
     let cfg_path = tmp.path().join("boardproof.toml");

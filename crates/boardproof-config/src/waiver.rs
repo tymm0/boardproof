@@ -22,7 +22,15 @@ impl IsoDate {
     /// Parse a strict `YYYY-MM-DD` ISO-8601 calendar date.
     pub fn parse(input: &str) -> Result<Self, String> {
         let bytes = input.as_bytes();
-        if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        if bytes.len() != 10
+            || !bytes.iter().enumerate().all(|(i, b)| {
+                if matches!(i, 4 | 7) {
+                    *b == b'-'
+                } else {
+                    b.is_ascii_digit()
+                }
+            })
+        {
             return Err(format!(
                 "invalid ISO-8601 date `{input}` (expected YYYY-MM-DD)"
             ));

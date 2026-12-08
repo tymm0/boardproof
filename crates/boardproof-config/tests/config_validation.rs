@@ -343,6 +343,25 @@ fn fingerprints_match_the_emitted_hex_format() {
 }
 
 #[test]
+fn date_parser_requires_ascii_digits_and_calendar_dates() {
+    for date in [
+        "+202-+1-+1",
+        "202-01-01",
+        "２０２６-01-01",
+        "1900-02-29",
+        "2025-02-29",
+        "2000-02-29",
+        "2024-02-29",
+    ] {
+        let valid = matches!(date, "2000-02-29" | "2024-02-29");
+        assert_eq!(IsoDate::parse(date).is_ok(), valid, "{date}");
+        let source =
+            format!("[[waivers]]\nrule='RP-*'\nreason='Date boundary test'\nexpires='{date}'");
+        assert_eq!(load_config_from_str("config", &source).is_ok(), valid);
+    }
+}
+
+#[test]
 fn unknown_keys_across_sections_yield_suggestions_and_exact_locations() {
     let cases = [
         (
