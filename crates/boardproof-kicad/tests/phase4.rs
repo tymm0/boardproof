@@ -248,6 +248,55 @@ fn extended_pin_mapping_and_waiver_properties() {
 }
 
 #[test]
+fn stm32_pin_functions_are_local_to_each_placed_symbol() {
+    let file = fixture("kicad10_stm32_pin_functions", "main.kicad_sch");
+    let original = std::fs::read_to_string(file).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let entry = temp.path().join("main.kicad_sch");
+    for (selection, expected) in [("USB_DM", "USB_DM"), ("OLD_PIN_NAME", "PA11")] {
+        // KiCad falls back to the library pin for a stale selection.
+        let source = original
+            .replace(
+                "(alternate \"USB_DM\"))",
+                &format!("(alternate \"{selection}\"))"),
+            )
+            .replace(
+                "(alternate \"I2C2_SDA\" bidirectional line)",
+                "(alternate \"I2C2_SDA\" open_collector line)",
+            );
+        std::fs::write(&entry, source).unwrap();
+        let g = load_target(&entry).unwrap();
+        let pin = |reference, number| {
+            g.components
+                .iter()
+                .find(|c| c.reference == reference)
+                .unwrap()
+                .pins
+                .iter()
+                .find(|p| p.number == number)
+                .unwrap()
+        };
+        let dm = pin("U1", "33");
+        assert_eq!(
+            (
+                dm.name.as_str(),
+                dm.electrical_type.as_str(),
+                dm.net.as_str()
+            ),
+            (expected, "bidirectional", "MCU_DM")
+        );
+        assert_eq!(pin("U1", "34").name, "USB_DP");
+        assert_eq!(pin("U2", "33").name, "PA11");
+        assert_eq!(pin("U2", "34").name, "I2C2_SDA");
+        assert_eq!(pin("U2", "34").electrical_type, "open_collector");
+        assert_eq!(pin("R1", "1").net, dm.net);
+        assert_eq!(pin("R1", "2").net, pin("D1", "1").net);
+        assert_eq!(pin("D1", "1").net, pin("J1", "A7").net);
+        assert_ne!(dm.net, pin("J1", "A7").net);
+    }
+}
+
+#[test]
 fn circular_track_edge_weights_preserve_analytic_length() {
     let mut graph = load_target(&fixture("kicad9_zones_and_teardrops", "board.kicad_pcb")).unwrap();
     let track = &mut graph.tracks[0];

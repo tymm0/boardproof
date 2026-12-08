@@ -455,6 +455,11 @@ impl Decoder<'_> {
         let style = value(n, "body_style")
             .or_else(|| value(n, "convert"))
             .unwrap_or("1");
+        let selected_functions: BTreeMap<_, _> = n
+            .children()
+            .filter(|v| v.is_list("pin"))
+            .filter_map(|pin| Some((scalar(pin, 0)?, value(pin, "alternate")?)))
+            .collect();
         let mut by_number = BTreeMap::<String, Vec<usize>>::new();
         for def in defs.iter().rev() {
             for body in def.children().filter(|v| v.is_list("symbol")) {
@@ -471,12 +476,22 @@ impl Decoder<'_> {
                 for pin in body.children().filter(|v| v.is_list("pin")) {
                     let p = transform(n, point(required(pin, "at")?)?)?;
                     let number = text_arg(required(pin, "number")?, 0)?;
-                    let name = match value(pin, "name") {
+                    let function = selected_functions.get(number).and_then(|selected| {
+                        pin.children()
+                            .find(|v| v.is_list("alternate") && scalar(*v, 0) == Some(*selected))
+                    });
+                    let name = match function
+                        .and_then(|v| scalar(v, 0))
+                        .or_else(|| value(pin, "name"))
+                    {
                         // Older schematics use a tilde to encode an empty pin name.
                         Some("~") if file_version < 20250318 => "",
                         other => other.unwrap_or(""),
                     };
-                    let kind = text_arg(pin, 0)?;
+                    let kind = match function {
+                        Some(alt) => text_arg(alt, 1)?,
+                        None => text_arg(pin, 0)?,
+                    };
                     let id = w.at(p, self.c);
                     if let Some(power) = power.filter(|_| kind == "power_in") {
                         let local = scalar(power, 0) == Some("local");
