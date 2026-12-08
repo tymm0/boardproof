@@ -319,7 +319,7 @@ fn unit_suffix(mut unit: u32) -> String {
     letters.into_iter().rev().collect()
 }
 
-fn expanded_label(raw: &str, variables: &BTreeMap<String, String>, span: Span) -> Result<String> {
+fn expanded_text(raw: &str, variables: &BTreeMap<String, String>, span: Span) -> Result<String> {
     fn expand(
         input: &str,
         vars: &BTreeMap<String, String>,
@@ -364,7 +364,32 @@ fn expanded_label(raw: &str, variables: &BTreeMap<String, String>, span: Span) -
         &mut 4096,
         span,
     )?;
-    Ok(net_text(&expanded))
+    Ok(expanded)
+}
+
+fn expanded_label(raw: &str, variables: &BTreeMap<String, String>, span: Span) -> Result<String> {
+    Ok(net_text(&expanded_text(raw, variables, span)?))
+}
+
+fn sheet_property(n: Node<'_, '_>, name: &str, vars: &BTreeMap<String, String>) -> Result<String> {
+    let property = n
+        .children()
+        .find(|p| {
+            p.is_list("property") && scalar(*p, 0).is_some_and(|s| s.eq_ignore_ascii_case(name))
+        })
+        .ok_or_else(|| ParseError::at(n.span(), format!("missing sheet {name}")))?;
+    expanded_text(text_arg(property, 1)?, vars, property.span())
+}
+
+fn sheet_file(
+    n: Node<'_, '_>,
+    parent_file: &Path,
+    vars: &BTreeMap<String, String>,
+) -> Result<PathBuf> {
+    Ok(parent_file
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join(sheet_property(n, "Sheetfile", vars)?))
 }
 
 fn net_text(raw: &str) -> String {
@@ -431,8 +456,13 @@ impl Decoder<'_> {
             .or_else(|| props.get("Reference").map(String::as_str))
             .unwrap_or("?")
             .to_owned();
-        let val = props.get("Value").cloned().unwrap_or_default();
         let power = defs.iter().find_map(|&v| child(v, "power"));
+        if power.is_some() {
+            if let Some(value) = props.get_mut("Value") {
+                *value = expanded_label(value, &self.g.settings.text_variables, n.span())?;
+            }
+        }
+        let val = props.get("Value").cloned().unwrap_or_default();
         let on_board = sheet.on_board
             && attr(n, inst, over, "on_board", true)
             && power.is_none()
@@ -501,6 +531,16 @@ impl Decoder<'_> {
                         Some(alt) => text_arg(alt, 1)?,
                         None => text_arg(pin, 0)?,
                     };
+                    let hidden = value(pin, "hide") == Some("yes")
+                        || pin.children().any(|v| v.text() == Some("hide"));
+                    let expanded;
+                    let name = if kind == "power_in" && (hidden || power.is_some()) {
+                        expanded =
+                            expanded_label(name, &self.g.settings.text_variables, pin.span())?;
+                        &expanded
+                    } else {
+                        name
+                    };
                     let id = w.at(p, self.c);
                     if let Some(power) = power.filter(|_| kind == "power_in") {
                         let local = scalar(power, 0) == Some("local");
@@ -518,11 +558,7 @@ impl Decoder<'_> {
                                 rail.into()
                             },
                         ));
-                    } else if kind == "power_in"
-                        && (value(pin, "hide") == Some("yes")
-                            || pin.children().any(|v| v.text() == Some("hide")))
-                        && !name.is_empty()
-                    {
+                    } else if kind == "power_in" && hidden && !name.is_empty() {
                         self.c.named("", name, id);
                         self.c.candidates.push((id, 1, name.into()));
                     }
@@ -666,23 +702,10 @@ impl Decoder<'_> {
                     }
                 }
                 "sheet" => {
-                    let props = properties(n);
-                    let prop = |name: &str| {
-                        props
-                            .iter()
-                            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-                            .map(|(_, v)| v.as_str())
-                            .ok_or_else(|| {
-                                ParseError::at(n.span(), format!("missing sheet {name}"))
-                            })
-                    };
-                    let file = sheet
-                        .file
-                        .parent()
-                        .unwrap_or(Path::new("."))
-                        .join(prop("Sheetfile")?);
+                    let vars = &self.g.settings.text_variables;
+                    let file = sheet_file(n, &sheet.file, vars)?;
                     let path = format!("{}/{}", sheet.path, text_arg(required(n, "uuid")?, 0)?);
-                    let name = qualified(&sheet, prop("Sheetname")?);
+                    let name = qualified(&sheet, &sheet_property(n, "Sheetname", vars)?);
                     for pin in n.children().filter(|v| v.is_list("pin")) {
                         let p = point(required(pin, "at")?)?;
                         let port = expanded_label(
@@ -755,7 +778,7 @@ pub(super) fn load(
     let hierarchy = hierarchy::Hierarchy::read(
         directory,
         &todo,
-        g.settings.bus_aliases.clone(),
+        &g.settings,
         |canonical, file| {
             let slot = slots
                 .next()

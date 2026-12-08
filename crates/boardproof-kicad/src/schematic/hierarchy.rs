@@ -13,10 +13,11 @@ impl<'a> Hierarchy<'a> {
     pub fn read(
         directory: &SheetDirectory<'_>,
         roots: &[Sheet],
-        mut aliases: bus::Aliases,
+        settings: &boardproof_ir::ProjectSettings,
         mut read_document: impl FnMut(&Path, &Path) -> std::result::Result<Document<'a>, KicadLoadError>,
         limit: usize,
     ) -> std::result::Result<Self, KicadLoadError> {
+        let mut aliases = settings.bus_aliases.clone();
         let mut files = Vec::new();
         let mut by_file = BTreeMap::new();
         let mut references = BTreeMap::new();
@@ -52,12 +53,10 @@ impl<'a> Hierarchy<'a> {
                                 .collect(),
                         );
                     } else if n.is_list("sheet") {
-                        if let Some((_, child)) = properties(n)
-                            .into_iter()
-                            .find(|(k, _)| k.eq_ignore_ascii_case("Sheetfile"))
-                        {
-                            sheets.push(file.parent().unwrap_or(Path::new(".")).join(child));
-                        }
+                        sheets.push(
+                            sheet_file(n, &file, &settings.text_variables)
+                                .map_err(|e| syntax_error(&file, e))?,
+                        );
                     }
                 }
             }
@@ -162,7 +161,7 @@ mod tests {
             let cache = Hierarchy::read(
                 &SheetDirectory::new(&dir).unwrap(),
                 &inputs,
-                BTreeMap::new(),
+                &Default::default(),
                 |file, display| {
                     *reads.entry(file.to_owned()).or_insert(0) += 1;
                     let slot = slots.next().unwrap();

@@ -73,3 +73,53 @@ fn sheet_contents_are_read_only_within_the_project_directory() {
         Err(error) => panic!("creating test symlink: {error}"),
     }
 }
+
+#[test]
+fn text_variables_in_sheet_paths_names_and_hidden_supply_pins_share_one_scope() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    fs::create_dir(root.join("circuits")).unwrap();
+    let raw = include_str!("../../../tests/fixtures/compat/kicad9_harness_buses/main.kicad_sch");
+    let file = root.join("main.kicad_sch");
+    fs::write(
+        &file,
+        raw.replace("\"Breakout\"", "\"${BANK}\"")
+            .replace("\"breakout.kicad_sch\"", "\"${DIR}/breakout.kicad_sch\""),
+    )
+    .unwrap();
+    let child =
+        include_str!("../../../tests/fixtures/compat/kicad9_harness_buses/breakout.kicad_sch");
+    fs::write(
+        root.join("circuits/breakout.kicad_sch"),
+        child
+            .replace(
+                "(pin passive line (at -10 -35 0)",
+                "(pin power_in line (hide yes) (at -10 -35 0)",
+            )
+            .replace("\"Pin_8\"", "\"${GROUND}\""),
+    )
+    .unwrap();
+    fs::write(
+        file.with_extension("kicad_pro"),
+        r#"{"text_variables":{"BANK":"Analog","DIR":"circuits","GROUND":"VSSA"}}"#,
+    )
+    .unwrap();
+    let g = load_target(&file).unwrap();
+    let j = g.components.iter().find(|c| c.reference == "J2").unwrap();
+    assert_eq!(
+        j.pins.iter().find(|p| p.number == "6").unwrap().net,
+        "/Analog/USB"
+    );
+    let hidden = j.pins.iter().find(|p| p.number == "8").unwrap();
+    assert_eq!(
+        (hidden.name.as_str(), hidden.net.as_str()),
+        ("VSSA", "VSSA")
+    );
+
+    let power =
+        include_str!("../../../tests/fixtures/compat/kicad10_local_pwr_precedence/peer.kicad_sch");
+    fs::write(&file, power.replace("\"VLOCAL\"", "\"${GROUND}\"")).unwrap();
+    let g = load_target(&file).unwrap();
+    let probe = g.components.iter().find(|c| c.reference == "R2").unwrap();
+    assert_eq!(probe.pins[0].net, "/VSSA");
+}
