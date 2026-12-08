@@ -591,22 +591,7 @@ impl Decoder<'_> {
                 "unexpected expression after schematic",
             ));
         }
-        let version = required(root, "version")?;
-        let file_version = text_arg(version, 0)?
-            .parse::<u32>()
-            .map_err(|_| ParseError::at(version.span(), "invalid schematic version"))?;
-        let major = match file_version {
-            0..20221018 => {
-                return Err(ParseError::at(
-                    version.span(),
-                    "unsupported legacy schematic format",
-                ));
-            }
-            20221018..20231120 => "7",
-            20231120..20250114 => "8",
-            20250114..20251028 => "9",
-            _ => "10",
-        };
+        let (file_version, major) = file_version(root)?;
         if major == "7" {
             self.g.warnings.push(format!(
                 "{} uses the KiCad 7 schematic format (best effort)",

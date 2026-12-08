@@ -141,6 +141,45 @@ fn bom_preserves_a_linked_board_and_schematic() {
 }
 
 #[test]
+fn pcb_and_schematic_detect_later_kicad_10_saves_consistently() {
+    let d = tempfile::tempdir().unwrap();
+    for (name, original, old_stamp) in [
+        (
+            "board.kicad_pcb",
+            include_str!("../../../tests/fixtures/compat/kicad10_usb_breakout/board.kicad_pcb"),
+            "20260206",
+        ),
+        (
+            "main.kicad_sch",
+            include_str!(
+                "../../../tests/fixtures/compat/kicad10_stm32_pin_functions/main.kicad_sch"
+            ),
+            "20260101",
+        ),
+    ] {
+        let path = d.path().join(name);
+        for (generator, expected) in [("10.1", "10"), ("11.0", "unknown"), ("", "unknown")] {
+            let header = if generator.is_empty() {
+                String::new()
+            } else {
+                format!("(generator_version \"{generator}\")")
+            };
+            let version = original
+                .replace("(generator_version \"10.0\")", "")
+                .replace(
+                    &format!("(version {old_stamp})"),
+                    &format!("(version 20260401) {header}"),
+                );
+            std::fs::write(&path, version).unwrap();
+            assert_eq!(
+                load_target(&path).unwrap().metadata.kicad_version_detected,
+                expected
+            );
+        }
+    }
+}
+
+#[test]
 fn variants_resolve_before_classification_and_linking() {
     let path = fixture("kicad10_variants_dnp_board", "main.kicad_pro");
     let base = load_target(&path).unwrap();

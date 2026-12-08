@@ -1,5 +1,37 @@
 use boardproof_ir::PointNm;
 use boardproof_sexpr::{Node, ParseError, parse_mm_to_nm};
+
+/// PCB and schematic format dates advance separately within a KiCad release.
+pub(super) fn file_version(root: Node<'_, '_>) -> Result<(u32, &'static str), ParseError> {
+    let (kind, eight, nine, ten, last_known) = if root.is_list("kicad_pcb") {
+        ("PCB", 20240108, 20240109, 20241230, 20260206)
+    } else {
+        ("schematic", 20231120, 20250114, 20251028, 20260306)
+    };
+    let version = required(root, "version")?;
+    let stamp = text_arg(version, 0)?
+        .parse::<u32>()
+        .map_err(|_| ParseError::at(version.span(), format!("invalid {kind} format version")))?;
+    let major = if stamp < 20221018 {
+        return Err(ParseError::at(
+            version.span(),
+            format!("unsupported legacy {kind} format"),
+        ));
+    } else if stamp < eight {
+        "7"
+    } else if stamp < nine {
+        "8"
+    } else if stamp < ten {
+        "9"
+    } else if stamp <= last_known
+        || value(root, "generator_version").and_then(|v| v.split('.').next()) == Some("10")
+    {
+        "10"
+    } else {
+        "unknown"
+    };
+    Ok((stamp, major))
+}
 pub(super) fn child<'d, 'a>(node: Node<'d, 'a>, name: &str) -> Option<Node<'d, 'a>> {
     node.children().find(|n| n.is_list(name))
 }

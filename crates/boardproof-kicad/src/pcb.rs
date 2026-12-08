@@ -200,23 +200,7 @@ pub(super) fn decode(source: &str, entry: String) -> Result<DesignGraph, ParseEr
             "unexpected expression after board",
         ));
     }
-    let version = required(board, "version")?;
-    let version_number = text_arg(version, 0)?
-        .parse::<u32>()
-        .map_err(|_| ParseError::at(version.span(), "invalid board format version"))?;
-    let major = match version_number {
-        0..20221018 => {
-            return Err(ParseError::at(
-                version.span(),
-                "unsupported legacy PCB format",
-            ));
-        }
-        20221018..20240108 => "7",
-        20240108 => "8",
-        20240109..=20241229 => "9",
-        20241230..=20260206 => "10",
-        _ => "unknown",
-    };
+    let (_, major) = file_version(board)?;
     let stackup = stackup(board)?;
     let mut nets = NetTable::new();
     for net in board.children().filter(|n| n.is_list("net")) {
