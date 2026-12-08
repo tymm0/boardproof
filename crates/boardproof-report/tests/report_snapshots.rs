@@ -231,6 +231,27 @@ fn gfm_preserves_rows_code_text_and_the_waiver_drawer() {
 }
 
 #[test]
+fn html_has_literal_finding_titles_and_an_offline_policy() {
+    let mut report = golden_report();
+    report.diagnostics[0].title = "Active <title>".into();
+    report.diagnostics[0].message = "Measured <detail>".into();
+    report.waived_diagnostics[0].title = "Waived <title>".into();
+    report.waived_diagnostics[0].message.clear();
+    report.waived_diagnostics[0].waiver.as_mut().unwrap().reason = "Review </td>".into();
+    let html = render_html_stub(&report);
+    for snippet in [
+        "<strong>Active &lt;title&gt;</strong>",
+        "Measured &lt;detail&gt;",
+        "<strong>Waived &lt;title&gt;</strong>",
+        "Review &lt;/td&gt;",
+    ] {
+        assert_eq!(html.matches(snippet).count(), 1);
+    }
+    let policy = r#"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">"#;
+    assert!(html.find(policy).unwrap() < html.find("<style>").unwrap());
+}
+
+#[test]
 fn metric_tokens_round_trip_exactly() {
     use MetricValue::*;
     for value in [

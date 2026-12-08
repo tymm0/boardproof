@@ -14,6 +14,15 @@ fn escape_html(raw: &str) -> String {
         .replace('\'', "&#39;")
 }
 
+fn finding_detail(d: &boardproof_rules::Diagnostic) -> String {
+    let mut text = format!("<strong>{}</strong>", escape_html(&d.title));
+    if !d.message.is_empty() {
+        text.push(' ');
+        text.push_str(&escape_html(&d.message));
+    }
+    text
+}
+
 /// Render a deterministic, strictly offline (zero external CDN links) HTML summary report.
 #[must_use]
 pub fn render_html_stub(report: &ReportV1) -> String {
@@ -49,7 +58,7 @@ pub fn render_html_stub(report: &ReportV1) -> String {
                 "<tr><td><span class=\"badge {sev}\">{sev}</span></td><td><code{tooltip}>{}</code></td><td>{}</td><td>{}</td><td>{}</td></tr>",
                 escape_html(&diag.rule_id),
                 escape_html(&loc),
-                escape_html(&diag.message),
+                finding_detail(diag),
                 escape_html(&diag.remediation),
             );
         }
@@ -57,14 +66,15 @@ pub fn render_html_stub(report: &ReportV1) -> String {
 
     let mut waived_section = String::new();
     if !report.waived_diagnostics.is_empty() {
-        waived_section.push_str("<h2>Waived Findings Audit</h2><table><thead><tr><th>Rule</th><th>Scope</th><th>Reason</th><th>Expires</th></tr></thead><tbody>");
+        waived_section.push_str("<h2>Waived Findings Audit</h2><table><thead><tr><th>Rule</th><th>Scope</th><th>Detail</th><th>Reason</th><th>Expires</th></tr></thead><tbody>");
         for diag in &report.waived_diagnostics {
             if let Some(w) = &diag.waiver {
                 let _ = writeln!(
                     waived_section,
-                    "<tr><td><code>{}</code></td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                    "<tr><td><code>{}</code></td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
                     escape_html(&diag.rule_id),
                     escape_html(&diag.location.scope),
+                    finding_detail(diag),
                     escape_html(&w.reason),
                     escape_html(w.expires.as_deref().unwrap_or("—")),
                 );
@@ -79,6 +89,7 @@ pub fn render_html_stub(report: &ReportV1) -> String {
 <head>\n\
 <meta charset=\"utf-8\">\n\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n\
 <title>BoardProof Report — {entry}</title>\n\
 <style>\n\
 body{{font-family:system-ui,-apple-system,sans-serif;margin:2rem;color:#111827;background:#f9fafb;}}\n\
