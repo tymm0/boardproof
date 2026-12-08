@@ -352,6 +352,32 @@ fn junctions(c: &mut Check<'_, '_>) {
         }
     }
 }
+/// Require a continuous swath of saved fill around at least half the perimeter.
+fn broad_attachment(contour: &[P], pour: &Surface) -> bool {
+    let mut length = 0.0;
+    let mut runs: Vec<(f64, f64)> = Vec::new();
+    for (a, b) in edges(contour) {
+        let width = distance(a, b);
+        for (lo, hi) in pour.intervals(a, b) {
+            let start = length + lo * width;
+            let end = length + hi * width;
+            if let Some(last) = runs.last_mut().filter(|r| r.1 == start) {
+                last.1 = end;
+            } else {
+                runs.push((start, end));
+            }
+        }
+        length += width;
+    }
+    if length == 0.0 || runs.is_empty() {
+        return false;
+    }
+    let first = runs[0];
+    let last = runs[runs.len() - 1];
+    runs.iter().any(|&(a, b)| (b - a) * 2.0 >= length)
+        || (first.0 == 0.0 && last.1 == length && (first.1 + length - last.0) * 2.0 >= length)
+}
+
 fn nearby_mass(c: &Check<'_, '_>, s: &Surface) -> (bool, i64) {
     let mut wide = 0;
     let mut solid = false;
@@ -372,13 +398,21 @@ fn nearby_mass(c: &Check<'_, '_>, s: &Surface) -> (bool, i64) {
             Feature::Island | Feature::Floating
                 if !matches!(pad.zone_connect, Some(0 | 1)) && s.touches(b) =>
             {
-                // A pad with thermal spokes has voids immediately outside the land. A solid
-                // connection surrounds the land on all sides in the saved fill.
-                let [a, z] = s.search_box(50_000);
                 solid |= matches!(pad.zone_connect, Some(2 | 3))
-                    || [a, z, P::new(a.x, z.y), P::new(z.x, a.y)]
-                        .into_iter()
-                        .all(|p| b.contains(p));
+                    || s.region.iter().any(|land| {
+                        if !broad_attachment(land, b) {
+                            return false;
+                        }
+                        // Check just beyond the land as well. A filled pad body with
+                        // narrow spokes cannot establish a broad path into the plane.
+                        let [lo, hi] = s.search_box(0);
+                        let origin = boardproof_ir::geometry::interpolate(lo, hi, 0.5);
+                        let outside: Vec<_> = land
+                            .iter()
+                            .map(|&p| boardproof_ir::geometry::interpolate(origin, p, 1.1))
+                            .collect();
+                        broad_attachment(&outside, b)
+                    });
             }
             _ => {}
         }

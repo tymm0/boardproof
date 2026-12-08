@@ -384,6 +384,34 @@ fn abutting_net_tie_exempts_only_a_route_landing_on_its_own_pad() {
 }
 
 #[test]
+fn native_rotated_0402_fills_distinguish_solid_lands_from_spokes() {
+    let native = include_str!(
+        "../../../tests/fixtures/dfm/dfm010_0402_tombstone/native_connections.kicad_pcb"
+    );
+    let report = board_diagnostics(native, JLC, &[10], "");
+    let states = report["project"]["zone_fill_states"].as_object().unwrap();
+    assert_eq!(states.len(), 4);
+    assert!(
+        states
+            .values()
+            .all(|z| z["F.Cu"] == "unverified_cached_fill")
+    );
+    let ds = report["diagnostics"].as_array().unwrap();
+    let mut refs: Vec<_> = ds
+        .iter()
+        .map(|d| {
+            assert_eq!(d["subtype"], "thermal_asymmetry");
+            assert_eq!(d["metrics"]["solid_pour"], true);
+            assert_eq!(d["metrics"]["thin_trace_mm"], 0.15);
+            d["refs"][0].as_str().unwrap()
+        })
+        .collect();
+    refs.sort_unstable();
+    refs.retain(|r| matches!(*r, "R3" | "R4"));
+    assert_eq!(refs, ["R3"]);
+}
+
+#[test]
 fn rectangular_pad_corners_only_have_inward_edge_rays() {
     for (end, warn) in [
         ("12 12", false),
