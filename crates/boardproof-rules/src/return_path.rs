@@ -641,6 +641,25 @@ fn lateral_corridor(a: P, b: P, margin: i64) -> Ring {
     vec![offset(a, -1), offset(b, -1), offset(b, 1), offset(a, 1)]
 }
 
+// The projection already supplies a covered centerline. The corridor extends
+// beyond its island iff a boundary edge intersects the corridor's open interior.
+// Use the separating axes of the convex corridor and the candidate segment.
+fn corridor_boundary(surface: &boardproof_ir::Surface, corridor: &[P]) -> Vec<(P, P)> {
+    let mut lo = corridor[0];
+    let mut hi = lo;
+    for p in corridor {
+        lo = P::new(lo.x.min(p.x), lo.y.min(p.y));
+        hi = P::new(hi.x.max(p.x), hi.y.max(p.y));
+    }
+    surface.edges_in_box(lo, hi)
+}
+
+fn enters_corridor(a: P, b: P, corridor: &[P]) -> bool {
+    edges(corridor).all(|(u, v)| orient(u, v, a) > 0 || orient(u, v, b) > 0)
+        && corridor.iter().any(|&p| orient(a, b, p) > 0)
+        && corridor.iter().any(|&p| orient(a, b, p) < 0)
+}
+
 /// Optional lateral edge warning for an otherwise covered centerline.
 fn near_edge(
     ctx: &AnalysisContext<'_>,
@@ -662,8 +681,9 @@ fn near_edge(
         let corridor = lateral_corridor(p.a, p.b, margin);
         // Each island is already the union of the connected fill on this net and layer.
         let surface = &ctx.spatial.surfaces[reference];
-        if boolean(&[corridor], &surface.region, Boolean::Difference)
-            .is_ok_and(|outside| !outside.is_empty())
+        if corridor_boundary(surface, &corridor)
+            .into_iter()
+            .any(|(a, b)| enters_corridor(a, b, &corridor))
         {
             let mut d = diagnostic(
                 ctx,
@@ -918,5 +938,81 @@ fn project<'a>(
         crossings,
         edge,
         skipped: false,
+    }
+}
+
+#[cfg(test)]
+mod edge_tests {
+    use super::*;
+
+    #[test]
+    fn indexed_boundaries_match_polygon_difference_with_remote_drills() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
+            "../../tests/fixtures/rp/rp001_floating_island_excluded/via_to_terminal.kicad_pcb",
+        );
+        let mut board = boardproof_kicad::load_target(&file).unwrap();
+        let probes = [
+            (
+                P::new(1_000_000, 800_000),
+                P::new(4_000_000, 800_000),
+                100_000,
+            ),
+            (
+                P::new(1_000_000, 600_000),
+                P::new(4_000_000, 600_000),
+                100_000,
+            ),
+            (
+                P::new(1_000_000, 2_500_000),
+                P::new(4_000_000, 2_950_000),
+                100_000,
+            ),
+            (
+                P::new(1_000_000, 2_900_000),
+                P::new(4_000_000, 2_900_000),
+                100_000,
+            ),
+        ];
+        let measure = |g: &boardproof_ir::DesignGraph| {
+            let spatial = SpatialIndex::build(g).unwrap();
+            let island = spatial
+                .surfaces
+                .iter()
+                .find(|s| s.layer == "B.Cu" && s.feature == Feature::Island)
+                .unwrap();
+            let work = probes.map(|(a, b, m)| {
+                let corridor = lateral_corridor(a, b, m);
+                let candidates = corridor_boundary(island, &corridor);
+                let oracle = boolean(
+                    std::slice::from_ref(&corridor),
+                    &island.region,
+                    Boolean::Difference,
+                )
+                .unwrap();
+                assert_eq!(
+                    candidates
+                        .iter()
+                        .any(|&(a, b)| enters_corridor(a, b, &corridor)),
+                    !oracle.is_empty()
+                );
+                (candidates.len(), oracle.is_empty())
+            });
+            (work, island.vertex_count())
+        };
+        let (before, n) = measure(&board);
+        assert_eq!(before.map(|(_, clean)| clean), [false, true, false, true]);
+        let via = board.vias[0].clone();
+        for x in 0..12 {
+            let mut drill = via.clone();
+            drill.uuid = None;
+            drill.center = P::new(
+                7_000_000 + 500_000 * (x % 4),
+                -1_600_000 + 500_000 * (x / 4),
+            );
+            board.vias.push(drill);
+        }
+        let (after, m) = measure(&board);
+        assert!(m > n + 64);
+        assert_eq!(before, after);
     }
 }
