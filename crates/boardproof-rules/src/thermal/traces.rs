@@ -33,85 +33,109 @@ fn exposed(c: &Rail<'_, '_>, track: usize) -> Vec<Interval> {
             continue;
         }
         let (dx, dy) = ((b.x - a.x) as f64 / len, (b.y - a.y) as f64 / len);
-        let radius = t.width_nm as f64 / 2.0 + 1.0;
-        let (ox, oy) = (
-            libm::round(-dy * radius) as i64,
-            libm::round(dx * radius) as i64,
-        );
-        let strip = vec![
-            P::new(a.x + ox, a.y + oy),
-            P::new(b.x + ox, b.y + oy),
-            P::new(b.x - ox, b.y - oy),
-            P::new(a.x - ox, a.y - oy),
-        ];
-        let pours = c
-            .ctx
-            .spatial
-            .query(&t.layer, strip.iter().copied())
-            .into_iter()
-            .map(|i| &c.ctx.spatial.surfaces[i])
-            .filter(|s| matches!(s.feature, Feature::Island | Feature::Floating) && s.net == t.net);
-        let lo = P::new(
-            strip.iter().map(|p| p.x).min().unwrap(),
-            strip.iter().map(|p| p.y).min().unwrap(),
-        );
-        let hi = P::new(
-            strip.iter().map(|p| p.x).max().unwrap(),
-            strip.iter().map(|p| p.y).max().unwrap(),
-        );
-        let mut regions = vec![vec![strip]];
-        for s in pours {
-            // Detailed pours have an indexed boundary. Interior strips can be
-            // classified without clipping against every vertex of the whole plane.
-            if s.edges_in_box(lo, hi).is_empty() {
-                if s.contains(a) {
-                    regions.clear();
-                    break;
-                }
-                continue;
-            }
-            let mut next = vec![];
-            for r in regions {
-                let cut = boolean(&r, &s.region, Boolean::Difference).unwrap_or_else(|_| vec![r]);
-                next.extend(cut);
-            }
-            regions = next;
-            if regions.is_empty() {
-                break;
+        let radius = t.width_nm as f64 / 2.0;
+        let normal = |r| (libm::round(-dy * r) as i64, libm::round(dx * r) as i64);
+        let (x, y) = normal(radius);
+        let (mut ex, mut ey) = normal(radius + 1.0);
+        if (ex, ey) == (x, y) {
+            if dy.abs() > dx.abs() {
+                ex -= dy.signum() as i64;
+            } else {
+                ey += dx.signum() as i64;
             }
         }
-        let projected = |r: &Region| {
-            let mut lo = 1.0_f64;
-            let mut hi = 0.0_f64;
-            for p in r.iter().flatten() {
-                let f = (((p.x - a.x) as f64 * dx + (p.y - a.y) as f64 * dy) / len).clamp(0.0, 1.0);
-                lo = lo.min(f);
-                hi = hi.max(f);
-            }
-            (lo, hi)
-        };
-        let mut ranges: Vec<_> = regions.iter().map(projected).collect();
-        ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut merged: Vec<(f64, f64)> = vec![];
-        for (lo, hi) in ranges {
-            if let Some(last) = merged.last_mut() {
-                if lo <= last.1 {
-                    last.1 = last.1.max(hi);
+        // A wider plane may be flush on either side. At each station, require
+        // coverage of the actual strip and one extra grid step on either side.
+        let uncovered = |(left_x, left_y), (right_x, right_y)| {
+            let strip = vec![
+                P::new(a.x + left_x, a.y + left_y),
+                P::new(b.x + left_x, b.y + left_y),
+                P::new(b.x - right_x, b.y - right_y),
+                P::new(a.x - right_x, a.y - right_y),
+            ];
+            let pours = c
+                .ctx
+                .spatial
+                .query(&t.layer, strip.iter().copied())
+                .into_iter()
+                .map(|i| &c.ctx.spatial.surfaces[i])
+                .filter(|s| {
+                    matches!(s.feature, Feature::Island | Feature::Floating) && s.net == t.net
+                });
+            let lo = P::new(
+                strip.iter().map(|p| p.x).min().unwrap(),
+                strip.iter().map(|p| p.y).min().unwrap(),
+            );
+            let hi = P::new(
+                strip.iter().map(|p| p.x).max().unwrap(),
+                strip.iter().map(|p| p.y).max().unwrap(),
+            );
+            let mut regions = vec![vec![strip]];
+            for s in pours {
+                // Detailed pours have an indexed boundary. Interior strips can be
+                // classified without clipping against every vertex of the whole plane.
+                if s.edges_in_box(lo, hi).is_empty() {
+                    if s.contains(a) {
+                        regions.clear();
+                        break;
+                    }
                     continue;
                 }
+                let mut next = vec![];
+                for r in regions {
+                    let cut =
+                        boolean(&r, &s.region, Boolean::Difference).unwrap_or_else(|_| vec![r]);
+                    next.extend(cut);
+                }
+                regions = next;
+                if regions.is_empty() {
+                    break;
+                }
             }
-            merged.push((lo, hi));
-        }
-        for (lo, hi) in merged {
-            let station = |f: f64| libm::round((offset + f * len) * scale) as i64;
-            let (start, end) = (station(lo), station(hi));
-            if end > start {
-                pieces.push(Interval {
-                    start,
-                    end,
-                    a: interpolate(a, b, lo),
-                    b: interpolate(a, b, hi),
-                });
+            let projected = |r: &Region| {
+                let mut lo = 1.0_f64;
+                let mut hi = 0.0_f64;
+                for p in r.iter().flatten() {
+                    let f =
+                        (((p.x - a.x) as f64 * dx + (p.y - a.y) as f64 * dy) / len).clamp(0.0, 1.0);
+                    lo = lo.min(f);
+                    hi = hi.max(f);
+                }
+                (lo, hi)
+            };
+            let mut ranges: Vec<_> = regions.iter().map(projected).collect();
+            ranges.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut merged: Vec<(f64, f64)> = vec![];
+            for (lo, hi) in ranges {
+                if let Some(last) = merged.last_mut() {
+                    if lo <= last.1 {
+                        last.1 = last.1.max(hi);
+                        continue;
+                    }
+                }
+                merged.push((lo, hi));
+            }
+            merged
+        };
+        let left = uncovered((ex, ey), (x, y));
+        let right = uncovered((x, y), (ex, ey));
+        let mut j = 0;
+        for (begin, end) in left {
+            while j < right.len() && right[j].1 <= begin {
+                j += 1;
+            }
+            for &(r0, r1) in right[j..].iter().take_while(|r| r.0 < end) {
+                let (lo, hi) = (begin.max(r0), end.min(r1));
+                let station = |f: f64| libm::round((offset + f * len) * scale) as i64;
+                let (start, end) = (station(lo), station(hi));
+                if end > start {
+                    pieces.push(Interval {
+                        start,
+                        end,
+                        a: interpolate(a, b, lo),
+                        b: interpolate(a, b, hi),
+                    });
+                }
             }
         }
         offset += len;
@@ -191,15 +215,31 @@ fn emit_chain(
             *endpoints.entry(at).or_default() += 1
         }
     }
+    let mut end_tracks = BTreeMap::new();
+    for &i in ids {
+        for at in [pieces[i].a, pieces[i].b] {
+            if endpoints[&at] == 1 {
+                end_tracks.insert(at, pieces[i].track);
+            }
+        }
+    }
     let mut enters_pad = false;
-    for (&at, _) in endpoints.iter().filter(|(_, v)| **v == 1) {
-        for j in c.ctx.spatial.query(&t.layer, [at].into_iter()) {
+    for (at, track) in end_tracks {
+        let nearby = c.ctx.spatial.query(&t.layer, [at].into_iter());
+        let track = nearby
+            .iter()
+            .map(|&j| &c.ctx.spatial.surfaces[j])
+            .find(|s| s.feature == Feature::Track(track));
+        for j in nearby {
             let s = &c.ctx.spatial.surfaces[j];
             if s.net != t.net {
                 continue;
             }
             match s.feature {
-                Feature::Pad(i) if s.contains(at) || g.pads[i].center == at => {
+                Feature::Pad(i)
+                    if s.contains(at)
+                        || track.is_some_and(|route| s.contacts_track_endpoint(g, route, at)) =>
+                {
                     enters_pad = true;
                     refs.insert(g.footprints[g.pads[i].footprint].reference.clone());
                 }

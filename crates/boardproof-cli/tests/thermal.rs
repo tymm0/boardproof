@@ -356,6 +356,63 @@ fn battery_source_evidence_and_source_overrides() {
 }
 
 #[test]
+fn a_short_track_in_a_drill_bore_needs_contact_to_claim_pad_entry() {
+    let base = include_str!("../../../tests/fixtures/thm/thm001_2a_thin_trace/board.kicad_pcb");
+    let routes = r#"(segment (start 0 0) (end 5 0) (width 1) (layer "F.Cu") (net "PWR_2A"))
+        (segment (start 5 0) (end 5.3 0) (width 0.15) (layer "F.Cu") (net "PWR_2A"))
+        (segment (start 5.3 0) (end 10 0) (width 1) (layer "F.Cu") (net "PWR_2A"))"#;
+    let pcb = base.replace(
+        r#"(segment (start 0 0) (end 10 0) (width 0.15) (layer "F.Cu") (net "PWR_2A"))"#,
+        routes,
+    );
+    for (drill, count) in [("1.0", 1), ("0.2", 0)] {
+        let board = format!(
+            r#"{} (footprint "TestPoint:PTH" (layer "F.Cu") (at 5 0) (property "Reference" "TP7")
+            (pad "1" thru_hole circle (at 0 0) (size 1.4 1.4) (drill {drill}) (layers "*.Cu") (net "PWR_2A"))))"#,
+            pcb.trim_end().strip_suffix(')').unwrap()
+        );
+        let report = board_report(&board, "THM-001", "");
+        assert_eq!(
+            report["diagnostics"].as_array().unwrap().len(),
+            count,
+            "{drill}"
+        );
+    }
+}
+
+#[test]
+fn flush_wider_pour_covers_the_actual_trace_width() {
+    let base = include_str!("../../../tests/fixtures/thm/thm001_2a_thin_trace/board.kicad_pcb");
+    let route = base.replace("(width 0.15)", "(width 0.20)");
+    let body = route.trim_end().strip_suffix(')').unwrap();
+    for (bottom, top, expected) in [
+        ("-0.1", "1", None),
+        ("-1", "0.1", None),
+        ("-0.099999", "1", Some(2.0)),
+        ("-0.1", "0.1", Some(10.0)),
+        ("-0.05", "0.05", Some(10.0)),
+    ] {
+        let notch = if expected == Some(2.0) {
+            format!(
+                "(xy 0 -0.1) (xy 4 -0.1) (xy 4 {bottom}) (xy 6 {bottom}) (xy 6 -0.1) (xy 10 -0.1)"
+            )
+        } else {
+            format!("(xy 0 {bottom}) (xy 10 {bottom})")
+        };
+        let pts = format!("(pts {notch} (xy 10 {top}) (xy 0 {top}))");
+        let board = format!(
+            r#"{body} (zone (net "PWR_2A") (layer "F.Cu") (fill yes) (polygon {pts}) (filled_polygon (layer "F.Cu") {pts})))"#
+        );
+        let report = board_report(&board, "THM-001", "");
+        let ds = report["diagnostics"].as_array().unwrap();
+        assert_eq!(ds.len(), usize::from(expected.is_some()), "{bottom} {top}");
+        if let Some(len) = expected {
+            assert_eq!(ds[0]["metrics"]["exposed_length_mm"], len);
+        }
+    }
+}
+
+#[test]
 fn a_terminal_free_loop_at_a_trunk_station_draws_no_rail_current() {
     let original = include_str!("../../../tests/fixtures/thm/thm001_2a_thin_trace/board.kicad_pcb");
     let extra = r#"(segment (start 5 0) (end 5 2) (width 0.10) (layer "F.Cu") (net "PWR_2A"))
