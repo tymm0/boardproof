@@ -447,8 +447,9 @@ impl SpatialIndex {
                 }
             }
         }
-        let conflicts = index.add_zones(graph)?;
+        // A fill under validation cannot provide the copper that exempts itself.
         index.verified_ties = ties::verified(&index, graph);
+        let conflicts = index.add_zones(graph)?;
         let mut bridges = Vec::new();
         let mut exemptions = BTreeMap::new();
         for group in &index.verified_ties {
@@ -499,6 +500,27 @@ impl SpatialIndex {
             if !overlap.is_empty() {
                 index.zone_states[zone] = FillState::StaleFillDetected;
             }
+        }
+        // A pour may land on an independently verified tie. Record that contact
+        // for consumers without allowing it to join two unverified pad groups.
+        for mut group in std::mem::take(&mut index.verified_ties) {
+            let mut pours = Vec::new();
+            for &i in &group {
+                let pad = &index.surfaces[i];
+                if !matches!(pad.feature, Feature::Pad(_)) {
+                    continue;
+                }
+                for j in index.query(&pad.layer, pad.region.iter().flatten().copied()) {
+                    let s = &index.surfaces[j];
+                    if s.feature == Feature::Island && s.net == pad.net && s.touches(pad) {
+                        pours.push(j);
+                    }
+                }
+            }
+            group.extend(pours);
+            group.sort_unstable();
+            group.dedup();
+            index.verified_ties.push(group);
         }
         index.physical_nets = physical::build(graph, &index);
         Ok(index)

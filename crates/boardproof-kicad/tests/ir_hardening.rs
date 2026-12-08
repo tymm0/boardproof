@@ -88,3 +88,48 @@ fn contact_witnesses_follow_copper_around_drills_and_thermal_gaps() {
         assert!(s.copper_contacts(pour).is_empty());
     }
 }
+
+fn rect(x: i64, y: i64, xx: i64, yy: i64) -> Ring {
+    vec![P::new(x, y), P::new(x, yy), P::new(xx, yy), P::new(xx, y)]
+}
+fn tied_board() -> boardproof_ir::DesignGraph {
+    let mut g = board(&USB.replace("(fill yes)\n\t\t\t(layer \"F.Cu\")", "(layer \"F.Cu\")"));
+    let group = &g.net_ties[0];
+    g.pads[group[0]].net = Some("AGND".into());
+    g.pads[group[1]].net = Some("DGND".into());
+    let z = &mut g.zones[0];
+    z.net = Some("AGND".into());
+    z.polygons = vec![boardproof_ir::ZonePolygon {
+        boundary: rect(17_400_000, 4_900_000, 18_600_000, 5_100_000),
+        is_island: false,
+    }];
+    g
+}
+#[test]
+fn stale_pour_cannot_verify_its_own_bridge() {
+    use boardproof_ir::FillState::*;
+    let mut g = tied_board();
+    let index = SpatialIndex::build(&g).unwrap();
+    assert_eq!(index.verified_ties.len(), 1);
+    assert_eq!(index.zone_states, [UnverifiedCachedFill]);
+    let bridge = g
+        .copper_graphics
+        .iter()
+        .position(|s| s.footprint.is_some())
+        .unwrap();
+    g.copper_graphics.remove(bridge);
+    let index = SpatialIndex::build(&g).unwrap();
+    assert!(index.verified_ties.is_empty());
+    assert_eq!(index.zone_states, [StaleFillDetected]);
+    let mut g = tied_board();
+    g.zones[0].polygons[0].boundary = rect(17_400_000, 4_900_000, 22_500_000, 5_100_000);
+    let mut outside = g.copper_graphics[0].clone();
+    outside.footprint = None;
+    outside.net = Some("DGND".into());
+    outside.copper = vec![rect(19_500_000, 4_900_000, 20_500_000, 5_100_000)];
+    g.copper_graphics.push(outside);
+    assert_eq!(
+        SpatialIndex::build(&g).unwrap().zone_states,
+        [StaleFillDetected]
+    );
+}

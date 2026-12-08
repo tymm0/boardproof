@@ -47,9 +47,7 @@ pub(super) fn verified(index: &SpatialIndex, graph: &DesignGraph) -> Vec<Vec<usi
                     match s.feature {
                         Feature::Pad(p) => group.contains(&p),
                         Feature::Graphic(g) => graph.copper_graphics[g].footprint == Some(owner),
-                        Feature::Track(_) | Feature::Island => {
-                            s.net.as_ref().is_some_and(|n| nets.contains(n))
-                        }
+                        Feature::Track(_) => s.net.as_ref().is_some_and(|n| nets.contains(n)),
                         _ => false,
                     }
                 })
