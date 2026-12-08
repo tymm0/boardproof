@@ -138,6 +138,31 @@ fn parsed_toml_spans_identify_the_actual_key_or_value() {
 }
 
 #[test]
+fn custom_profile_names_are_unambiguous_even_when_unselected() {
+    let base = include_str!("../../../tests/fixtures/dfm/profile_applicability/custom.toml");
+    for selected in ["", "[dfm]\nfab_profile='jlcpcb-2l-1oz'\n"] {
+        let source = format!("{selected}{}", base.replace("local-4l", "jlcpcb-2l-1oz"));
+        let ConfigError::Validation(err) =
+            load_config_from_str("boardproof.toml", &source).unwrap_err()
+        else {
+            panic!("expected validation error")
+        };
+        assert_eq!(
+            &source[err.span.offset()..err.span.offset() + err.span.len()],
+            "jlcpcb-2l-1oz"
+        );
+        assert_eq!(err.span.offset(), source.rfind("jlcpcb-2l-1oz").unwrap());
+    }
+    let source = format!("[dfm]\nfab_profile='local-4l'\n{base}");
+    let cfg = EffectiveConfig::resolve(
+        &load_config_from_str("local", &source).unwrap(),
+        &Default::default(),
+    )
+    .unwrap();
+    assert_eq!(cfg.resolved_fab_profiles[0].min_trace_width_nm, 100_000);
+}
+
+#[test]
 fn unknown_keys_across_sections_yield_suggestions_and_exact_locations() {
     let cases = [
         (

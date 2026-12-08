@@ -717,6 +717,17 @@ fn validate_semantics(
     // Validate selected fab profiles exist in built-ins or custom_profiles.
     let mut known_profiles: Vec<&str> = BUILTIN_FAB_PROFILE_IDS.to_vec();
     for custom_id in cfg.dfm.custom_profiles.keys() {
+        if BUILTIN_FAB_PROFILE_IDS.contains(&custom_id.as_str()) {
+            let span = locate_span(source, &["dfm", "custom_profiles"], None, custom_id, false);
+            return Err(make_diag(
+                source_name,
+                source,
+                span,
+                format!("custom profile `{custom_id}` conflicts with a built-in profile"),
+                "reserved profile ID",
+                Some("Choose a distinct custom profile ID.".to_owned()),
+            ));
+        }
         known_profiles.push(custom_id.as_str());
     }
 
