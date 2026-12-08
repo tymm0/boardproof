@@ -4,7 +4,9 @@
 //! filesystem, environment, network, or wall-clock access.
 
 pub mod catalog;
+mod dfm;
 pub mod diagnostic;
+pub use dfm::DfmEngine;
 mod return_path;
 pub use return_path::ReturnPathEngine;
 

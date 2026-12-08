@@ -1,0 +1,7 @@
+[dfm.custom_profiles.local-4l]
+applicable_layers = [4]
+applicable_copper_oz = 2
+min_trace_width_mm = 0.1
+min_copper_spacing_mm = 0.1
+min_pth_drill_mm = 0.2
+min_pth_annular_ring_mm = 0.1

@@ -30,6 +30,23 @@ pub struct Surface {
     vertices: usize,
 }
 impl Surface {
+    pub fn vertex_count(&self) -> usize {
+        self.vertices
+    }
+    pub fn search_box(&self, radius: i64) -> [PointNm; 2] {
+        let lo = self.bounds.lower();
+        let hi = self.bounds.upper();
+        [
+            PointNm::new(
+                (lo[0] as i64).saturating_sub(radius),
+                (lo[1] as i64).saturating_sub(radius),
+            ),
+            PointNm::new(
+                (hi[0] as i64).saturating_add(radius),
+                (hi[1] as i64).saturating_add(radius),
+            ),
+        ]
+    }
     /// Boundary segments meeting a local search box. Detailed pours reuse their edge index.
     pub fn edges_in_box(&self, a: PointNm, b: PointNm) -> Vec<(PointNm, PointNm)> {
         let bounds = AABB::from_corners([a.x as f64, a.y as f64], [b.x as f64, b.y as f64]);

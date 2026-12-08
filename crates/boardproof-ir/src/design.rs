@@ -119,6 +119,8 @@ pub struct SilkscreenItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Footprint {
+    #[serde(default)]
+    pub edge_connector: bool,
     pub reference: String,
     pub path: Option<String>,
     pub library_id: String,

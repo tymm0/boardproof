@@ -5,6 +5,9 @@ use boardproof_ir::{
 };
 use std::collections::BTreeSet;
 
+// Splitting the 100 nm boundary budget between the source curve and its stroke
+// keeps their combined deviation bounded when a graphic has round end caps.
+const BOUNDARY_ERROR_NM: i64 = 50;
 type P = PointNm;
 type Result<T> = std::result::Result<T, ParseError>;
 
@@ -131,7 +134,13 @@ impl Pose {
     }
 }
 fn arc_points(n: Node<'_, '_>) -> Result<Ring> {
-    arc(xy(n, "start")?, xy(n, "mid")?, xy(n, "end")?).map_err(|e| ParseError::at(n.span(), e))
+    arc_with_error(
+        xy(n, "start")?,
+        xy(n, "mid")?,
+        xy(n, "end")?,
+        BOUNDARY_ERROR_NM,
+    )
+    .map_err(|e| ParseError::at(n.span(), e))
 }
 fn pts(n: Node<'_, '_>) -> Result<Ring> {
     let mut path = Ring::new();
@@ -163,7 +172,7 @@ fn graphic_path(n: Node<'_, '_>) -> Result<Option<(Ring, bool)>> {
         "curve" => {
             let curve = curve_controls(n)?;
             (
-                bezier_with_error(&curve, boardproof_ir::MAX_ARC_CHORD_ERR_NM)
+                bezier_with_error(&curve, BOUNDARY_ERROR_NM)
                     .map_err(|e| ParseError::at(n.span(), e))?,
                 false,
             )
@@ -177,7 +186,7 @@ fn graphic_path(n: Node<'_, '_>) -> Result<Option<(Ring, bool)>> {
                     "circle exceeds integer clipping range",
                 ));
             }
-            (circle(c, radius), true)
+            (circle_with_error(c, radius, BOUNDARY_ERROR_NM), true)
         }
         "rect" => {
             let a = xy(n, "start")?;
@@ -212,7 +221,10 @@ fn painted(n: Node<'_, '_>, mut path: Ring, closed: bool) -> Result<Region> {
         if closed {
             path.push(path[0]);
         }
-        region.extend(stroke(&path, width).map_err(|e| ParseError::at(n.span(), e))?);
+        region.extend(
+            stroke_with_error(&path, width, BOUNDARY_ERROR_NM)
+                .map_err(|e| ParseError::at(n.span(), e))?,
+        );
     }
     union(&region).map_err(|e| ParseError::at(n.span(), e))
 }
@@ -392,7 +404,9 @@ fn rounded_rect(w: i64, h: i64, r: i64, bevel: i64, corners: &[String]) -> Ring 
         let steps = if chamfered {
             1
         } else {
-            circle(P::new(0, 0), r as f64).len().div_ceil(4)
+            circle_with_error(P::new(0, 0), r as f64, BOUNDARY_ERROR_NM)
+                .len()
+                .div_ceil(4)
         };
         for i in 0..=steps {
             points.push(place(
@@ -475,7 +489,7 @@ fn pad_shape(
         "custom" => {
             let circular = child(n, "options").and_then(|v| value(v, "anchor")) == Some("circle");
             let mut rs = vec![if circular {
-                circle(P::new(0, 0), w as f64 / 2.0)
+                circle_with_error(P::new(0, 0), w as f64 / 2.0, BOUNDARY_ERROR_NM)
             } else {
                 rounded_rect(w, h, 0, 0, &[])
             }];
@@ -567,6 +581,7 @@ fn pad(
         angle: local.angle,
     };
     let mut hole = vec![];
+    let mut drill_size_nm = P::default();
     let mut offset = P::new(0, 0);
     if let Some(drill) = child(n, "drill") {
         let start = usize::from(scalar(drill, 0) == Some("oval"));
@@ -581,6 +596,7 @@ fn pad(
             dx
         };
         if dx > 0 && dy > 0 {
+            drill_size_nm = P::new(dx, dy);
             hole.push(oval(dx, dy).into_iter().map(|p| orient.map(p)).collect());
         }
         if let Some(off) = child(drill, "offset") {
@@ -621,6 +637,11 @@ fn pad(
     }
     let kind = text_arg(n, 1)?;
     Ok(Pad {
+        drill_size_nm,
+        mask_margin_nm: margin,
+        angle_deg: orient.angle,
+        thermal_pad: value(n, "property") == Some("pad_prop_heatsink"),
+        castellated: value(n, "property") == Some("pad_prop_castellated"),
         remove_unused_layers: flag(n, "remove_unused_layers"),
         keep_end_layers: flag(n, "keep_end_layers"),
         zone_connections: zone_connections(n),
@@ -686,6 +707,9 @@ fn zone(n: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGraph) -> Result<()>
             FillState::Unfilled
         };
         g.zones.push(CopperZone {
+            min_thickness_nm: child(n, "min_thickness")
+                .map(|v| length(v, 0))
+                .transpose()?,
             source_line: n.span().line.try_into().ok(),
             teardrop_type: child(n, "attr")
                 .and_then(|v| child(v, "teardrop"))
@@ -775,6 +799,16 @@ pub(super) fn decode(board: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGra
                     || child(n, "attr")
                         .is_some_and(|v| v.children().any(|x| x.text() == Some("board_only")));
                 g.footprints.push(boardproof_ir::Footprint {
+                    edge_connector: value(n, "tags")
+                        .into_iter()
+                        .flat_map(str::split_whitespace)
+                        .chain(
+                            child(n, "attr")
+                                .into_iter()
+                                .flat_map(|v| v.children().skip(1))
+                                .filter_map(Node::text),
+                        )
+                        .any(|tag| matches!(tag, "edge_connector" | "castellated")),
                     reference,
                     library_id: lib.into(),
                     uuid: uuid(n),

@@ -12,7 +12,7 @@ fn check(folder: &str, file: &str, threads: &str) -> Output {
     Command::new(env!("CARGO_BIN_EXE_boardproof"))
         .current_dir(dir)
         .env("RAYON_NUM_THREADS", threads)
-        .args(["check", file, "--format", "json"])
+        .args(["check", file, "--format", "json", "--engines", "rp"])
         .output()
         .unwrap()
 }

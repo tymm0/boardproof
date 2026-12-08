@@ -9,7 +9,7 @@ fn check(case: &str, args: &[&str], expected_code: i32) -> Value {
         Command::new(env!("CARGO_BIN_EXE_boardproof"))
             .current_dir(&dir)
             .env("RAYON_NUM_THREADS", threads)
-            .args(["check", "--format", "json"])
+            .args(["check", "--format", "json", "--engines", "rp"])
             .args(args)
             .output()
             .unwrap()

@@ -15,7 +15,7 @@ use boardproof_report::{
     render_html_stub, render_json, render_markdown, render_sarif, render_terminal,
 };
 use boardproof_rules::{
-    AnalysisContext, ReturnPathEngine, RuleDescriptor, RunMetadata, SpatialIndex,
+    AnalysisContext, DfmEngine, ReturnPathEngine, RuleDescriptor, RunMetadata, SpatialIndex,
     VerificationEngine, run_engines_with_config,
 };
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -674,7 +674,7 @@ fn run_check<WOut: Write, WErr: Write>(
 
     // 8. Run enabled verification engines + rule filtering + waiver application.
     let rules_start = args.verbose.then(Instant::now);
-    let engines: [&dyn VerificationEngine; 1] = [&ReturnPathEngine];
+    let engines: [&dyn VerificationEngine; 2] = [&DfmEngine, &ReturnPathEngine];
     let executed_descriptors: Vec<RuleDescriptor> = engines
         .iter()
         .filter(|e| {

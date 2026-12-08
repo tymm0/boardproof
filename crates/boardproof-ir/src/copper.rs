@@ -36,6 +36,16 @@ pub struct PadGeometry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pad {
     #[serde(default)]
+    pub drill_size_nm: PointNm,
+    #[serde(default)]
+    pub mask_margin_nm: i64,
+    #[serde(default)]
+    pub angle_deg: f64,
+    #[serde(default)]
+    pub castellated: bool,
+    #[serde(default)]
+    pub thermal_pad: bool,
+    #[serde(default)]
     pub remove_unused_layers: bool,
     #[serde(default)]
     pub keep_end_layers: bool,
@@ -122,6 +132,8 @@ pub enum FillState {
 /// One layer of a zone. Cached geometry and freshness are layer-specific.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CopperZone {
+    #[serde(default)]
+    pub min_thickness_nm: Option<i64>,
     #[serde(default)]
     pub source_line: Option<u32>,
     #[serde(default)]

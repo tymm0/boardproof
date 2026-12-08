@@ -1,0 +1,402 @@
+use super::geometry::Curve;
+use super::shape::{Shape, bounds, copper, drill, land};
+use super::*;
+use boardproof_ir::{Surface, geometry::distance};
+use std::collections::BTreeSet;
+
+fn surface_site<'a>(site: Site<'a>, g: &DesignGraph, s: &Surface, id: usize) -> Site<'a> {
+    let mut site = site.feature(g, s.feature);
+    if matches!(s.feature, Feature::Island | Feature::Floating) {
+        site.keys.push(format!("pour-{id}"));
+        site.nets.extend(s.net.iter().cloned());
+    }
+    site
+}
+pub(super) fn spacing(ctx: &AnalysisContext<'_>, out: &mut Vec<Diagnostic>) {
+    if !ctx.config.is_rule_enabled("DFM-002", "dfm") {
+        return;
+    }
+    let profiles: Vec<_> = ctx
+        .config
+        .resolved_fab_profiles
+        .iter()
+        .filter(|p| applies(ctx, p))
+        .collect();
+    let Some(radius) = profiles
+        .iter()
+        .map(|p| {
+            p.recommended_copper_spacing_nm
+                .unwrap_or(0)
+                .max(p.min_copper_spacing_nm)
+        })
+        .max()
+    else {
+        return;
+    };
+    let mut tied = BTreeSet::new();
+    // Only footprint copper participates in the declared bridge exemption. Routes leaving it
+    // must still pass the spacing check on the rest of the board.
+    for group in &ctx.spatial.verified_ties {
+        let local: Vec<_> = group
+            .iter()
+            .copied()
+            .filter(|&i| {
+                matches!(
+                    ctx.spatial.surfaces[i].feature,
+                    Feature::Pad(_) | Feature::Graphic(_)
+                )
+            })
+            .collect();
+        for (k, &a) in local.iter().enumerate() {
+            for &b in &local[..k] {
+                tied.insert((a.min(b), a.max(b)));
+            }
+        }
+    }
+    let mut declared = BTreeSet::new();
+    for group in &ctx.graph.net_ties {
+        for (k, &a) in group.iter().enumerate() {
+            for &b in &group[..k] {
+                declared.insert((a.min(b), a.max(b)));
+            }
+        }
+    }
+    for (i, a) in ctx.spatial.surfaces.iter().enumerate() {
+        let Some(sa) = copper(ctx.graph, a) else {
+            continue;
+        };
+        for j in ctx
+            .spatial
+            .query(
+                &a.layer,
+                a.search_box(radius.saturating_add(10_000)).into_iter(),
+            )
+            .into_iter()
+            .filter(|&j| j > i)
+        {
+            let b = &ctx.spatial.surfaces[j];
+            if (a.net.is_some() && a.net == b.net) || tied.contains(&(i, j)) {
+                continue;
+            }
+            if let (Feature::Pad(p), Feature::Pad(q)) = (a.feature, b.feature) {
+                if declared.contains(&(p.min(q), p.max(q))) {
+                    continue;
+                }
+            }
+            let Some(sb) = copper(ctx.graph, b) else {
+                continue;
+            };
+            let Some(gap) = sa.gap(&sb, radius) else {
+                continue;
+            };
+            for &p in &profiles {
+                let site = surface_site(
+                    surface_site(Site::new(&a.layer, Some(gap.midpoint())), ctx.graph, a, i),
+                    ctx.graph,
+                    b,
+                    j,
+                );
+                if let Some(d) = (Check { ctx, p, out }).measure(
+                    "DFM-002",
+                    "copper_spacing",
+                    site,
+                    gap.nm,
+                    p.min_copper_spacing_nm,
+                    p.recommended_copper_spacing_nm,
+                ) {
+                    overlay(d, gap)
+                }
+            }
+        }
+    }
+}
+pub(super) fn run(c: &mut Check<'_, '_>) {
+    let g = c.ctx.graph;
+    let p = c.p;
+    for (i, t) in g.tracks.iter().enumerate() {
+        c.measure(
+            "DFM-001",
+            "trace_width",
+            Site::new(&t.layer, Some(t.start)).feature(g, Feature::Track(i)),
+            t.width_nm as f64,
+            p.min_trace_width_nm,
+            p.recommended_trace_width_nm,
+        );
+    }
+    for z in &g.zones {
+        if let Some(w) = z.min_thickness_nm {
+            let mut site = Site::new(&z.layer, z.outline.first().and_then(|r| r.first().copied()));
+            site.keys.push(z.id.clone());
+            site.line = z.source_line;
+            site.nets.extend(z.net.iter().cloned());
+            c.measure(
+                "DFM-001",
+                "zone_min_thickness",
+                site,
+                w as f64,
+                p.min_trace_width_nm,
+                p.recommended_trace_width_nm,
+            );
+        }
+    }
+    if ["DFM-003", "DFM-004", "DFM-006"]
+        .iter()
+        .any(|id| c.enabled(id))
+    {
+        holes(c)
+    }
+    if c.enabled("DFM-005") {
+        edges_to_copper(c)
+    }
+}
+
+fn holes(c: &mut Check<'_, '_>) {
+    let g = c.ctx.graph;
+    let p = c.p;
+    let index = c.ctx.spatial;
+    let flashed: BTreeSet<_> = index
+        .surfaces
+        .iter()
+        .filter(|s| matches!(s.feature, Feature::Pad(_) | Feature::Via(_)))
+        .map(|s| (s.feature, s.layer.as_str()))
+        .collect();
+    for &f in &index.drill_features {
+        let Some((axis, r)) = drill(g, f) else {
+            continue;
+        };
+        let center = boardproof_ir::geometry::interpolate(axis.a, axis.b, 0.5);
+        let (plated, kind, layers, strip) = match f {
+            Feature::Pad(i) => {
+                let pad = &g.pads[i];
+                (
+                    pad.plated,
+                    if pad.plated { "pth_pad" } else { "npth_pad" },
+                    &pad.layers,
+                    pad.remove_unused_layers,
+                )
+            }
+            Feature::Via(i) => (
+                true,
+                "via",
+                &g.vias[i].layers,
+                g.vias[i].remove_unused_layers,
+            ),
+            _ => continue,
+        };
+        let slot = axis.a != axis.b;
+        let (min, rec) = match (plated, slot) {
+            (true, true) => (
+                p.min_slot_width_nm.max(p.min_pth_drill_nm),
+                p.recommended_pth_drill_nm,
+            ),
+            (true, false) => (p.min_pth_drill_nm, p.recommended_pth_drill_nm),
+            (false, true) => (p.min_npth_slot_width_nm.max(p.min_npth_drill_nm), None),
+            (false, false) => (p.min_npth_drill_nm, None),
+        };
+        let site = || Site::new("Drill", Some(center)).feature(g, f);
+        c.measure(
+            "DFM-003",
+            if slot { "slot_width" } else { kind },
+            site(),
+            r * 2.0,
+            min,
+            rec,
+        );
+        if plated && c.enabled("DFM-004") {
+            for layer in layers {
+                if strip && !flashed.contains(&(f, layer.as_str())) {
+                    continue;
+                }
+                let (ring, min, rec) = match f {
+                    Feature::Pad(i) => {
+                        let Some(shape) = land(&g.pads[i], layer) else {
+                            continue;
+                        };
+                        (
+                            shape.ring(axis, r),
+                            p.min_pth_annular_ring_nm,
+                            p.recommended_pth_annular_ring_nm,
+                        )
+                    }
+                    Feature::Via(i) => {
+                        let v = &g.vias[i];
+                        (
+                            *v.layer_diameters.get(layer).unwrap_or(&v.diameter_nm) as f64 / 2.0
+                                - r,
+                            p.min_via_annular_ring_nm,
+                            p.recommended_via_annular_ring_nm,
+                        )
+                    }
+                    _ => unreachable!(),
+                };
+                if let Some(d) = c.measure(
+                    "DFM-004",
+                    kind,
+                    Site::new(layer, Some(center)).feature(g, f),
+                    ring - p.drill_toolsize_offset_nm as f64 / 2.0,
+                    min,
+                    rec,
+                ) {
+                    d.metrics
+                        .insert("feature_type".into(), MetricValue::Text(kind.into()));
+                    d.metrics.insert(
+                        "drill_toolsize_offset_mm".into(),
+                        MetricValue::Float(nm_to_mm(p.drill_toolsize_offset_nm)),
+                    );
+                }
+            }
+        }
+        if !c.enabled("DFM-006") {
+            continue;
+        }
+        let [lo, hi] = bounds(
+            [axis.a, axis.b],
+            (r.ceil() as i64)
+                .saturating_add(p.min_hole_to_hole_nm)
+                .saturating_add(5000),
+        )
+        .unwrap();
+        for other in index.drills_in_box(lo, hi).into_iter().filter(|&o| o > f) {
+            let Some((b, rb)) = drill(g, other) else {
+                continue;
+            };
+            let raw = axis.gap(b);
+            let nm = raw.nm - r - rb;
+            let gap = raw.inflate(r, rb);
+            let site = Site::new("Drill", Some(gap.midpoint()))
+                .feature(g, f)
+                .feature(g, other);
+            if let Some(d) = c.measure(
+                "DFM-006",
+                if nm <= 0.0 {
+                    "overlapping_drills"
+                } else {
+                    "hole_spacing"
+                },
+                site,
+                nm,
+                p.min_hole_to_hole_nm,
+                None,
+            ) {
+                if nm <= 0.0 {
+                    d.message
+                        .push_str(" Overlapping drill hits will break CNC drill bits.")
+                }
+                overlay(d, gap);
+            }
+        }
+    }
+}
+fn edges_to_copper(c: &mut Check<'_, '_>) {
+    let g = c.ctx.graph;
+    let limit = c.p.min_copper_to_edge_nm;
+    for (i, s) in c.ctx.spatial.surfaces.iter().enumerate() {
+        let Some(shape) = copper(g, s) else { continue };
+        let pad = if let Feature::Pad(i) = s.feature {
+            Some(&g.pads[i])
+        } else {
+            None
+        };
+        if pad.is_some_and(|p| {
+            c.ctx
+                .config
+                .components
+                .get(&g.footprints[p.footprint].reference)
+                .and_then(|cfg| cfg.edge_grounding_exempt)
+                == Some(true)
+        }) {
+            continue;
+        }
+        let [a, b] = s.search_box(limit.saturating_add(10_000));
+        let mut best = None::<Gap>;
+        let mut exempt = false;
+        for (x, y) in c.ctx.spatial.outline_edges(a, b) {
+            let edge = Curve::line(x, y);
+            let Some(gap) = shape.gap(&Shape::axis(edge, 0.0), limit) else {
+                continue;
+            };
+            if pad.is_some_and(|p| {
+                (p.plated && (p.castellated || edge.point_distance(p.center) <= 100.0))
+                    || (p.kind == "smd"
+                        && g.footprints[p.footprint].edge_connector
+                        && gap.nm <= 100.0)
+            }) {
+                exempt = true;
+                break;
+            }
+            best = Some(best.map_or(gap, |v| v.smaller(gap)));
+        }
+        if let Some(gap) = best.filter(|_| !exempt) {
+            if let Some(d) = c.measure(
+                "DFM-005",
+                "board_edge_clearance",
+                surface_site(Site::new(&s.layer, Some(gap.midpoint())), g, s, i),
+                gap.nm,
+                limit,
+                None,
+            ) {
+                overlay(d, gap)
+            }
+        }
+    }
+}
+
+pub(super) fn outline(c: &mut Check<'_, '_>) {
+    let o = &c.ctx.graph.board_outline;
+    let mut emit = |sub: &str, a: Option<P>, b: Option<P>, message: String| {
+        let mut site = Site::new("Edge.Cuts", a);
+        if let Some(end) = b {
+            site.keys.push(format!("{},{}", end.x, end.y))
+        }
+        let d = c.emit("DFM-012", sub, site, Severity::Error, message);
+        if let (Some(a), Some(b)) = (a, b) {
+            d.metrics
+                .insert("end_x_mm".into(), MetricValue::Float(nm_to_mm(b.x)));
+            d.metrics
+                .insert("end_y_mm".into(), MetricValue::Float(nm_to_mm(b.y)));
+            d.metrics
+                .insert("span_mm".into(), MetricValue::Float(distance(a, b) / 1e6));
+        }
+    };
+    if o.loops.is_empty() && o.open_edges.is_empty() {
+        emit(
+            "missing_outline",
+            None,
+            None,
+            "The board has no Edge.Cuts outline.".into(),
+        )
+    }
+    for chain in &o.open_edges {
+        if let (Some(&a), Some(&b)) = (chain.first(), chain.last()) {
+            emit(
+                "open_outline",
+                Some(a),
+                Some(b),
+                format!(
+                    "Open outline ends at ({}, {}) and ({}, {}) mm.",
+                    nm_to_mm(a.x),
+                    nm_to_mm(a.y),
+                    nm_to_mm(b.x),
+                    nm_to_mm(b.y)
+                ),
+            );
+        }
+    }
+    for &(a, b) in &o.duplicate_edges {
+        emit(
+            "duplicate_edge",
+            Some(a),
+            Some(b),
+            "Overlapping Edge.Cuts segments describe the same cut.".into(),
+        )
+    }
+    for &((a, b), (x, y)) in &o.intersections {
+        let at = Curve::line(a, b).gap(Curve::line(x, y)).midpoint();
+        emit(
+            "self_intersection",
+            Some(at),
+            None,
+            "Board outline segments intersect.".into(),
+        );
+    }
+}

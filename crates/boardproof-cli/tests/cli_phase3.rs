@@ -608,7 +608,7 @@ fn variant_selection_validates_and_uses_declared_spelling() {
             .arg(&project)
             .arg("--config")
             .arg(&config)
-            .args(["--format", "json"])
+            .args(["--format", "json", "--engines", "rp"])
             .args(args)
             .output()
             .unwrap()

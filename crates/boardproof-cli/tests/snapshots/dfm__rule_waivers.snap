@@ -1,0 +1,54 @@
+---
+source: crates/boardproof-cli/tests/dfm.rs
+expression: waivers
+---
+{
+  "DFM-001": {
+    "reason": "Accepted on the fabrication test coupon.",
+    "source": "config_file"
+  },
+  "DFM-002": {
+    "reason": "Accepted on the fabrication test coupon.",
+    "source": "config_file"
+  },
+  "DFM-003": {
+    "reason": "Accepted on the fabrication test coupon.",
+    "source": "config_file"
+  },
+  "DFM-004": {
+    "reason": "Accepted on the fabrication test coupon.",
+    "source": "config_file"
+  },
+  "DFM-005": {
+    "reason": "Accepted on the fabrication test coupon.",
+    "source": "config_file"
+  },
+  "DFM-006": {
+    "reason": "Accepted on the fabrication test coupon.",
+    "source": "config_file"
+  },
+  "DFM-007": {
+    "reason": "Accepted on the fabrication test coupon.",
+    "source": "config_file"
+  },
+  "DFM-008": {
+    "reason": "Accepted on the fabrication test coupon.",
+    "source": "config_file"
+  },
+  "DFM-009": {
+    "reason": "Accepted on the fabrication test coupon.",
+    "source": "config_file"
+  },
+  "DFM-010": {
+    "reason": "Accepted on the fabrication test coupon.",
+    "source": "config_file"
+  },
+  "DFM-011": {
+    "reason": "Accepted on the fabrication test coupon.",
+    "source": "config_file"
+  },
+  "DFM-012": {
+    "reason": "Accepted on the fabrication test coupon.",
+    "source": "config_file"
+  }
+}

@@ -1,0 +1,199 @@
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, path::Path, process::Command};
+const JLC: &str = "jlcpcb-2l-1oz";
+const MULTI: &str = "jlcpcb-2l-1oz,eurocircuits-2l-class6";
+
+fn run(
+    case: &str,
+    file: &str,
+    profiles: &str,
+    rules: &[u8],
+    threads: &str,
+    args: &[&str],
+) -> (i32, Vec<u8>) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/dfm")
+        .join(case);
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_boardproof"));
+    cmd.current_dir(dir)
+        .env("RAYON_NUM_THREADS", threads)
+        .args([
+            "check",
+            "--engines",
+            "dfm",
+            "--format",
+            "json",
+            "--fab-profile",
+            profiles,
+        ]);
+    if !rules.is_empty() {
+        let disabled = (1..=12)
+            .filter(|n| !rules.contains(n))
+            .map(|n| format!("DFM-{n:03}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        cmd.args(["--disable-rule", &disabled]);
+    }
+    let result = cmd
+        .args(args)
+        .arg(format!("{file}.kicad_pcb"))
+        .output()
+        .unwrap();
+    let code = result.status.code().unwrap();
+    assert!(
+        code <= 1,
+        "{case}: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    (code, result.stdout)
+}
+#[test]
+fn fabrication_and_assembly_fixtures() {
+    let mut summaries = BTreeMap::new();
+    let mut waivers = BTreeMap::new();
+    type Case = (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static [u8],
+        usize,
+    );
+    let cases: &[Case] = &[
+        (
+            "dfm001_jlcpcb_2oz_0_155mm_fail",
+            "board",
+            "jlcpcb-2l-2oz",
+            &[1],
+            3,
+        ),
+        (
+            "dfm002_pcbway_warn_and_nettie",
+            "board",
+            "pcbway-2l-1oz",
+            &[2],
+            1,
+        ),
+        ("dfm002_arc_within_5um_threshold", "board", JLC, &[2], 1),
+        ("dfm002_arc_within_5um_threshold", "clean", JLC, &[2], 0),
+        ("dfm002_zone_boundary", "board", JLC, &[2], 1),
+        ("dfm003_round_and_slotted_drills", "board", JLC, &[3], 3),
+        ("dfm004_jlcpcb_1oz_pth_0_16mm_fail", "board", JLC, &[4], 2),
+        ("dfm004_padstack_fcu_ok_bcu_fail", "board", JLC, &[4], 1),
+        ("dfm004_trapezoid_and_custom_anchor", "board", JLC, &[4], 2),
+        ("dfm004_eurocircuits_toolsize", "board", MULTI, &[4], 2),
+        ("dfm004_multifab_independent", "board", MULTI, &[4], 0),
+        ("dfm004_copper_offset_invar", "board", JLC, &[4, 6], 3),
+        ("dfm004_copper_offset_invar", "centered", JLC, &[4, 6], 1),
+        ("dfm005_edge_and_cutout", "board", JLC, &[5], 2),
+        ("dfm006_rotated_slot_vs_round", "board", JLC, &[6], 2),
+        ("dfm007_mask_dams", "board", JLC, &[7], 2),
+        ("dfm008_silkscreen", "board", JLC, &[8], 3),
+        ("dfm009_acute_junctions", "board", JLC, &[9], 1),
+        ("dfm010_0402_tombstone", "board", JLC, &[10], 1),
+        ("dfm010_0402_tombstone", "balanced", JLC, &[10], 0),
+        ("dfm011_via_in_pad", "board", JLC, &[11], 1),
+        ("dfm012_fp_rect_slot_and_bezier", "board", JLC, &[12], 0),
+        ("dfm012_fp_rect_slot_and_bezier", "broken", JLC, &[12], 3),
+        ("dfm005_edge_and_cutout", "near_curve", JLC, &[5], 1),
+        ("dfm005_edge_and_cutout", "clear_curve", JLC, &[5], 0),
+        ("dfm009_acute_junctions", "teardrop", JLC, &[9], 0),
+        ("dfm009_acute_junctions", "pad_entry", JLC, &[9], 1),
+        ("dfm010_0402_tombstone", "wide_trace", JLC, &[10], 1),
+        ("dfm011_via_in_pad", "numbered_thermal", JLC, &[11], 0),
+        ("clean", "board", JLC, &[], 0),
+    ];
+    for &(case, file, profiles, rules, count) in cases {
+        let serial = run(case, file, profiles, rules, "1", &[]);
+        assert_eq!(serial, run(case, file, profiles, rules, "8", &[]), "{case}");
+        let report: Value = serde_json::from_slice(&serial.1).unwrap();
+        let ds = report["diagnostics"].as_array().unwrap();
+        assert_eq!(ds.len(), count, "{case}/{file}: {ds:?}");
+        assert_eq!(
+            serial.0,
+            i32::from(ds.iter().any(|d| d["severity"] == "error"))
+        );
+        let mut rows = vec![];
+        for d in ds {
+            let m = &d["metrics"];
+            assert!(
+                m["fab_spec_revision"].is_string()
+                    && profiles.split(',').any(|s| m["fab_profile"] == s)
+            );
+            if d["rule_id"] == "DFM-002" {
+                assert_eq!(d["overlay_geometry"][0]["kind"], "polyline")
+            }
+            rows.push(json!([
+                d["rule_id"],
+                d["subtype"],
+                d["severity"],
+                d["location"]["scope"],
+                m["fab_profile"],
+                m["measured_mm"],
+                m["limit_mm"],
+                d["refs"],
+                d["nets"]
+            ]));
+        }
+        if count > 0 {
+            let (code, output) = run(
+                case,
+                file,
+                profiles,
+                rules,
+                "1",
+                &["--config", "../waived.toml"],
+            );
+            let waived: Value = serde_json::from_slice(&output).unwrap();
+            assert_eq!(code, 0);
+            assert_eq!(waived["diagnostics"], json!([]));
+            let ws = waived["waived_diagnostics"].as_array().unwrap();
+            assert_eq!(ws.len(), ds.len());
+            for (w, d) in ws.iter().zip(ds) {
+                assert_eq!(w["fingerprint"], d["fingerprint"]);
+                assert_eq!(w["waiver"]["source"], "config_file");
+                waivers
+                    .entry(w["rule_id"].as_str().unwrap().to_owned())
+                    .or_insert_with(|| w["waiver"].clone());
+            }
+        }
+        summaries.insert(format!("{case}/{file}"), rows);
+    }
+    insta::assert_json_snapshot!(summaries);
+    assert_eq!(waivers.len(), 12);
+    insta::assert_json_snapshot!("rule_waivers", waivers);
+}
+#[test]
+fn applicability_and_force_switch() {
+    let (_, data) = run(
+        "dfm004_padstack_fcu_ok_bcu_fail",
+        "stripped",
+        JLC,
+        &[4],
+        "1",
+        &["--force-fab-profile"],
+    );
+    let stripped: Value = serde_json::from_slice(&data).unwrap();
+    assert_eq!(stripped["diagnostics"], json!([]));
+    let findings = |args: &[&str], profiles: &str| {
+        let (_, data) = run("profile_applicability", "board", profiles, &[], "2", args);
+        let report: Value = serde_json::from_slice(&data).unwrap();
+        report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["subtype"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        findings(&[], JLC),
+        ["missing_outline", "copper_weight", "layer_count"]
+    );
+    assert_eq!(
+        findings(&["--force-fab-profile"], JLC),
+        ["trace_width", "missing_outline", "copper_weight"]
+    );
+    assert_eq!(
+        findings(&["--config", "custom.toml"], "local-4l"),
+        ["missing_outline"]
+    );
+}

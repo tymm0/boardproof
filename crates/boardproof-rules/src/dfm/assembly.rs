@@ -1,0 +1,542 @@
+use super::geometry::Curve;
+use super::shape::{Shape, bounds, drill, land};
+use super::*;
+use boardproof_ir::{
+    Surface,
+    geometry::{Region, distance, edges, orient},
+};
+use rstar::{
+    AABB, RTree,
+    primitives::{GeomWithData, Rectangle},
+};
+use std::collections::BTreeSet;
+
+type Entry = GeomWithData<Rectangle<[f64; 2]>, usize>;
+pub(super) struct MaskIndex(BTreeMap<String, RTree<Entry>>);
+fn xy(p: P) -> [f64; 2] {
+    [p.x as f64, p.y as f64]
+}
+impl MaskIndex {
+    pub fn new(g: &DesignGraph) -> Self {
+        let mut layers = BTreeMap::<String, Vec<_>>::new();
+        for (i, p) in g.pads.iter().enumerate() {
+            for (side, r) in &p.mask_openings {
+                if let Some([a, b]) = bounds(r.iter().flatten().copied(), 0) {
+                    layers
+                        .entry(side.clone())
+                        .or_default()
+                        .push(GeomWithData::new(Rectangle::from_corners(xy(a), xy(b)), i));
+                }
+            }
+        }
+        Self(
+            layers
+                .into_iter()
+                .map(|(s, v)| (s, RTree::bulk_load(v)))
+                .collect(),
+        )
+    }
+    fn near(&self, side: &str, r: &Region, limit: i64) -> Vec<usize> {
+        let Some(([a, b], tree)) = bounds(r.iter().flatten().copied(), limit).zip(self.0.get(side))
+        else {
+            return vec![];
+        };
+        let mut ids: Vec<_> = tree
+            .locate_in_envelope_intersecting(&AABB::from_corners(xy(a), xy(b)))
+            .map(|e| e.data)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+}
+pub(super) fn run(c: &mut Check<'_, '_>, mask: &MaskIndex, fab: bool) {
+    if fab && c.enabled("DFM-007") {
+        mask_dams(c, mask)
+    }
+    if fab && c.enabled("DFM-011") {
+        via_in_pad(c)
+    }
+    if c.enabled("DFM-008") {
+        silk(c, mask)
+    }
+    if c.enabled("DFM-009") {
+        junctions(c)
+    }
+    if c.enabled("DFM-010") {
+        passives(c)
+    }
+    if c.enabled("DFM-012") {
+        fabrication::outline(c)
+    }
+}
+fn mask_shape<'a>(pad: &'a boardproof_ir::Pad, side: &str) -> Shape<'a> {
+    let layer = if side == "F.Mask" { "F.Cu" } else { "B.Cu" };
+    if let Some(mut shape) = land(pad, layer) {
+        let radius = shape.radius + pad.mask_margin_nm as f64;
+        if radius >= 0.0 {
+            shape.radius = radius;
+            return shape;
+        }
+    }
+    Shape::region(&pad.mask_openings[side])
+}
+fn mask_dams(c: &mut Check<'_, '_>, index: &MaskIndex) {
+    let g = c.ctx.graph;
+    let limit = c.p.min_solder_mask_dam_nm;
+    let flag = c
+        .ctx
+        .config
+        .rules
+        .get("DFM-007")
+        .and_then(|r| r.flag_ganged_mask)
+        .unwrap_or(false);
+    for (i, p) in g.pads.iter().enumerate() {
+        for (side, opening) in &p.mask_openings {
+            for j in index
+                .near(side, opening, limit.saturating_add(10_000))
+                .into_iter()
+                .filter(|&j| j > i)
+            {
+                let q = &g.pads[j];
+                if p.net.is_some() && p.net == q.net {
+                    continue;
+                }
+                let Some(gap) = mask_shape(p, side).gap(&mask_shape(q, side), limit) else {
+                    continue;
+                };
+                let ganged = gap.nm == 0.0
+                    && p.footprint == q.footprint
+                    && distance(p.center, q.center) <= 400_000.0;
+                let site = Site::new(side, Some(gap.midpoint()))
+                    .feature(g, Feature::Pad(i))
+                    .feature(g, Feature::Pad(j));
+                if let Some(d) = c.measure(
+                    "DFM-007",
+                    if ganged { "ganged_mask" } else { "mask_dam" },
+                    site,
+                    gap.nm,
+                    limit,
+                    None,
+                ) {
+                    if ganged && !flag {
+                        d.severity = Severity::Info;
+                        d.message.push_str(" Fine-pitch pads share a mask opening.")
+                    }
+                    overlay(d, gap)
+                }
+            }
+        }
+    }
+}
+fn silk(c: &mut Check<'_, '_>, index: &MaskIndex) {
+    let g = c.ctx.graph;
+    let p = c.p;
+    for (i, s) in g.silkscreen.iter().enumerate() {
+        let anchor = s.anchor.or_else(|| s.ink.first()?.first().copied());
+        let site = |at| {
+            let mut site = Site::new(&s.layer, at);
+            site.line = s.source_line;
+            site.keys.push(format!("silk-{i}"));
+            if let Some(k) = s.footprint {
+                site.refs.push(g.footprints[k].reference.clone())
+            }
+            site
+        };
+        if s.stroke_width_nm > 0 || s.text.is_none() {
+            c.measure(
+                "DFM-008",
+                "stroke_width",
+                site(anchor),
+                s.stroke_width_nm as f64,
+                p.min_silkscreen_stroke_nm,
+                None,
+            );
+        }
+        if let Some(h) = s.text_height_nm {
+            c.measure(
+                "DFM-008",
+                "text_height",
+                site(anchor),
+                h as f64,
+                p.min_silkscreen_text_height_nm,
+                None,
+            );
+        }
+        let side = if s.layer == "F.SilkS" {
+            "F.Mask"
+        } else {
+            "B.Mask"
+        };
+        for j in index.near(
+            side,
+            &s.ink,
+            p.min_silkscreen_to_pad_nm.saturating_add(5000),
+        ) {
+            let pad = &g.pads[j];
+            if let Some(gap) =
+                Shape::region(&s.ink).gap(&mask_shape(pad, side), p.min_silkscreen_to_pad_nm)
+            {
+                if let Some(d) = c.measure(
+                    "DFM-008",
+                    "silk_to_pad",
+                    site(Some(gap.midpoint())).feature(g, Feature::Pad(j)),
+                    gap.nm,
+                    p.min_silkscreen_to_pad_nm,
+                    None,
+                ) {
+                    if s.estimated_text_bounds {
+                        d.confidence = Confidence::Medium
+                    }
+                    overlay(d, gap)
+                }
+            }
+        }
+    }
+}
+fn angle(a: P, at: P, b: P) -> f64 {
+    let dot = (a.x - at.x) as f64 * (b.x - at.x) as f64 + (a.y - at.y) as f64 * (b.y - at.y) as f64;
+    libm::atan2((orient(at, a, b) as f64).abs(), dot).to_degrees()
+}
+fn junctions(c: &mut Check<'_, '_>) {
+    let g = c.ctx.graph;
+    let limit = c
+        .ctx
+        .config
+        .rules
+        .get("DFM-009")
+        .and_then(|r| r.min_angle_deg)
+        .unwrap_or(60.0);
+    let mut teardrops = BTreeMap::<&str, Vec<_>>::new();
+    for zone in g.zones.iter().filter(|z| z.teardrop_type.is_some()) {
+        for contour in zone
+            .polygons
+            .iter()
+            .map(|p| &p.boundary)
+            .chain(zone.outline.iter().filter(|_| zone.polygons.is_empty()))
+        {
+            if let Some([a, b]) = bounds(contour.iter().copied(), 0) {
+                teardrops
+                    .entry(&zone.layer)
+                    .or_default()
+                    .push(GeomWithData::new(
+                        Rectangle::from_corners(xy(a), xy(b)),
+                        (zone.net.as_deref(), contour),
+                    ));
+            }
+        }
+    }
+    let teardrops: BTreeMap<_, _> = teardrops
+        .into_iter()
+        .map(|(l, v)| (l, RTree::bulk_load(v)))
+        .collect();
+    let mut seen = BTreeSet::new();
+    for (i, t) in g
+        .tracks
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.mid.is_none() && t.net.is_some() && t.start != t.end)
+    {
+        for (at, away) in [(t.start, t.end), (t.end, t.start)] {
+            if teardrops.get(t.layer.as_str()).is_some_and(|tree| {
+                tree.locate_in_envelope_intersecting(&AABB::from_point(xy(at)))
+                    .any(|e| {
+                        e.data.0 == t.net.as_deref()
+                            && boardproof_ir::geometry::contains(std::slice::from_ref(e.data.1), at)
+                    })
+            }) {
+                continue;
+            }
+            let ids = c.ctx.spatial.query(&t.layer, std::iter::once(at));
+            if ids.iter().any(|&j| {
+                let s = &c.ctx.spatial.surfaces[j];
+                s.net == t.net
+                    && s.contains(at)
+                    && match s.feature {
+                        Feature::Pad(k) => g.pads[k].teardrops.as_ref().is_some_and(|v| v.enabled),
+                        Feature::Via(k) => g.vias[k].teardrops.as_ref().is_some_and(|v| v.enabled),
+                        _ => false,
+                    }
+            }) {
+                continue;
+            }
+            for j in ids {
+                let s = &c.ctx.spatial.surfaces[j];
+                if s.net != t.net {
+                    continue;
+                }
+                let (sub, degrees) = match s.feature {
+                    Feature::Track(k) if k != i => {
+                        let u = &g.tracks[k];
+                        if u.mid.is_some() || Curve::line(u.start, u.end).point_distance(at) > 1.0 {
+                            continue;
+                        }
+                        let Some(theta) = [u.start, u.end]
+                            .into_iter()
+                            .filter(|q| *q != at)
+                            .map(|q| angle(away, at, q))
+                            .min_by(f64::total_cmp)
+                        else {
+                            continue;
+                        };
+                        ("acute_junction", theta)
+                    }
+                    Feature::Pad(k) => {
+                        let pad = &g.pads[k];
+                        if pad.geometry_on(&t.layer).is_none_or(|v| v.shape != "rect")
+                            || !s.contains(at)
+                            || s.contains(away)
+                        {
+                            continue;
+                        }
+                        let Some(poly) = pad.copper_on(&t.layer) else {
+                            continue;
+                        };
+                        let theta = poly
+                            .iter()
+                            .flat_map(|r| edges(r))
+                            .filter(|&(a, b)| Curve::line(at, away).gap(Curve::line(a, b)).nm < 1.0)
+                            .map(|(a, b)| {
+                                let v = P::new(at.x + b.x - a.x, at.y + b.y - a.y);
+                                let theta = angle(away, at, v);
+                                theta.min(180.0 - theta)
+                            })
+                            .min_by(f64::total_cmp);
+                        let Some(theta) = theta else { continue };
+                        ("acute_pad_entry", theta)
+                    }
+                    _ => continue,
+                };
+                let f = Feature::Track(i);
+                if degrees <= 1e-8
+                    || degrees + 1e-8 >= limit
+                    || !seen.insert((at, f.min(s.feature), f.max(s.feature)))
+                {
+                    continue;
+                }
+                let site = Site::new(&t.layer, Some(at))
+                    .feature(g, f)
+                    .feature(g, s.feature);
+                let d = c.emit(
+                    "DFM-009",
+                    sub,
+                    site,
+                    Severity::Warning,
+                    format!("Copper meets at {degrees:.2} degrees, below {limit} degrees."),
+                );
+                d.metrics.insert(
+                    "angle_deg".into(),
+                    MetricValue::Float((degrees * 1000.0).round() / 1000.0),
+                );
+            }
+        }
+    }
+}
+fn nearby_mass(c: &Check<'_, '_>, s: &Surface) -> (bool, i64) {
+    let mut wide = 0;
+    let mut solid = false;
+    let g = c.ctx.graph;
+    let Feature::Pad(k) = s.feature else {
+        return (false, 0);
+    };
+    let pad = &g.pads[k];
+    let center = pad.center;
+    let [lo, hi] = bounds([center], 1_500_000).unwrap();
+    for j in c.ctx.spatial.query(&s.layer, [lo, hi].into_iter()) {
+        let b = &c.ctx.spatial.surfaces[j];
+        if b.net != s.net || s.net.is_none() {
+            continue;
+        }
+        match b.feature {
+            Feature::Track(i) if s.touches(b) => wide = wide.max(g.tracks[i].width_nm),
+            Feature::Island | Feature::Floating
+                if !matches!(pad.zone_connect, Some(0 | 1)) && s.touches(b) =>
+            {
+                // A pad with thermal spokes has voids immediately outside the land. A solid
+                // connection surrounds the land on all sides in the saved fill.
+                let [a, z] = s.search_box(50_000);
+                solid |= matches!(pad.zone_connect, Some(2 | 3))
+                    || [a, z, P::new(a.x, z.y), P::new(z.x, a.y)]
+                        .into_iter()
+                        .all(|p| b.contains(p));
+            }
+            _ => {}
+        }
+    }
+    (solid, wide)
+}
+fn passives(c: &mut Check<'_, '_>) {
+    let g = c.ctx.graph;
+    let cfg = c.ctx.config.rules.get("DFM-010");
+    let span = cfg.and_then(|r| r.max_package_span_mm).unwrap_or(2.4) * 1e6;
+    let ratio = cfg.and_then(|r| r.max_copper_width_ratio).unwrap_or(3.0);
+    let mut pads = BTreeMap::<usize, Vec<usize>>::new();
+    for (i, p) in g.pads.iter().enumerate() {
+        pads.entry(p.footprint).or_default().push(i)
+    }
+    let surfaces: BTreeMap<_, _> = c
+        .ctx
+        .spatial
+        .surfaces
+        .iter()
+        .filter_map(|s| {
+            if let Feature::Pad(i) = s.feature {
+                Some(((i, s.layer.as_str()), s))
+            } else {
+                None
+            }
+        })
+        .collect();
+    let unfitted: BTreeSet<_> = g
+        .components
+        .iter()
+        .filter(|part| !part.fitted)
+        .filter_map(|part| part.footprint)
+        .collect();
+    for (owner, ids) in pads {
+        if unfitted.contains(&owner) {
+            continue;
+        }
+        let fp = &g.footprints[owner];
+        let prefix = fp.reference.trim_end_matches(|c: char| c.is_ascii_digit());
+        let &[a, b] = ids.as_slice() else { continue };
+        if !matches!(prefix, "R" | "C" | "L" | "FB")
+            || [a, b].iter().any(|&i| g.pads[i].kind != "smd")
+        {
+            continue;
+        }
+        for layer in ["F.Cu", "B.Cu"] {
+            let Some((&s, &t)) = surfaces.get(&(a, layer)).zip(surfaces.get(&(b, layer))) else {
+                continue;
+            };
+            let (p, q) = (g.pads[a].center, g.pads[b].center);
+            let len = distance(p, q);
+            if len == 0.0 {
+                continue;
+            }
+            let mut range = (f64::INFINITY, f64::NEG_INFINITY);
+            for v in s.region.iter().chain(&t.region).flatten() {
+                let d = ((v.x - p.x) as f64 * (q.x - p.x) as f64
+                    + (v.y - p.y) as f64 * (q.y - p.y) as f64)
+                    / len;
+                range = (range.0.min(d), range.1.max(d))
+            }
+            if range.1 - range.0 > span {
+                continue;
+            }
+            let masses = [nearby_mass(c, s), nearby_mass(c, t)];
+            for (heavy, light) in [(masses[0], masses[1]), (masses[1], masses[0])] {
+                if !light.0
+                    && (1..=300_000).contains(&light.1)
+                    && (heavy.0 || (heavy.1 >= 800_000 && heavy.1 as f64 > ratio * light.1 as f64))
+                {
+                    let site = Site::new(layer, Some(p))
+                        .feature(g, Feature::Pad(a))
+                        .feature(g, Feature::Pad(b));
+                    let d = c.emit(
+                        "DFM-010",
+                        "thermal_asymmetry",
+                        site,
+                        Severity::Warning,
+                        format!(
+                            "{} has a copper heat sink opposite a {} mm trace.",
+                            fp.reference,
+                            nm_to_mm(light.1)
+                        ),
+                    );
+                    d.metrics
+                        .insert("solid_pour".into(), MetricValue::Bool(heavy.0));
+                    d.metrics.insert(
+                        "thin_trace_mm".into(),
+                        MetricValue::Float(nm_to_mm(light.1)),
+                    );
+                }
+            }
+        }
+    }
+}
+fn via_in_pad(c: &mut Check<'_, '_>) {
+    if c.p.allow_via_in_pad {
+        return;
+    }
+    let g = c.ctx.graph;
+    let threshold = c
+        .ctx
+        .config
+        .rules
+        .get("DFM-011")
+        .and_then(|r| r.exempt_thermal_pad_min_area_mm2)
+        .unwrap_or(4.0);
+    let mut pin_field = BTreeMap::<usize, (P, P, usize)>::new();
+    for pad in g
+        .pads
+        .iter()
+        .filter(|p| p.kind == "smd" && g.footprints[p.footprint].reference.starts_with('U'))
+    {
+        let (lo, hi, count) = pin_field
+            .entry(pad.footprint)
+            .or_insert((pad.center, pad.center, 0));
+        lo.x = lo.x.min(pad.center.x);
+        lo.y = lo.y.min(pad.center.y);
+        hi.x = hi.x.max(pad.center.x);
+        hi.y = hi.y.max(pad.center.y);
+        *count += 1;
+    }
+    for (k, v) in g.vias.iter().enumerate() {
+        let (axis, r) = drill(g, Feature::Via(k)).unwrap();
+        let search = bounds([v.center], r.ceil() as i64 + 5000).unwrap();
+        for l in &v.layers {
+            for j in c.ctx.spatial.query(l, search.into_iter()) {
+                let s = &c.ctx.spatial.surfaces[j];
+                let Feature::Pad(i) = s.feature else { continue };
+                let pad = &g.pads[i];
+                if pad.kind != "smd" {
+                    continue;
+                }
+                let named = matches!(
+                    pad.number.to_ascii_uppercase().as_str(),
+                    "EP" | "EPAD" | "THERMAL" | "DAP"
+                );
+                let central = pin_field
+                    .get(&pad.footprint)
+                    .is_some_and(|&(lo, hi, count)| {
+                        count >= 5
+                            && lo.x < pad.center.x
+                            && pad.center.x < hi.x
+                            && lo.y < pad.center.y
+                            && pad.center.y < hi.y
+                            && s.contains(boardproof_ir::geometry::interpolate(lo, hi, 0.5))
+                    });
+                if named || pad.thermal_pad || central {
+                    let area: i128 = s
+                        .region
+                        .iter()
+                        .flat_map(|r| edges(r))
+                        .map(|(p, q)| {
+                            i128::from(p.x) * i128::from(q.y) - i128::from(p.y) * i128::from(q.x)
+                        })
+                        .sum();
+                    if area.abs() as f64 >= threshold * 2e12 {
+                        continue;
+                    }
+                }
+                let Some(shape) = land(pad, l) else { continue };
+                if shape
+                    .gap(&Shape::axis(axis, r), 0)
+                    .is_some_and(|gap| gap.nm == 0.0)
+                {
+                    let site = Site::new(l, Some(v.center))
+                        .feature(g, Feature::Via(k))
+                        .feature(g, Feature::Pad(i));
+                    let message = "A via drill overlaps an SMD land. Use a dog-bone breakout or specify filled and capped vias.";
+                    c.emit(
+                        "DFM-011",
+                        "via_in_pad",
+                        site,
+                        Severity::Warning,
+                        message.into(),
+                    );
+                }
+            }
+        }
+    }
+}

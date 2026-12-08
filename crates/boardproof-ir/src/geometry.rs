@@ -109,9 +109,6 @@ pub fn place(p: P, origin: P, degrees: f64) -> P {
     )
 }
 
-fn circular_points(cx: f64, cy: f64, r: f64, start: f64, sweep: f64) -> Ring {
-    circular_points_with_error(cx, cy, r, start, sweep, MAX_ARC_CHORD_ERR_NM)
-}
 fn circular_points_with_error(
     cx: f64,
     cy: f64,
@@ -122,7 +119,7 @@ fn circular_points_with_error(
 ) -> Ring {
     // Leave one nm for rounding both coordinates. atan/sqrt is stable for
     // shallow arcs where subtracting the sagitta from the radius loses bits.
-    let h = (error_nm - 1) as f64;
+    let h = (error_nm.clamp(2, MAX_ARC_CHORD_ERR_NM) - 1) as f64;
     let step = (4.0 * libm::asin(libm::sqrt((h / (2.0 * r)).min(1.0)))).min(PI / 4.0);
     let count = (libm::ceil(sweep.abs() / step) as usize).max(1);
     (0..=count)
@@ -137,10 +134,15 @@ fn circular_points_with_error(
 }
 
 pub fn circle(center: P, r: f64) -> Ring {
+    circle_with_error(center, r, MAX_ARC_CHORD_ERR_NM)
+}
+
+pub fn circle_with_error(center: P, r: f64, error_nm: i64) -> Ring {
     if r <= 0.0 {
         return vec![];
     }
-    let mut ring = circular_points(center.x as f64, center.y as f64, r, 0.0, -TAU);
+    let mut ring =
+        circular_points_with_error(center.x as f64, center.y as f64, r, 0.0, -TAU, error_nm);
     ring.pop();
     ring
 }
@@ -207,28 +209,36 @@ pub fn arc_with_error(start: P, mid: P, end: P, error_nm: i64) -> Result<Ring, &
 }
 
 pub fn capsule(a: P, b: P, r: f64) -> Ring {
+    capsule_with_error(a, b, r, MAX_ARC_CHORD_ERR_NM)
+}
+fn capsule_with_error(a: P, b: P, r: f64, error_nm: i64) -> Ring {
     if a == b {
-        return circle(a, r);
+        return circle_with_error(a, r, error_nm);
     }
     let angle = libm::atan2(b.y as f64 - a.y as f64, b.x as f64 - a.x as f64);
-    let mut ring = circular_points(a.x as f64, a.y as f64, r, angle - PI / 2.0, -PI);
-    ring.extend(circular_points(
+    let mut ring =
+        circular_points_with_error(a.x as f64, a.y as f64, r, angle - PI / 2.0, -PI, error_nm);
+    ring.extend(circular_points_with_error(
         b.x as f64,
         b.y as f64,
         r,
         angle + PI / 2.0,
         -PI,
+        error_nm,
     ));
     ring
 }
 
 pub fn stroke(path: &[P], width: i64) -> Result<Region, &'static str> {
+    stroke_with_error(path, width, MAX_ARC_CHORD_ERR_NM)
+}
+pub fn stroke_with_error(path: &[P], width: i64, error_nm: i64) -> Result<Region, &'static str> {
     if !(0..=i64::from(i32::MAX)).contains(&width) {
         return Err("stroke width exceeds integer clipping range");
     }
     let parts: Region = path
         .windows(2)
-        .map(|p| capsule(p[0], p[1], width as f64 / 2.0))
+        .map(|p| capsule_with_error(p[0], p[1], width as f64 / 2.0, error_nm))
         .collect();
     union(&parts)
 }

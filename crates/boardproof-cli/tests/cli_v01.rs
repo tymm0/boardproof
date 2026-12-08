@@ -7,7 +7,7 @@ fn boardproof_bin() -> Command {
 }
 
 #[test]
-fn check_json_succeeds_deterministically_on_existing_kicad_pcb() {
+fn check_json_reports_outline_and_profile_applicability_deterministically() {
     let pcb_path = "../../tests/fixtures/compat/v01_4l_no_stackup_skips_rp/board.kicad_pcb";
 
     let run1 = boardproof_bin()
@@ -21,8 +21,8 @@ fn check_json_succeeds_deterministically_on_existing_kicad_pcb() {
         .output()
         .expect("run boardproof 2");
 
-    assert_eq!(run1.status.code(), Some(0));
-    assert_eq!(run2.status.code(), Some(0));
+    assert_eq!(run1.status.code(), Some(1));
+    assert_eq!(run2.status.code(), Some(1));
     assert_eq!(run1.stdout, run2.stdout);
 
     let parsed: serde_json::Value =
@@ -30,8 +30,11 @@ fn check_json_succeeds_deterministically_on_existing_kicad_pcb() {
     assert_eq!(parsed["schema"], "boardproof.report.v1");
     assert_eq!(parsed["tool"]["name"], "boardproof");
     assert_eq!(parsed["tool"]["license"], "Apache-2.0");
-    assert_eq!(parsed["summary"]["status"], "pass");
-    assert_eq!(parsed["diagnostics"], serde_json::json!([]));
+    assert_eq!(parsed["summary"]["status"], "fail");
+    let diagnostics = parsed["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 2);
+    assert_eq!(diagnostics[0]["subtype"], "missing_outline");
+    assert_eq!(diagnostics[1]["subtype"], "layer_count");
     assert_eq!(parsed["project"]["copper_layers"], 4);
     assert_eq!(parsed["project"]["kicad_version_detected"], "9");
     assert_eq!(parsed["project"]["stackup_inferred"], true);

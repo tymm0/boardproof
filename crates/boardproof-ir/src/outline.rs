@@ -36,8 +36,10 @@ impl BoardOutline {
                 .filter(|e| e.data < i)
             {
                 let (c, d) = segments[item.data];
-                if (a == c && b == d) || (a == d && b == c) {
-                    self.duplicate_edges.push((a.min(b), a.max(b)));
+                let overlap_start = a.min(b).max(c.min(d));
+                let overlap_end = a.max(b).min(c.max(d));
+                if orient(a, b, c) == 0 && orient(a, b, d) == 0 && overlap_start < overlap_end {
+                    self.duplicate_edges.push((overlap_start, overlap_end));
                 } else if ![a, b].iter().any(|p| *p == c || *p == d) && segments_touch(a, b, c, d) {
                     self.intersections.push(((a, b), (c, d)));
                 }
