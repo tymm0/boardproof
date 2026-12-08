@@ -193,3 +193,32 @@ fn padstack_modes_select_only_their_active_pad_and_via_geometry() {
     assert_eq!(active.vias[0].layer_diameters["In2.Cu"], 700_000);
     assert!(!active.vias[0].layer_diameters.contains_key("In1.Cu"));
 }
+
+#[test]
+fn outline_stitch_uses_explicit_short_edges_and_rejects_two_vertex_loops() {
+    let edge = |s: &str, e: &str| {
+        format!(
+            "(gr_line (start {s}) (end {e}) (layer \"Edge.Cuts\") (stroke (width 0.05) (type default)))"
+        )
+    };
+    for (size, nm) in [("0.005", 5000), ("0.010", 10000)] {
+        let short = edge(&format!("0 {size}"), "0 0");
+        let source = BREAKOUT.replace("(end 0 0)", &format!("(end 0 {size})"));
+        for marker in ["(gr_text \"AB\"", "(footprint \"Fixture:CopperLanding\""] {
+            let board = source.replace(marker, &format!("{short}\n{marker}"));
+            let g = decode(&board, String::new()).unwrap();
+            assert!(g.board_outline.open_edges.is_empty());
+            assert!(
+                g.board_outline
+                    .loops
+                    .iter()
+                    .any(|r| r.contains(&PointNm::new(0, nm)))
+            );
+            assert_eq!(g.board_outline.regions[0].len(), 2);
+        }
+    }
+    let bad = format!("{} {} (gr_text", edge("2 2", "3 2"), edge("3 2", "2 2"));
+    let g = decode(&BREAKOUT.replace("(gr_text", &bad), String::new()).unwrap();
+    assert_eq!(g.board_outline.open_edges.len(), 1);
+    assert!(g.board_outline.loops.iter().all(|r| r.len() >= 3));
+}

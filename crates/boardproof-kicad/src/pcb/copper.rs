@@ -867,7 +867,17 @@ pub(super) fn decode(board: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGra
 // Index endpoints in snap-sized cells; visit at most nine neighboring buckets.
 fn stitch(outline: &mut BoardOutline) {
     const SNAP: i64 = boardproof_ir::ENDPOINT_SNAP_TOLERANCE_NM;
+    let snap_gap = |a: P, b: P| {
+        let dx = a.x.abs_diff(b.x);
+        let dy = a.y.abs_diff(b.y);
+        if dx > SNAP as u64 || dy > SNAP as u64 {
+            return None;
+        }
+        let squared = dx * dx + dy * dy;
+        (squared <= (SNAP * SNAP) as u64).then_some(squared)
+    };
     let mut paths = std::mem::take(&mut outline.open_edges);
+    paths.sort_unstable();
     let mut buckets = BTreeMap::<(i64, i64), Vec<(usize, bool, P)>>::new();
     for (id, path) in paths.iter().enumerate() {
         for (reverse, p) in [(false, path[0]), (true, *path.last().unwrap())] {
@@ -885,7 +895,8 @@ fn stitch(outline: &mut BoardOutline) {
         for _ in 0..2 {
             loop {
                 let end = *path.last().unwrap();
-                if distance(path[0], end) <= SNAP as f64 && path.len() >= 3 {
+                let closure = snap_gap(path[0], end).filter(|_| path.len() >= 3);
+                if closure == Some(0) {
                     break;
                 }
                 let (x, y) = (end.x.div_euclid(SNAP), end.y.div_euclid(SNAP));
@@ -895,26 +906,37 @@ fn stitch(outline: &mut BoardOutline) {
                         for &(id, reverse, p) in
                             buckets.get(&(x + dx, y + dy)).into_iter().flatten()
                         {
-                            if !paths[id].is_empty() && distance(end, p) <= SNAP as f64 {
-                                let key = (libm::round(distance(end, p)) as i64, id, reverse);
-                                best = Some(best.map_or(key, |v: (i64, usize, bool)| v.min(key)));
+                            if let Some(gap) = snap_gap(end, p).filter(|_| !paths[id].is_empty()) {
+                                let key = (gap, id, reverse);
+                                best = Some(best.map_or(key, |v: (u64, usize, bool)| v.min(key)));
                             }
                         }
                     }
                 }
-                let Some((_, id, reverse)) = best else { break };
+                let Some((gap, id, reverse)) = best else {
+                    break;
+                };
+                if closure.is_some_and(|distance| distance <= gap) {
+                    break;
+                }
                 let mut next = std::mem::take(&mut paths[id]);
                 if reverse {
                     next.reverse();
                 }
                 path.extend(next.into_iter().skip(1));
             }
-            if distance(path[0], *path.last().unwrap()) <= SNAP as f64 {
+            if path.len() >= 3 && snap_gap(path[0], *path.last().unwrap()).is_some() {
                 break;
             }
             path.reverse();
         }
-        if path.len() >= 3 && distance(path[0], *path.last().unwrap()) <= SNAP as f64 {
+        path.dedup();
+        if path.len() >= 4
+            && snap_gap(path[0], *path.last().unwrap()).is_some()
+            && path[2..path.len() - 1]
+                .iter()
+                .any(|&p| p != path[0] && p != path[1])
+        {
             path.pop();
             outline.loops.push(path);
         } else {
