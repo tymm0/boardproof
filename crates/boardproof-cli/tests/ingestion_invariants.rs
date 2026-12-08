@@ -278,7 +278,6 @@ fn splitting_each_track_on_a_split_plane_preserves_complete_diagnostics() {
 }
 
 #[test]
-#[ignore = "DFM-002 includes the pour surface index in the waiver fingerprint"]
 fn splitting_each_track_on_a_usb_breakout_preserves_complete_diagnostics() {
     assert_segmentation_invariance(BOARD, diagnostics);
 }

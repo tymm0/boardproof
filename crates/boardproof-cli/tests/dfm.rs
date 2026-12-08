@@ -291,3 +291,57 @@ fn applicability_and_force_switch() {
         ["missing_outline"]
     );
 }
+
+fn board_diagnostics(board: &str, profiles: &str, rules: &[u8], config: &str) -> Value {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("case.kicad_pcb"), board).unwrap();
+    std::fs::write(tmp.path().join("boardproof.toml"), config).unwrap();
+    let check = |threads| {
+        run(
+            tmp.path().to_str().unwrap(),
+            "case",
+            profiles,
+            rules,
+            threads,
+            &[],
+        )
+    };
+    let serial = check("1");
+    assert_eq!(serial, check("8"));
+    common::checked_report(&serial.1)
+}
+
+#[test]
+fn pour_spacing_waivers_survive_spatial_index_rebuilds() {
+    let native =
+        include_str!("../../../tests/fixtures/compat/kicad10_usb_breakout/board.kicad_pcb");
+    let before = board_diagnostics(native, JLC, &[2], "");
+    let target = before["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| {
+            d["kicad_uuids"].as_array().unwrap().iter().any(|id| {
+                before["project"]["zone_fill_states"]
+                    .get(id.as_str().unwrap())
+                    .is_some()
+            })
+        })
+        .unwrap();
+    let pin = format!(
+        "[[waivers]]\nrule='DFM-002'\nfingerprint='{}'\nreason='Reviewed USB pour clearance'",
+        target["fingerprint"].as_str().unwrap()
+    );
+    let extra = r#"(segment (start 100 100) (end 101 100) (width 0.2) (layer "F.Cu") (net "AUX"))"#;
+    let board = format!("{}{extra})", native.trim_end().strip_suffix(')').unwrap());
+    let after = board_diagnostics(&board, JLC, &[2], &pin);
+    assert_eq!(after["waived_diagnostics"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        after["waived_diagnostics"][0]["fingerprint"],
+        target["fingerprint"]
+    );
+    assert_eq!(
+        after["diagnostics"].as_array().unwrap().len() + 1,
+        before["diagnostics"].as_array().unwrap().len()
+    );
+}

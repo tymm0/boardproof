@@ -4,10 +4,19 @@ use super::*;
 use boardproof_ir::{Surface, geometry::distance};
 use std::collections::BTreeSet;
 
-fn surface_site<'a>(site: Site<'a>, g: &DesignGraph, s: &Surface, id: usize) -> Site<'a> {
-    let mut site = site.feature(g, s.feature);
+fn surface_site<'a>(site: Site<'a>, ctx: &AnalysisContext<'_>, s: &Surface, id: usize) -> Site<'a> {
+    let mut site = site.feature(ctx.graph, s.feature);
     if matches!(s.feature, Feature::Island | Feature::Floating) {
-        site.keys.push(format!("pour-{id}"));
+        // Source zone IDs survive a rebuild of the spatial index. Distinguish
+        // disconnected islands of the same zone even within one fingerprint bin.
+        for &z in &ctx.spatial.island_zones[&id] {
+            let zone = &ctx.graph.zones[z];
+            site.keys.push(format!("zone:{}", zone.id));
+            site.uuids.extend(zone.uuid.iter().cloned());
+        }
+        let [lo, hi] = s.search_box(0);
+        site.keys
+            .push(format!("island:{},{}-{},{}", lo.x, lo.y, hi.x, hi.y));
         site.nets.extend(s.net.iter().cloned());
     }
     site
@@ -111,8 +120,8 @@ pub(super) fn spacing(ctx: &AnalysisContext<'_>, out: &mut Vec<Diagnostic>) {
             };
             for &p in &profiles {
                 let site = surface_site(
-                    surface_site(Site::new(&a.layer, Some(gap.midpoint())), ctx.graph, a, i),
-                    ctx.graph,
+                    surface_site(Site::new(&a.layer, Some(gap.midpoint())), ctx, a, i),
+                    ctx,
                     b,
                     j,
                 );
@@ -350,7 +359,7 @@ fn edges_to_copper(c: &mut Check<'_, '_>) {
             if let Some(d) = c.measure(
                 "DFM-005",
                 "board_edge_clearance",
-                surface_site(Site::new(&s.layer, Some(gap.midpoint())), g, s, i),
+                surface_site(Site::new(&s.layer, Some(gap.midpoint())), c.ctx, s, i),
                 gap.nm,
                 limit,
                 None,
