@@ -617,6 +617,87 @@ fn safe_report_link_preserves_its_referent_and_null_accepts_reports() {
 }
 
 #[test]
+fn init_uses_schematic_and_board_nets_in_stable_order() {
+    let root = tempfile::tempdir().unwrap();
+    let board = fs::read(fixture_path("compat/kicad10_usb_breakout/board.kicad_pcb")).unwrap();
+    let sch = fs::read(fixture_path("compat/kicad10_power_stage/main.kicad_sch")).unwrap();
+    let init = |entry: &str| {
+        let result = boardproof_bin()
+            .current_dir(root.path())
+            .args(["init", entry, "--force"])
+            .output()
+            .unwrap();
+        assert_eq!(
+            result.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let src = fs::read_to_string(root.path().join("boardproof.toml")).unwrap();
+        boardproof_config::load_config_from_str("boardproof.toml", &src).unwrap();
+        src
+    };
+    fs::write(root.path().join("main.kicad_sch"), &sch).unwrap();
+    let from_sch = init("main.kicad_sch");
+    assert!(
+        from_sch.contains("GNDA")
+            && from_sch.contains("+3V3_ANA")
+            && from_sch.contains("12V_MOTOR")
+    );
+    fs::write(root.path().join("usb.kicad_pcb"), &board).unwrap();
+    assert!(init("usb.kicad_pcb").contains("USB_VBUS"));
+    fs::copy(
+        fixture_path("compat/v01_same_board_kicad9_vs_10/kicad10/board.kicad_pcb"),
+        root.path().join("data.kicad_pcb"),
+    )
+    .unwrap();
+    let from_board = init("data.kicad_pcb");
+    let parsed = boardproof_config::load_config_from_str("boardproof.toml", &from_board).unwrap();
+    assert!(
+        parsed
+            .return_path
+            .high_speed_nets
+            .iter()
+            .any(|n| n == "USB_DP")
+    );
+    fs::write(root.path().join("main.kicad_pcb"), &board).unwrap();
+    let both = init("main.kicad_pcb");
+    assert!(both.contains("GNDA") && both.contains("GND") && both.contains("+3V3_ANA"));
+    assert_eq!(both.matches("# [nets.\"USB_VBUS\"]").count(), 1);
+    assert_eq!(fs::read(root.path().join("main.kicad_sch")).unwrap(), sch);
+    assert_eq!(fs::read(root.path().join("main.kicad_pcb")).unwrap(), board);
+    // Reorder complete native schematic declarations in a fresh temporary project.
+    let reordered = tempfile::tempdir().unwrap();
+    let source = std::str::from_utf8(&sch).unwrap();
+    let doc = boardproof_sexpr::parse(source).unwrap();
+    let labels: Vec<_> = doc
+        .roots()
+        .next()
+        .unwrap()
+        .children()
+        .filter(|n| n.is_list("global_label"))
+        .collect();
+    assert!(labels.len() > 2);
+    let mut reversed = source.to_owned();
+    for (old, new) in labels.iter().zip(labels.iter().rev()).rev() {
+        let offset = old.span().offset;
+        reversed.replace_range(offset..offset + old.raw().len(), new.raw());
+    }
+    fs::write(reordered.path().join("main.kicad_sch"), reversed).unwrap();
+    fs::write(reordered.path().join("main.kicad_pcb"), board).unwrap();
+    let output = boardproof_bin()
+        .current_dir(reordered.path())
+        .args(["init", "main.kicad_pcb"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        fs::read(reordered.path().join("boardproof.toml")).unwrap(),
+        both.as_bytes()
+    );
+}
+
+#[test]
 fn bad_config_and_rule_filters_enforce_strict_exit_codes() {
     let tmp = TempDir::new("bad_cfg");
     let board = fixture_path("rp/rp001_usb_crosses_bcu_split/split.kicad_pcb");

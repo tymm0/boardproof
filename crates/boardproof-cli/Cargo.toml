@@ -20,6 +20,7 @@ clap.workspace = true
 miette.workspace = true
 same-file.workspace = true
 tempfile = "3"
+toml_write = "0.1"
 serde_json.workspace = true
 thiserror.workspace = true
 

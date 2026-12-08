@@ -315,6 +315,13 @@ pub fn run_schema<WOut: Write, WErr: Write>(stdout: &mut WOut, stderr: &mut WErr
     }
 }
 
+fn toml_string(value: &str) -> String {
+    use toml_write::ToTomlValue;
+    toml_write::TomlStringBuilder::new(value)
+        .as_basic()
+        .to_toml_value()
+}
+
 /// Execute `boardproof init [TARGET] [--force]`.
 pub fn run_init<WOut: Write, WErr: Write>(
     target: &Path,
@@ -365,48 +372,41 @@ pub fn run_init<WOut: Write, WErr: Write>(
         if graph.metadata.copper_layers > 0 {
             copper_layers = graph.metadata.copper_layers;
         }
-        let mut all_nets = BTreeSet::new();
-        for t in &graph.tracks {
-            if let Some(n) = &t.net {
-                all_nets.insert(n.clone());
-            }
-        }
-        for p in &graph.pads {
-            if let Some(n) = &p.net {
-                all_nets.insert(n.clone());
-            }
-        }
-        for z in &graph.zones {
-            if let Some(n) = &z.net {
-                all_nets.insert(n.clone());
-            }
-        }
-        for net in all_nets {
-            let short = net.rsplit('/').next().unwrap_or(&net).to_ascii_uppercase();
-            if matches!(
-                short.as_str(),
-                "GND" | "AGND" | "DGND" | "PGND" | "VSS" | "0V"
-            ) {
-                detected_ref_nets.insert(net);
-            } else if short.starts_with('+')
-                || short.contains("VBUS")
-                || short.contains("VBAT")
-                || short.contains("VCC")
-                || short.contains("VDD")
-                || short.contains("3V3")
-                || short.contains("5V")
-                || short.contains("12V")
-                || short == "VIN"
-            {
-                detected_power_nets.insert(net);
-            } else if short.contains("USB")
-                || short.contains("CLK")
-                || short.contains("SCK")
-                || short.contains("SPI")
-                || short.contains("XTAL")
-                || short.contains("CAN")
-            {
-                detected_hs_nets.insert(net);
+        use boardproof_kicad::NetRole;
+        for (name, net) in &graph.nets {
+            let short = name.rsplit('/').next().unwrap_or(name).to_ascii_uppercase();
+            match net.role {
+                NetRole::Ground => {
+                    detected_ref_nets.insert(name.clone());
+                }
+                NetRole::PowerRail => {
+                    detected_power_nets.insert(name.clone());
+                }
+                NetRole::Usb
+                | NetRole::UsbDp
+                | NetRole::UsbDm
+                | NetRole::UsbCc
+                | NetRole::Clock
+                | NetRole::Spi
+                | NetRole::HighSpeedGeneric => {
+                    detected_hs_nets.insert(name.clone());
+                }
+                // Keep the existing suggestions for board-specific rail names.
+                NetRole::Signal
+                    if short.starts_with('+')
+                        || ["VBUS", "VBAT", "VCC", "VDD", "3V3", "5V", "12V"]
+                            .iter()
+                            .any(|s| short.contains(s)) =>
+                {
+                    detected_power_nets.insert(name.clone());
+                }
+                _ if ["USB", "CLK", "SPI", "SCK", "XTAL", "CAN"]
+                    .iter()
+                    .any(|s| short.contains(s)) =>
+                {
+                    detected_hs_nets.insert(name.clone());
+                }
+                _ => {}
             }
         }
     }
@@ -422,7 +422,7 @@ pub fn run_init<WOut: Write, WErr: Write>(
 
     let _ = writeln!(content, "[project]");
     if let Some(entry) = detected_entry {
-        let _ = writeln!(content, "entry = {entry:?}");
+        let _ = writeln!(content, "entry = {}", toml_string(&entry));
     } else {
         let _ = writeln!(content, "# entry = \"hardware/controller.kicad_pro\"");
     }
@@ -453,13 +453,13 @@ pub fn run_init<WOut: Write, WErr: Write>(
     let _ = writeln!(content, "[return_path]");
     let _ = writeln!(content, "auto_detect_nets = true");
     if !detected_ref_nets.is_empty() {
-        let refs: Vec<String> = detected_ref_nets.iter().map(|n| format!("{n:?}")).collect();
+        let refs: Vec<String> = detected_ref_nets.iter().map(|n| toml_string(n)).collect();
         let _ = writeln!(content, "reference_nets = [{}]", refs.join(", "));
     } else {
         let _ = writeln!(content, "reference_nets = [\"GND\"]");
     }
     if !detected_hs_nets.is_empty() {
-        let hs: Vec<String> = detected_hs_nets.iter().map(|n| format!("{n:?}")).collect();
+        let hs: Vec<String> = detected_hs_nets.iter().map(|n| toml_string(n)).collect();
         let _ = writeln!(content, "high_speed_nets = [{}]", hs.join(", "));
     } else {
         let _ = writeln!(
@@ -476,7 +476,7 @@ pub fn run_init<WOut: Write, WErr: Write>(
             "# Detected power rails — uncomment and set current_a / max_voltage_v as needed:"
         );
         for net in &detected_power_nets {
-            let _ = writeln!(content, "# [nets.{net:?}]");
+            let _ = writeln!(content, "# [nets.{}]", toml_string(net));
             let _ = writeln!(content, "# role = \"power\"");
             let _ = writeln!(content, "# current_a = 1.0");
             let _ = writeln!(content, "# max_voltage_v = 5.0\n");
@@ -517,4 +517,30 @@ pub fn run_init<WOut: Write, WErr: Write>(
 
     let _ = writeln!(stdout, "Created {}", dest.display());
     exit_code::as_exit_code(exit_code::PASS)
+}
+
+#[cfg(test)]
+mod init_tests {
+    use super::*;
+    #[test]
+    fn toml_strings_round_trip_as_keys_and_values_on_one_line() {
+        for name in [
+            "a\"b",
+            "D\\P",
+            "USB_D+ µ",
+            "line\r\nbreak",
+            "a\0b",
+            "c\u{1b}\u{7f}",
+        ] {
+            let literal = toml_string(name);
+            assert!(!literal.contains(['\r', '\n']));
+            let src = format!(
+                "[project]\nentry={literal}\n[return_path]\nhigh_speed_nets=[{literal}]\n[nets.{literal}]\nrole='power'"
+            );
+            let cfg = boardproof_config::load_config_from_str("config", &src).unwrap();
+            assert_eq!(cfg.project.entry.as_deref(), Some(name));
+            assert_eq!(cfg.return_path.high_speed_nets, [name]);
+            assert!(cfg.nets.contains_key(name));
+        }
+    }
 }
