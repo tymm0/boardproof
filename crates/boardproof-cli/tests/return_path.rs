@@ -107,6 +107,58 @@ fn uncached_teardrop_preserves_reference_checks_and_ordinary_fill_warnings() {
 }
 
 #[test]
+fn detour_budget_boundaries_are_inclusive() {
+    let board = include_str!("../../../tests/fixtures/rp/rp002_long_slot_detour/board.kicad_pcb");
+    for (limit, count) in [("14.0", 0), ("13.999999", 1)] {
+        let r = board_report(
+            board,
+            &format!("[return_path]\nmax_detour_length_mm = {limit}\nmax_loop_area_mm2 = 12.0"),
+            1,
+        );
+        assert_eq!(
+            r["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|d| d["rule_id"] == "RP-002")
+                .count(),
+            count
+        );
+    }
+}
+
+#[test]
+fn unresolved_detour_retains_only_the_proven_length_bound() {
+    let native =
+        include_str!("../../../tests/fixtures/rp/rp002_exceeds_search_bound/board.kicad_pcb");
+    // A grounded finger reaches into the search window. The midpoint cut alone
+    // cannot certify the long route to the far bank.
+    let board = native.replace(
+        "(xy 14 25) (xy 16 25)",
+        "(xy 14 25) (xy 14.9 25) (xy 14.9 1) (xy 15.1 1) (xy 15.1 25) (xy 16 25)",
+    );
+    for (limit, severity) in [(1, "warning"), (2, "info")] {
+        let r = board_report(
+            &board,
+            &format!("[return_path]\nmax_detour_length_mm = {limit}.0"),
+            1,
+        );
+        let d = r["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["rule_id"] == "RP-002")
+            .unwrap();
+        assert_eq!(d["subtype"], "unresolved");
+        assert_eq!(d["severity"], severity);
+        assert_eq!(d["metrics"]["return_detour_min_mm"], 2.);
+        assert!(d["metrics"].get("return_detour_mm").is_none());
+        assert!(d["metrics"].get("loop_area_mm2").is_none());
+        assert!(d["overlay_geometry"].as_array().unwrap().is_empty());
+    }
+}
+
+#[test]
 fn a_one_nanometer_gap_between_ground_islands_is_disconnected() {
     let native =
         include_str!("../../../tests/fixtures/rp/rp001_agnd_dgnd_domain_split/domains.kicad_pcb");

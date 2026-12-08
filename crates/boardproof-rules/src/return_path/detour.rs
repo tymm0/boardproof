@@ -37,6 +37,13 @@ impl Ord for Visit {
     }
 }
 
+enum Detour {
+    Exact(f64, Ring),
+    Disconnected,
+    BeyondBound,
+    Unresolved { lower_nm: f64 },
+}
+
 struct Search<'a> {
     index: &'a SpatialIndex,
     refs: &'a References,
@@ -178,15 +185,61 @@ impl Search<'_> {
         layers
     }
 
+    // Every length-bounded path lies inside the circle of radius bound/2
+    // about the midpoint. A cut separating its endpoints across that circle
+    // must meet reference copper on at least one layer, including a barrel.
+    fn empty_midpoint_cut(&self, start: Node, goal: Node, bound: i64) -> bool {
+        let mid = interpolate(start.at, goal.at, 0.5);
+        let r = bound / 2 + 2; // Round outward for half-nm midpoints.
+        let (a, b) = if start.at.x.min(goal.at.x) < mid.x && mid.x < start.at.x.max(goal.at.x) {
+            (
+                P::new(mid.x, mid.y.saturating_sub(r)),
+                P::new(mid.x, mid.y.saturating_add(r)),
+            )
+        } else if start.at.y.min(goal.at.y) < mid.y && mid.y < start.at.y.max(goal.at.y) {
+            (
+                P::new(mid.x.saturating_sub(r), mid.y),
+                P::new(mid.x.saturating_add(r), mid.y),
+            )
+        } else {
+            return false;
+        };
+        ["F.Cu", "B.Cu"].iter().all(|layer| {
+            self.index
+                .query(layer, [a, b].into_iter())
+                .into_iter()
+                .all(|id| {
+                    if self.refs.component[id] != self.refs.component[start.surface] {
+                        return true;
+                    }
+                    let s = &self.index.surfaces[id];
+                    !s.contains(a) && s.edges_in_box(a, b).is_empty()
+                })
+        })
+    }
+
     fn shortest(
         &mut self,
         ctx: &AnalysisContext<'_>,
         start: Node,
         goal: Node,
         bound: i64,
-    ) -> Option<(f64, Ring)> {
+    ) -> Detour {
+        if self.refs.component[start.surface] != self.refs.component[goal.surface] {
+            return Detour::Disconnected;
+        }
+        let snap = |node: Node| {
+            self.index.surfaces[node.surface]
+                .covered_anchor(node.at, None)
+                .map(|at| Node { at, ..node })
+        };
+        let (Some(start), Some(goal)) = (snap(start), snap(goal)) else {
+            return Detour::Unresolved {
+                lower_nm: (distance(start.at, goal.at) - 3.).max(0.),
+            };
+        };
         if distance(start.at, goal.at) > bound as f64 {
-            return None;
+            return Detour::BeyondBound;
         }
         let candidates = self.candidates(start, goal, bound);
         let mut heap = BinaryHeap::from([Visit {
@@ -209,7 +262,7 @@ impl Search<'_> {
                 }
                 path.reverse();
                 path.dedup();
-                return Some((cost, path));
+                return Detour::Exact(cost, path);
             }
             let mut visit = |next: Node, length: f64| {
                 let total = cost + length;
@@ -247,7 +300,13 @@ impl Search<'_> {
                 }
             }
         }
-        None
+        if self.empty_midpoint_cut(start, goal, bound) {
+            Detour::BeyondBound
+        } else {
+            Detour::Unresolved {
+                lower_nm: distance(start.at, goal.at),
+            }
+        }
     }
 }
 fn plated(ctx: &AnalysisContext<'_>, s: &Surface) -> bool {
@@ -266,11 +325,6 @@ fn on_barrel(ctx: &AnalysisContext<'_>, s: &Surface, point: P) -> bool {
         }
         _ => false,
     }
-}
-// A fractional centerline/boundary intersection is stored on the 1 nm grid.
-// Choose the nearest covered grid neighbor if rounding placed it across the edge.
-fn anchor(s: &Surface, p: P) -> P {
-    s.covered_anchor(p, None).unwrap_or(p)
 }
 fn intersection(a: P, b: P, c: P, d: P) -> Option<P> {
     let (u, v) = (orient(c, d, a), orient(c, d, b));
@@ -308,25 +362,19 @@ pub(super) fn findings(
             };
             let pieces = &route.parts[crossing.range.clone()];
             let start = Node {
-                at: anchor(&ctx.spatial.surfaces[entry], pieces[0].a),
+                at: pieces[0].a,
                 surface: entry,
             };
             let goal = Node {
-                at: anchor(&ctx.spatial.surfaces[exit], pieces.last().unwrap().b),
+                at: pieces.last().unwrap().b,
                 surface: exit,
             };
-            let disconnected = refs.component[entry] != refs.component[exit];
-            let path = if disconnected {
-                None
-            } else {
-                search.shortest(ctx, start, goal, cfg.max_detour_search_nm)
-            };
-            let status = if disconnected {
-                "disconnected"
-            } else if path.is_some() {
-                "exact"
-            } else {
-                "exceeds_search_bound"
+            let outcome = search.shortest(ctx, start, goal, cfg.max_detour_search_nm);
+            let status = match outcome {
+                Detour::Disconnected => "disconnected",
+                Detour::Exact(..) => "exact",
+                Detour::BeyondBound => "exceeds_search_bound",
+                Detour::Unresolved { .. } => "unresolved",
             };
             let mut d = diagnostic(
                 ctx,
@@ -345,9 +393,9 @@ pub(super) fn findings(
                 .insert("detour_status".into(), MetricValue::Text(status.into()));
             d.metrics.insert(
                 "islands_disconnected".into(),
-                MetricValue::Bool(disconnected),
+                MetricValue::Bool(matches!(outcome, Detour::Disconnected)),
             );
-            if let Some((length, points)) = path {
+            if let Detour::Exact(length, points) = outcome {
                 let mut ring = points.clone();
                 ring.extend(pieces.iter().rev().map(|p| p.a));
                 let area = loop_area(&ring);
@@ -384,10 +432,22 @@ pub(super) fn findings(
                     route.route.net,
                     length / 1e6
                 );
-            } else if disconnected {
+            } else if matches!(outcome, Detour::Disconnected) {
                 d.severity = Severity::Error;
                 d.message = format!(
                     "The reference regions on either side of {} have no physical connection.",
+                    route.route.net
+                );
+            } else if let Detour::Unresolved { lower_nm } = outcome {
+                if lower_nm <= cfg.max_detour_length_nm as f64 {
+                    d.severity = Severity::Info;
+                }
+                d.confidence = Confidence::Medium;
+                let lower = lower_nm / 1e6;
+                d.metrics
+                    .insert("return_detour_min_mm".into(), MetricValue::Float(lower));
+                d.message = format!(
+                    "The ground return for {} is at least {lower:.3} mm. Its full length is unresolved.",
                     route.route.net
                 );
             } else {
