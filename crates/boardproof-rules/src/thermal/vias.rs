@@ -24,8 +24,7 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network) -> Vec<Diagnostic> {
     }
     let mut spans = BTreeMap::new();
     let mut groups = BTreeMap::<[usize; 2], BTreeSet<usize>>::new();
-    let mut edges = vec![];
-    let mut clusters = vec![];
+    let mut transitions = vec![];
     for link in &net.links {
         let mut pair = link.ends.map(|i| regions.find(i));
         pair.sort_unstable();
@@ -35,13 +34,23 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network) -> Vec<Diagnostic> {
                 groups.entry(pair).or_default().insert(via);
             }
             Part::PlatedPad => {
-                edges.push(pair);
-                clusters.push(vec![])
+                transitions.push(pair);
             }
             _ => {}
         }
     }
-    for (pair, mut remaining) in groups {
+    // Identify cuts in the electrical region graph before measuring any barrels.
+    // A terminal-free auxiliary plane demands no transition, even if multiple
+    // geographically separate stitches join it to the rail.
+    let plated = transitions.len();
+    transitions.extend(groups.keys().copied());
+    let demand = topology::modes(&counts, &transitions);
+    let mut measured = vec![];
+    for ((pair, mut remaining), &mode) in groups.into_iter().zip(&demand[plated..]) {
+        if pair[0] == pair[1] || mode == Mode::Tap {
+            continue;
+        }
+        let mut clusters = vec![];
         while let Some(seed) = remaining.pop_first() {
             let mut cluster = vec![seed];
             let center = g.vias[seed].center;
@@ -65,16 +74,17 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network) -> Vec<Diagnostic> {
                     }
                 }
             }
-            edges.push(pair);
             clusters.push(cluster);
         }
+        let mode = if clusters.len() == 1 {
+            mode
+        } else {
+            Mode::Bound
+        };
+        measured.extend(clusters.into_iter().map(|cluster| (cluster, mode, pair)));
     }
-    let modes = topology::modes(&counts, &edges);
     let mut out = vec![];
-    for ((cluster, mode), pair) in clusters.into_iter().zip(modes).zip(edges) {
-        if mode == Mode::Tap || cluster.is_empty() {
-            continue;
-        }
+    for (cluster, mode, pair) in measured {
         let plating = c.ctx.config.default_via_plating_um;
         let capacities = cluster.iter().map(|&i| {
             physics::capacity(

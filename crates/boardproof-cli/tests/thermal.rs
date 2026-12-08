@@ -362,6 +362,49 @@ const COINCIDENT: &str =
     include_str!("../../../tests/fixtures/thm/thm002_coincident_pour/coincident.kicad_pcb");
 
 #[test]
+fn via_demand_distinguishes_stitching_from_branch_and_series_transitions() {
+    let board = include_str!(
+        "../../../tests/fixtures/thm/thm004_series_down_and_back_vias/board.kicad_pcb"
+    );
+    let cfg = "[nets.RAIL_3A]\ncurrent_a=8";
+    let run = |pcb: &str| board_report(pcb, "THM-004", cfg)["diagnostics"].clone();
+    let series = run(board);
+    assert_eq!(series.as_array().unwrap().len(), 2);
+    assert!(
+        series
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|d| d["severity"] == "error")
+    );
+    let bridge = r#"(segment (start 0 0) (end 2 0) (width 1) (layer "F.Cu") (net "RAIL_3A"))"#;
+    let plane = r#"(zone (net "RAIL_3A") (layer "B.Cu") (fill yes)
+       (polygon (pts (xy -1 -1) (xy 3 -1) (xy 3 1) (xy -1 1)))
+       (filled_polygon (layer "B.Cu") (pts (xy -1 -1) (xy 3 -1) (xy 3 1) (xy -1 1))))"#;
+    let load = r#"(footprint "Package_SO:SOIC" (layer "B.Cu") (at 1 0) (property "Reference" "U8")
+       (pad "1" smd rect (at 0 0) (size 0.6 0.6) (layers "B.Cu") (net "RAIL_3A") (pinfunction "VDD")))"#;
+    let auxiliary = format!(
+        "{} {bridge} {plane}",
+        board.trim_end().strip_suffix(')').unwrap()
+    );
+    assert_eq!(run(&format!("{auxiliary})")), json!([]));
+    assert_eq!(
+        run(&format!("{auxiliary} {})", load.replace("VDD", "VSENSE"))),
+        json!([])
+    );
+    let active = format!("{auxiliary} {load})");
+    let side = run(&active);
+    assert_eq!(side.as_array().unwrap().len(), 1);
+    assert_eq!(side[0]["subtype"], "upper_bound");
+    assert_eq!(side[0]["metrics"]["via_count"], 2);
+    let required = run(&active.replace(
+        r#"(property "Reference" "U1")"#,
+        r#"(property "Reference" "U1") (attr dnp)"#,
+    ));
+    assert_eq!(required[0]["subtype"], "series_established");
+}
+
+#[test]
 fn a_local_pour_preserves_proven_drop_and_only_unresolved_budgets_get_an_advisory() {
     let wide = include_str!("../../../tests/fixtures/thm/thm002_coincident_pour/wider.kicad_pcb");
     let local = |from: usize| wide.replace("(xy 0 ", &format!("(xy {from} "));
