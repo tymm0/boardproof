@@ -58,6 +58,9 @@ impl BoardStats {
 /// Errors returned while serializing reports.
 #[derive(Debug, Error)]
 pub enum ReportError {
+    /// SARIF results must identify a reporting descriptor.
+    #[error("missing reporting descriptor for {0}")]
+    MissingRule(String),
     /// JSON serialization failure.
     #[error("failed to serialize JSON report: {0}")]
     Json(#[from] serde_json::Error),

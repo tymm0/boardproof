@@ -43,7 +43,8 @@ expression: sarif
             "x_mm": 42.3,
             "y_mm": 18.75
           },
-          "ruleId": "RP-001"
+          "ruleId": "RP-001",
+          "ruleIndex": 1
         },
         {
           "level": "warning",
@@ -82,6 +83,7 @@ expression: sarif
             "y_mm": 24.0
           },
           "ruleId": "DFM-011",
+          "ruleIndex": 0,
           "suppressions": [
             {
               "justification": "Thermal pad GND vias intentionally placed under QFN-32 center pad.",

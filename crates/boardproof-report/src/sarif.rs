@@ -71,7 +71,9 @@ fn artifact_uri(path: &str) -> String {
     use std::fmt::Write;
     let mut uri = String::with_capacity(path.len());
     for b in path.bytes() {
-        if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
+        if b == b'\\' {
+            uri.push('/');
+        } else if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
             uri.push(char::from(b));
         } else {
             write!(uri, "%{b:02X}").expect("writing to a String");
@@ -80,13 +82,13 @@ fn artifact_uri(path: &str) -> String {
     uri
 }
 
-fn build_sarif_result(diag: &Diagnostic) -> SarifResult {
+fn build_sarif_result(diag: &Diagnostic, rule_index: i64) -> SarifResult {
     let artifact = ArtifactLocation::builder()
         .uri(artifact_uri(&diag.location.file))
         .build();
 
     // Only attach `region` when `location.line` is `Some(line)`. Omit cleanly when `None`.
-    let physical_location = match diag.location.line {
+    let physical_location = match diag.location.line.filter(|line| *line > 0) {
         Some(line) => PhysicalLocation::builder()
             .artifact_location(artifact)
             .region(Region::builder().start_line(i64::from(line)).build())
@@ -163,6 +165,7 @@ fn build_sarif_result(diag: &Diagnostic) -> SarifResult {
 
     let base = SarifResult::builder()
         .rule_id(diag.rule_id.clone())
+        .rule_index(rule_index)
         .level(severity_to_sarif_level(diag.severity))
         .message(Message::builder().text(message_text).build())
         .locations(vec![location])
@@ -200,6 +203,12 @@ pub fn render_sarif(
         }
     }
 
+    let indices: BTreeMap<_, _> = rules_by_id
+        .keys()
+        .enumerate()
+        .map(|(index, id)| (id.as_str(), index as i64))
+        .collect();
+
     let rules: Vec<ReportingDescriptor> = rules_by_id
         .values()
         .map(build_reporting_descriptor)
@@ -218,8 +227,13 @@ pub fn render_sarif(
         .diagnostics
         .iter()
         .chain(report.waived_diagnostics.iter())
-        .map(build_sarif_result)
-        .collect();
+        .map(|d| {
+            indices
+                .get(d.rule_id.as_str())
+                .map(|idx| build_sarif_result(d, *idx))
+                .ok_or_else(|| ReportError::MissingRule(d.rule_id.clone()))
+        })
+        .collect::<Result<_, _>>()?;
 
     let run = Run::builder().tool(tool).results(results).build();
 

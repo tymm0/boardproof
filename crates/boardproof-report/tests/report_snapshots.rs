@@ -139,6 +139,58 @@ fn complete_diagnostics_keep_exact_primary_and_related_coordinates() {
 }
 
 #[test]
+fn sarif_indices_and_source_regions_resolve_for_active_and_waived_findings() {
+    let mut report = golden_report();
+    let mut meta = report.diagnostics[0].clone();
+    meta.rule_id = "DFM-PROFILE".into();
+    meta.location.file = "usb boards\\A#%µ.kicad_pcb".into();
+    meta.location.line = Some(0);
+    report.diagnostics.push(meta);
+    let mut audit = report.diagnostics[0].clone();
+    audit.rule_id = "WAIVER-UNUSED".into();
+    audit.location.line = Some(1);
+    report.diagnostics.push(audit);
+    let mut rules = vec![
+        find_rule_descriptor("RP-001").unwrap(),
+        find_rule_descriptor("DFM-011").unwrap(),
+    ];
+    let rendered = render_sarif(&report, &rules).unwrap();
+    rules.reverse();
+    assert_eq!(rendered, render_sarif(&report, &rules).unwrap());
+    let sarif: serde_json::Value = serde_json::from_str(&rendered).unwrap();
+    let run = &sarif["runs"][0];
+    for (result, d) in run["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(report.diagnostics.iter().chain(&report.waived_diagnostics))
+    {
+        let index = result["ruleIndex"].as_u64().unwrap() as usize;
+        assert_eq!(run["tool"]["driver"]["rules"][index]["id"], d.rule_id);
+        assert_eq!(result["ruleId"], d.rule_id);
+        assert_eq!(
+            result["partialFingerprints"]["primaryLocationLineHash"],
+            d.fingerprint
+        );
+        assert_eq!(result.get("suppressions").is_some(), d.waiver.is_some());
+        let loc = &result["locations"][0]["physicalLocation"];
+        if let Some(line) = d.location.line.filter(|l| *l > 0) {
+            assert_eq!(loc["region"]["startLine"], line);
+        } else {
+            assert!(loc.get("region").is_none());
+        }
+        if d.rule_id == "DFM-PROFILE" {
+            assert_eq!(
+                loc["artifactLocation"]["uri"],
+                "usb%20boards/A%23%25%C2%B5.kicad_pcb"
+            );
+        }
+    }
+    report.diagnostics[0].rule_id = "UNKNOWN-001".into();
+    assert!(render_sarif(&report, &[]).is_err());
+}
+
+#[test]
 fn metric_tokens_round_trip_exactly() {
     use MetricValue::*;
     for value in [
