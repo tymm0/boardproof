@@ -299,7 +299,14 @@ fn native_board(items: &str) -> String {
 }
 
 fn board_report(board: &str, rule: &str, config: &str) -> Value {
+    design_report(board, None, rule, config)
+}
+
+fn design_report(board: &str, schematic: Option<&str>, rule: &str, config: &str) -> Value {
     let tmp = tempfile::tempdir().unwrap();
+    if let Some(sch) = schematic {
+        std::fs::write(tmp.path().join("case.kicad_sch"), sch).unwrap();
+    }
     std::fs::write(tmp.path().join("case.kicad_pcb"), board).unwrap();
     std::fs::write(tmp.path().join("boardproof.toml"), config).unwrap();
     let run = |threads| check(tmp.path().to_str().unwrap(), "case", rule, None, threads);
@@ -344,6 +351,44 @@ fn battery_source_evidence_and_source_overrides() {
         if source == "J7" {
             let r = board_report(&board, "THM-001", cfg);
             assert_eq!(r["diagnostics"][0]["subtype"], "series_established");
+        }
+    }
+}
+
+#[test]
+fn linked_shunt_value_precedes_the_land_pattern_value() {
+    let native = include_str!(
+        "../../../tests/fixtures/dfm/dfm010_0402_tombstone/native_connections.kicad_pcb"
+    );
+    let sch = include_str!("../../../tests/fixtures/ee/ee003_usbc_independent_cc/main.kicad_sch");
+    let connector = r#"(footprint "Connector:Power" (layer "F.Cu") (at 8.32 5) (property "Reference" "J7")
+        (pad "1" smd rect (at 0 0) (size 0.5 0.5) (layers "F.Cu") (net "SIG1")))"#;
+    for (pcb, schematic, count) in [
+        ("10k", Some("0.05"), 1),
+        ("0.05", Some("10k"), 0),
+        ("0.05", None, 1),
+        ("10k", None, 0),
+        ("0.05", Some("unspecified"), 1),
+    ] {
+        let board = format!(
+            "{}{connector})",
+            native.trim_end().strip_suffix(')').unwrap()
+        )
+        .replace(
+            r#"(property "Value" "22""#,
+            &format!(r#"(property "Value" "{pcb}""#),
+        );
+        let linked = schematic.map(|v| sch.replace("5.1k", v));
+        let report = design_report(
+            &board,
+            linked.as_deref(),
+            "THM-001",
+            "[nets.SIG1]\ncurrent_a=2\nsource_refs=['J7']",
+        );
+        let ds = report["diagnostics"].as_array().unwrap();
+        assert_eq!(ds.len(), count, "{pcb} {schematic:?}");
+        if count == 1 {
+            assert_eq!(ds[0]["subtype"], "series_established");
         }
     }
 }

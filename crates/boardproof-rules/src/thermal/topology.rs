@@ -99,23 +99,15 @@ impl<'a> Terminals<'a> {
         }
         let passive_tap = match role {
             // A low-ohmic shunt, fuse resistor or series load can carry rail current.
-            Role::Resistor => {
-                linked
-                    .and_then(|(c, _)| c.value.resistance_ohm)
-                    .is_some_and(|r| r >= 1000.0)
-                    || fp
-                        .properties
-                        .get("Value")
-                        .and_then(|v| {
-                            boardproof_ir::EngineeringValue::parse(
-                                v,
-                                Role::Resistor,
-                                &fp.properties,
-                            )
+            Role::Resistor => linked
+                .and_then(|(c, _)| c.value.resistance_ohm)
+                .or_else(|| {
+                    fp.properties.get("Value").and_then(|v| {
+                        boardproof_ir::EngineeringValue::parse(v, Role::Resistor, &fp.properties)
                             .resistance_ohm
-                        })
-                        .is_some_and(|r| r >= 1000.0)
-            }
+                    })
+                })
+                .is_some_and(|r| r >= 1000.0),
             Role::TestPoint | Role::Capacitor | Role::MountingHole => true,
             _ => false,
         };
