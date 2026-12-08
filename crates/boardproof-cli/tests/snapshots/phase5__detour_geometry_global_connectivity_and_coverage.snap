@@ -57,7 +57,7 @@ expression: cases
         "covered_length_mm": 10.0,
         "min_coverage_pct": 80.0,
         "net": "CLK",
-        "primary_ref_net": "DGND",
+        "primary_ref_net": "GND",
         "total_length_mm": 22.0
       },
       3,
@@ -89,7 +89,7 @@ expression: cases
         "covered_length_mm": 10.0,
         "min_coverage_pct": 80.0,
         "net": "CLK",
-        "primary_ref_net": "DGND",
+        "primary_ref_net": "GND",
         "total_length_mm": 22.0
       },
       3,

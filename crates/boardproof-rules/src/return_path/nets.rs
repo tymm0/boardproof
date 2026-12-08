@@ -99,20 +99,20 @@ pub(super) fn coverage(ctx: &AnalysisContext<'_>, projected: &[Projected<'_>]) -
     }
     let mut out = vec![];
     for (net, routes) in by_net {
-        if routes.iter().any(|r| r.skipped) {
-            continue;
-        }
         let mut total = 0.;
+        let mut unknown = 0.;
         let mut covered = BTreeMap::<&str, f64>::new();
-        let mut anchor = None;
-        for piece in routes.iter().flat_map(|r| &r.parts) {
-            total += piece.length;
-            if let Some(id) = piece.reference {
-                if let Some(name) = ctx.spatial.surfaces[id].net.as_deref() {
-                    *covered.entry(name).or_default() += piece.length;
+        for route in &routes {
+            for p in &route.parts {
+                total += p.length;
+                if route.skipped {
+                    unknown += p.length;
+                } else if let Some(net) = p
+                    .reference
+                    .and_then(|i| ctx.spatial.surfaces[i].net.as_deref())
+                {
+                    *covered.entry(net).or_default() += p.length;
                 }
-            } else if anchor.is_none() {
-                anchor = Some(piece);
             }
         }
         if total == 0.0 || total < min_length * 1e6 {
@@ -126,15 +126,29 @@ pub(super) fn coverage(ctx: &AnalysisContext<'_>, projected: &[Projected<'_>]) -
             .or_else(|| {
                 covered
                     .iter()
-                    .max_by(|(a, x), (b, y)| x.total_cmp(y).then_with(|| b.cmp(a)))
+                    .max_by(|(a, x), (b, y)| {
+                        x.total_cmp(y)
+                            .then_with(|| (**a == "GND").cmp(&(**b == "GND")))
+                            .then_with(|| b.cmp(a))
+                    })
                     .map(|(&n, _)| n)
             });
         let length = primary.and_then(|n| covered.get(n)).copied().unwrap_or(0.);
-        let pct = 100.0 * length / total;
+        let pct = 100.0 * (length + unknown) / total;
         if pct >= cfg.min_coverage_pct {
             continue;
         }
-        let sample = anchor.unwrap_or_else(|| routes.iter().flat_map(|r| &r.parts).next().unwrap());
+        let Some(sample) = routes
+            .iter()
+            .filter(|r| !r.skipped)
+            .flat_map(|r| &r.parts)
+            .find(|p| {
+                p.reference
+                    .is_none_or(|i| ctx.spatial.surfaces[i].net.as_deref() != primary)
+            })
+        else {
+            continue;
+        };
         let track = &ctx.graph.tracks[sample.track];
         let mut d = diagnostic(
             ctx,
@@ -165,6 +179,29 @@ pub(super) fn coverage(ctx: &AnalysisContext<'_>, projected: &[Projected<'_>]) -
                 MetricValue::Float(cfg.min_coverage_pct),
             ),
         ]);
+        if unknown > 0. {
+            d.message = format!(
+                "{net} has at most {pct:.1}% primary reference coverage, including all unresolved copper (minimum {:.1}%).",
+                cfg.min_coverage_pct
+            );
+            d.metrics.remove("coverage_pct");
+            d.metrics.remove("covered_length_mm");
+            if ctx
+                .config
+                .nets
+                .get(net)
+                .and_then(|n| n.primary_ref_net.as_ref())
+                .is_none()
+            {
+                d.metrics.remove("primary_ref_net");
+            }
+            d.metrics
+                .insert("coverage_upper_bound_pct".into(), MetricValue::Float(pct));
+            d.metrics.insert(
+                "unknown_length_mm".into(),
+                MetricValue::Float(unknown / 1e6),
+            );
+        }
         out.push(d);
     }
     out

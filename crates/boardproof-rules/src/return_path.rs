@@ -823,28 +823,38 @@ fn project<'a>(
     } else {
         "F.Cu"
     };
-    if skipped.contains(layer) {
-        return Projected {
-            route,
-            parts: vec![],
-            crossings: vec![],
-            edge: None,
-            skipped: true,
-        };
-    }
+    let skipped = skipped.contains(layer);
     let mut parts = vec![];
     let mut taps = Vec::new();
     let mut offset = 0.;
     for &(i, reverse) in &route.tracks {
         let first = parts.len();
         let line = &ctx.spatial.centerlines[i];
+        let mut append = |a: P, b: P| {
+            if skipped {
+                if a != b {
+                    parts.push(Piece {
+                        a,
+                        b,
+                        track: i,
+                        length: distance(a, b),
+                        reference: None,
+                        slot: false,
+                        trace: false,
+                        floating: false,
+                    });
+                }
+            } else {
+                chord(ctx, refs, layer, a, b, i, &mut parts);
+            }
+        };
         if reverse {
-            for p in line.windows(2).rev() {
-                chord(ctx, refs, layer, p[1], p[0], i, &mut parts);
+            for w in line.windows(2).rev() {
+                append(w[1], w[0]);
             }
         } else {
-            for p in line.windows(2) {
-                chord(ctx, refs, layer, p[0], p[1], i, &mut parts);
+            for w in line.windows(2) {
+                append(w[0], w[1]);
             }
         }
 
@@ -878,12 +888,21 @@ fn project<'a>(
             parts,
             crossings: vec![],
             edge: None,
-            skipped: false,
+            skipped,
         };
     }
     let closed = parts.first().map(|p| p.a) == parts.last().map(|p| p.b);
     let margin = ctx.config.return_path.pad_escape_margin_nm as f64;
     let mut parts = outside_escapes(parts, taps, offset, margin, closed);
+    if skipped {
+        return Projected {
+            route,
+            parts,
+            crossings: vec![],
+            edge: None,
+            skipped,
+        };
+    }
     if closed && parts.first().map(|p| p.a) == parts.last().map(|p| p.b) {
         if let Some(anchor) = parts.iter().position(|p| p.reference.is_some()) {
             parts.rotate_left(anchor);

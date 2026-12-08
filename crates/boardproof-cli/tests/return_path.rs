@@ -107,6 +107,71 @@ fn uncached_teardrop_preserves_reference_checks_and_ordinary_fill_warnings() {
 }
 
 #[test]
+fn primary_reference_uses_length_then_ground_name_and_respects_configuration() {
+    let native =
+        include_str!("../../../tests/fixtures/rp/rp001_agnd_dgnd_domain_split/domains.kicad_pcb")
+            .replace("DGND", "GND");
+    let config = "[rules.\"RP-003\"]\nmin_net_length_mm = 1.0";
+    for (end, extra, expected) in [
+        ("9", "", "GND"),
+        ("8", "", "AGND"),
+        ("8", "\n[nets.USB_DP]\nprimary_ref_net = \"GND\"", "GND"),
+    ] {
+        let board = native.replace("(end 9 0)", &format!("(end {end} 0)"));
+        let r = board_report(&board, &format!("{config}{extra}"), 1);
+        let d = r["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["subtype"] == "insufficient_coverage")
+            .unwrap();
+        assert_eq!(d["metrics"]["primary_ref_net"], expected);
+    }
+}
+
+#[test]
+fn reference_coverage_uses_exact_lengths_or_a_proven_upper_bound() {
+    let template =
+        include_str!("../../../tests/fixtures/rp/rp001_boundary_interior_end_unref/edge.kicad_pcb");
+    let template = template.replace("(start 1 2.95) (end 9 2.95)", "(start 0 0) (end 20 0)");
+    let config = "[rules.\"RP-001\"]\nenabled=false";
+    for (end, count) in [("16", 0), ("15.999999", 1)] {
+        let board = template.replace("(xy 10 ", &format!("(xy {end} "));
+        let r = board_report(&board, config, 0);
+        assert_eq!(r["diagnostics"].as_array().unwrap().len(), count);
+        if count > 0 {
+            assert_eq!(
+                r["diagnostics"][0]["metrics"]["covered_length_mm"],
+                15.999999
+            );
+        }
+    }
+    let change = r#"(via (at 18 0) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net "USB_DP"))
+    (segment (start 18 0) (end 20 0) (width 0.2) (layer "B.Cu") (net "USB_DP"))
+    (zone (net "GND") (layer "F.Cu") (polygon (pts (xy 17 -1) (xy 21 -1) (xy 21 1) (xy 17 1)))))"#;
+    let mixed = template.replace("(end 20 0)", "(end 18 0)");
+    let mixed = format!("{}{change}", mixed.trim_end().strip_suffix(')').unwrap());
+    for (end, expected) in [("10", Some(60.0)), ("14", None)] {
+        let board = mixed.replace("(xy 10 ", &format!("(xy {end} "));
+        let r = board_report(&board, config, 0);
+        let d = r["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["subtype"] == "insufficient_coverage");
+        assert_eq!(
+            d.map(|d| d["metrics"]["coverage_upper_bound_pct"].as_f64().unwrap()),
+            expected
+        );
+        if let Some(d) = d {
+            assert_eq!(d["metrics"]["total_length_mm"], 20.);
+            assert_eq!(d["metrics"]["unknown_length_mm"], 2.);
+            assert!(d["metrics"].get("coverage_pct").is_none());
+        }
+    }
+}
+
+#[test]
 fn every_stale_zone_has_its_own_location_and_only_saved_uuids_are_selectable() {
     let native =
         include_str!("../../../tests/fixtures/rp/rp001_stale_zone_pre_post/before.kicad_pcb");
