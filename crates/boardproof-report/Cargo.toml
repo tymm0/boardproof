@@ -16,6 +16,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 insta.workspace = true
 
 [lints]

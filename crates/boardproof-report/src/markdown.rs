@@ -7,7 +7,40 @@ use boardproof_rules::{Severity, WaiverSource};
 use crate::{ReportV1, RunStatus};
 
 fn escape_md_cell(raw: &str) -> String {
-    raw.replace('|', "\\|").replace('\r', "").replace('\n', " ")
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    let mut previous = None;
+    while let Some(c) = chars.next() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '\r' => {
+                let _ = chars.next_if_eq(&'\n');
+                out.push(' ');
+            }
+            '\n' => out.push(' '),
+            '_' if previous.is_some_and(char::is_alphanumeric)
+                && chars.peek().is_some_and(|v| v.is_alphanumeric()) =>
+            {
+                out.push(c)
+            }
+            '\\' | '|' | '\x60' | '[' | ']' | '*' | '_' | '~' => {
+                write!(out, "&#{};", u32::from(c)).expect("writing to a String");
+            }
+            _ => out.push(c),
+        }
+        previous = Some(c);
+    }
+    out
+}
+
+fn code_span(raw: &str) -> String {
+    if raw.is_empty() || raw.contains(['\x60', '|', '\n', '\r']) || raw.trim() != raw {
+        format!("<code>{}</code>", escape_md_cell(raw))
+    } else {
+        format!("\x60{raw}\x60")
+    }
 }
 
 fn severity_badge(severity: Severity) -> &'static str {
@@ -18,15 +51,16 @@ fn severity_badge(severity: Severity) -> &'static str {
     }
 }
 
-fn engine_display_name(id: &str) -> &str {
+fn engine_display_name(id: &str) -> String {
     match id {
         "ee" => "Semantic EE (`ee`)",
         "dfm" => "Multi-Fab DFM (`dfm`)",
         "thm" => "Thermal (`thm`)",
         "rp" => "2L Return Path (`rp`)",
         "config" => "Waiver Audit (`config`)",
-        other => other,
+        other => return escape_md_cell(other),
     }
+    .to_owned()
 }
 
 /// Render a [`ReportV1`] as deterministic GitHub-Flavored Markdown.
@@ -49,7 +83,7 @@ pub fn render_markdown(report: &ReportV1) -> String {
             .project
             .fab_profiles
             .iter()
-            .map(|f| format!("`{}`", escape_md_cell(f)))
+            .map(|f| code_span(f))
             .collect::<Vec<_>>()
             .join(", ")
     };
@@ -58,13 +92,13 @@ pub fn render_markdown(report: &ReportV1) -> String {
     let _ = writeln!(out, "| :--- | :--- |");
     let _ = writeln!(
         out,
-        "| **Project** | `{}` |",
-        escape_md_cell(&report.project.entry)
+        "| **Project** | {} |",
+        code_span(&report.project.entry)
     );
     let _ = writeln!(
         out,
-        "| **KiCad Version** | `{}` |",
-        escape_md_cell(&report.project.kicad_version_detected)
+        "| **KiCad Version** | {} |",
+        code_span(&report.project.kicad_version_detected)
     );
     let _ = writeln!(
         out,
@@ -73,14 +107,15 @@ pub fn render_markdown(report: &ReportV1) -> String {
     );
     let _ = writeln!(
         out,
-        "| **Variant** | `{}` |",
-        escape_md_cell(&report.project.variant)
+        "| **Variant** | {} |",
+        code_span(&report.project.variant)
     );
     let _ = writeln!(out, "| **Fab Profiles** | {fabs} |");
     let _ = writeln!(
         out,
-        "| **BoardProof** | `v{}` (`{}`) |",
-        report.tool.version, report.tool.license
+        "| **BoardProof** | {} ({}) |",
+        code_span(&format!("v{}", report.tool.version)),
+        code_span(&report.tool.license)
     );
     let _ = writeln!(out);
 
@@ -127,26 +162,16 @@ pub fn render_markdown(report: &ReportV1) -> String {
         );
         let _ = writeln!(out, "| :---: | :---: | :--- | :--- | :--- | :--- |");
         for diag in &report.diagnostics {
-            let loc = match (diag.location.line, diag.location.x_mm, diag.location.y_mm) {
-                (Some(line), Some(x), Some(y)) => {
-                    format!(
-                        "`{}:{line}` ({} @ {x:.2}, {y:.2} mm)",
-                        diag.location.file, diag.location.scope
-                    )
-                }
-                (Some(line), _, _) => {
-                    format!("`{}:{line}` ({})", diag.location.file, diag.location.scope)
-                }
-                (None, Some(x), Some(y)) => {
-                    format!(
-                        "`{}` ({} @ {x:.2}, {y:.2} mm)",
-                        diag.location.file, diag.location.scope
-                    )
-                }
-                (None, _, _) => {
-                    format!("`{}` ({})", diag.location.file, diag.location.scope)
-                }
+            let file = match diag.location.line {
+                Some(line) => format!("{}:{line}", diag.location.file),
+                None => diag.location.file.clone(),
             };
+            let scope = escape_md_cell(&diag.location.scope);
+            let coords = match (diag.location.x_mm, diag.location.y_mm) {
+                (Some(x), Some(y)) => format!(" @ {x:.2}, {y:.2} mm"),
+                _ => String::new(),
+            };
+            let loc = format!("{} ({scope}{coords})", code_span(&file));
             let mut targets = Vec::new();
             if !diag.refs.is_empty() {
                 targets.push(diag.refs.join(", "));
@@ -166,10 +191,10 @@ pub fn render_markdown(report: &ReportV1) -> String {
             };
             let _ = writeln!(
                 out,
-                "| **{}** | `{}` | {} | {} | {} | {} |",
+                "| **{}** | {} | {} | {} | {} | {} |",
                 severity_badge(diag.severity),
-                escape_md_cell(&diag.rule_id),
-                escape_md_cell(&loc),
+                code_span(&diag.rule_id),
+                loc,
                 target_col,
                 escape_md_cell(&summary),
                 escape_md_cell(&diag.remediation),
@@ -211,8 +236,8 @@ pub fn render_markdown(report: &ReportV1) -> String {
                 let expires = waiver.expires.as_deref().unwrap_or("—");
                 let _ = writeln!(
                     out,
-                    "| `{}` | {} | {} | {} | {} | {} |",
-                    escape_md_cell(&diag.rule_id),
+                    "| {} | {} | {} | {} | {} | {} |",
+                    code_span(&diag.rule_id),
                     target_col,
                     src,
                     escape_md_cell(author),
@@ -225,7 +250,7 @@ pub fn render_markdown(report: &ReportV1) -> String {
     }
 
     let _ = writeln!(out, "---");
-    let _ = writeln!(out, "*{}*", report.disclaimer);
+    let _ = writeln!(out, "*{}*", escape_md_cell(&report.disclaimer));
 
     out
 }

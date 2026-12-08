@@ -191,6 +191,46 @@ fn sarif_indices_and_source_regions_resolve_for_active_and_waived_findings() {
 }
 
 #[test]
+fn gfm_preserves_rows_code_text_and_the_waiver_drawer() {
+    let mut r = golden_report();
+    let text = "A|B\\C \x60\x60tick\x60 <tag> </details>\r\nZ";
+    r.project.entry = text.into();
+    r.diagnostics[0].nets = vec![text.into()];
+    r.diagnostics[0].title = text.into();
+    r.diagnostics[0].location.file = text.into();
+    r.waived_diagnostics[0].waiver.as_mut().unwrap().reason = text.into();
+    let md = render_markdown(&r);
+    let parser = pulldown_cmark::Parser::new_ext(&md, pulldown_cmark::Options::ENABLE_TABLES);
+    let mut html = String::new();
+    pulldown_cmark::html::push_html(&mut html, parser);
+    assert_eq!(html.matches("<details>").count(), 1);
+    assert_eq!(html.matches("</details>").count(), 1);
+    assert!(!html.contains("<tag>"));
+    let literal = "A|B\\C \x60\x60tick\x60 &lt;tag&gt; &lt;/details&gt; Z";
+    assert!(html.contains(&format!("<code>{literal}</code>")), "{html}");
+    assert!(html.contains(&format!(">{literal}</td>")));
+    let widths = |html: &str| {
+        html.split("<tr>")
+            .skip(1)
+            .map(|part| {
+                let row = part.split_once("</tr>").unwrap().0;
+                row.matches("<td").count() + row.matches("<th").count()
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut ordinary = String::new();
+    pulldown_cmark::html::push_html(
+        &mut ordinary,
+        pulldown_cmark::Parser::new_ext(
+            &render_markdown(&golden_report()),
+            pulldown_cmark::Options::ENABLE_TABLES,
+        ),
+    );
+    assert!(widths(&ordinary).contains(&6));
+    assert_eq!(widths(&ordinary), widths(&html));
+}
+
+#[test]
 fn metric_tokens_round_trip_exactly() {
     use MetricValue::*;
     for value in [
