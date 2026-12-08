@@ -137,6 +137,9 @@ fn silk(c: &mut Check<'_, '_>, index: &MaskIndex) {
     let g = c.ctx.graph;
     let p = c.p;
     for (i, s) in g.silkscreen.iter().enumerate() {
+        if s.text.as_deref() == Some("") {
+            continue;
+        }
         let anchor = s.anchor.or_else(|| s.ink.first()?.first().copied());
         let site = |at| {
             let mut site = Site::new(&s.layer, at);

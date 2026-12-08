@@ -384,6 +384,29 @@ fn abutting_net_tie_exempts_only_a_route_landing_on_its_own_pad() {
 }
 
 #[test]
+fn empty_visible_labels_have_no_printed_ink() {
+    for label in ["", "U"] {
+        let graphic = format!(
+            r#"(gr_text "{label}" (at 0 0) (layer "F.SilkS")
+            (effects (font (size 0.6 0.4) (thickness 0.05))))"#
+        );
+        let report = board_diagnostics(&add_to_clean_board(&graphic), JLC, &[8], "");
+        let mut kinds: Vec<_> = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["subtype"].as_str().unwrap())
+            .collect();
+        kinds.sort_unstable();
+        if label.is_empty() {
+            assert!(kinds.is_empty());
+        } else {
+            assert_eq!(kinds, ["silk_to_pad", "stroke_width", "text_height"]);
+        }
+    }
+}
+
+#[test]
 fn filled_silk_checks_ink_clearance_with_or_without_an_outline_stroke() {
     for fill in ["(fill solid)", "", "(fill none)"] {
         let graphic = format!(
