@@ -356,6 +356,22 @@ fn battery_source_evidence_and_source_overrides() {
 }
 
 #[test]
+fn a_terminal_free_loop_at_a_trunk_station_draws_no_rail_current() {
+    let original = include_str!("../../../tests/fixtures/thm/thm001_2a_thin_trace/board.kicad_pcb");
+    let extra = r#"(segment (start 5 0) (end 5 2) (width 0.10) (layer "F.Cu") (net "PWR_2A"))
+        (segment (start 5 2) (end 6 2) (width 0.10) (layer "F.Cu") (net "PWR_2A"))
+        (segment (start 6 2) (end 5 0) (width 0.10) (layer "F.Cu") (net "PWR_2A"))"#;
+    let board = format!("{}{extra})", original.trim_end().strip_suffix(')').unwrap());
+    let ds = board_report(&board, "THM-001", "")["diagnostics"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert_eq!(ds[0]["subtype"], "series_established");
+    assert_eq!(ds[0]["metrics"]["exposed_length_mm"], 10.0);
+}
+
+#[test]
 fn linked_shunt_value_precedes_the_land_pattern_value() {
     let native = include_str!(
         "../../../tests/fixtures/dfm/dfm010_0402_tombstone/native_connections.kicad_pcb"

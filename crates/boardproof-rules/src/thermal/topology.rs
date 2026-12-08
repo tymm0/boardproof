@@ -325,30 +325,27 @@ impl Network {
 pub(super) struct Counts {
     sources: usize,
     loads: usize,
-    taps: usize,
 }
 impl Counts {
     pub fn add(&mut self, c: Self) {
         self.sources += c.sources;
         self.loads += c.loads;
-        self.taps += c.taps
     }
     fn minus(self, b: Self) -> Self {
         Self {
             sources: self.sources - b.sources,
             loads: self.loads - b.loads,
-            taps: self.taps - b.taps,
         }
     }
     fn add_role(&mut self, r: Terminal) {
         match r {
             Terminal::Source => self.sources += 1,
             Terminal::Load | Terminal::Connector => self.loads += 1,
-            Terminal::Tap => self.taps += 1,
+            Terminal::Tap => {}
         }
     }
-    fn only_taps(self) -> bool {
-        self.sources + self.loads == 0 && self.taps > 0
+    fn primary(self) -> bool {
+        self.sources + self.loads > 0
     }
 }
 /// Iterative low-link traversal. Counts on either side of a bridge prove which
@@ -373,7 +370,10 @@ pub(super) fn modes(counts: &[Counts], edges: &[[usize; 2]]) -> Vec<Mode> {
     let mut order = vec![];
     let mut end = vec![0; n];
     let mut tap_ranges = vec![0isize; n + 1];
-    for root in 0..n {
+    // Starting each component at a primary terminal leaves every terminal-free
+    // attached block below its articulation, including loops with no bridge.
+    let roots = (0..n).filter(|&i| counts[i].primary()).chain(0..n);
+    for root in roots {
         if disc[root] != usize::MAX {
             continue;
         }
@@ -404,6 +404,10 @@ pub(super) fn modes(counts: &[Counts], edges: &[[usize; 2]]) -> Vec<Mode> {
                 stack.pop();
                 end[u] = time;
                 if let Some((p, e)) = parent[u] {
+                    if low[u] >= disc[p] && !sums[u].primary() {
+                        tap_ranges[disc[u]] += 1;
+                        tap_ranges[end[u]] -= 1;
+                    }
                     if low[u] > disc[p] {
                         bridges.push((e, u))
                     }
@@ -414,23 +418,14 @@ pub(super) fn modes(counts: &[Counts], edges: &[[usize; 2]]) -> Vec<Mode> {
             }
         }
         let component = sums[root];
+        if component.sources + component.loads <= 1 {
+            tap_ranges[disc[root]] += 1;
+            tap_ranges[end[root]] -= 1;
+        }
         for (e, v) in bridges {
             let a = sums[v];
             let b = component.minus(a);
-            let mark = |ranges: &mut [isize], start: usize, stop: usize| {
-                ranges[start] += 1;
-                ranges[stop] -= 1
-            };
-            if a.only_taps() || b.only_taps() {
-                result[e] = Mode::Tap;
-                if a.only_taps() {
-                    mark(&mut tap_ranges, disc[v], end[v])
-                }
-                if b.only_taps() {
-                    mark(&mut tap_ranges, disc[root], disc[v]);
-                    mark(&mut tap_ranges, end[v], end[root])
-                }
-            } else if total.sources > 0
+            if total.sources > 0
                 && total.loads > 0
                 && ((a.sources == total.sources && b.loads == total.loads)
                     || (b.sources == total.sources && a.loads == total.loads))
@@ -449,4 +444,50 @@ pub(super) fn modes(counts: &[Counts], edges: &[[usize; 2]]) -> Vec<Mode> {
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_paths_between_primary_terminals_can_carry_rail_current() {
+        let mut counts = vec![Counts::default(); 10];
+        counts[1].add_role(Terminal::Source);
+        counts[4].add_role(Terminal::Load);
+        counts[6].add_role(Terminal::Tap);
+        let edges = [
+            [1, 2],
+            [2, 3],
+            [3, 4],
+            [2, 0],
+            [2, 5],
+            [5, 6],
+            [6, 2],
+            [7, 8],
+            [8, 9],
+            [9, 7],
+        ];
+        use Mode::{Bound as B, Series as S, Tap as T};
+        assert_eq!(modes(&counts, &edges), [S, S, S, T, T, T, T, T, T, T]);
+        counts[8].add_role(Terminal::Load);
+        assert_eq!(modes(&counts, &edges), [B, B, B, T, T, T, T, T, T, T]);
+        counts[8] = Counts::default();
+        let mut parallel = edges.to_vec();
+        parallel.extend([[6, 3], [1, 2]]);
+        assert_eq!(
+            modes(&counts, &parallel),
+            [B, B, S, T, B, B, B, T, T, T, B, B]
+        );
+        for edge in &mut parallel {
+            edge.swap(0, 1);
+        }
+        parallel.reverse();
+        assert_eq!(
+            modes(&counts, &parallel)
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>(),
+            [B, B, S, T, B, B, B, T, T, T, B, B]
+        );
+    }
 }
