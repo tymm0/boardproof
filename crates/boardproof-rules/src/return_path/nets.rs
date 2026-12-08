@@ -33,26 +33,46 @@ pub(super) fn pairs(ctx: &AnalysisContext<'_>) -> Vec<Pair> {
             });
         }
     }
-    for &pos in &routed {
+    // Fold the local label only. Ambiguous case variants require an explicit pair.
+    let mut labels = BTreeMap::<_, Vec<&str>>::new();
+    for &net in &routed {
+        let (sheet, leaf) = net
+            .rsplit_once('/')
+            .map_or((None, net), |(s, n)| (Some(s), n));
+        labels
+            .entry((sheet, leaf.to_ascii_uppercase()))
+            .or_default()
+            .push(net);
+    }
+    for ((sheet, leaf), names) in &labels {
+        let [pos] = names[..] else {
+            continue;
+        };
         if claimed.contains(pos) {
             continue;
         }
         for (p, n) in [("_P", "_N"), ("+", "-"), ("DP", "DM"), ("CANH", "CANL")] {
-            let Some(prefix) = pos.strip_suffix(p) else {
+            let Some(prefix) = leaf.strip_suffix(p) else {
                 continue;
             };
-            let leaf = pos.rsplit('/').next().unwrap_or(pos);
+            let leaf = leaf.as_str();
             if p == "DP" && !matches!(leaf, "DP" | "USBDP") && !leaf.ends_with("_DP") {
                 continue;
             }
-            let neg = format!("{prefix}{n}");
-            if routed.contains(neg.as_str())
-                && !claimed.contains(neg.as_str())
-                && (cfg.auto_detect_nets || signal(pos, ctx) || signal(&neg, ctx))
+            let Some(&[neg]) = labels
+                .get(&(*sheet, format!("{prefix}{n}")))
+                .map(Vec::as_slice)
+            else {
+                continue;
+            };
+            if !claimed.contains(neg)
+                && (inferable(pos, ctx) || signal(pos, ctx))
+                && (inferable(neg, ctx) || signal(neg, ctx))
+                && (cfg.auto_detect_nets || signal(pos, ctx) || signal(neg, ctx))
             {
                 pairs.push(Pair {
                     pos: pos.into(),
-                    neg,
+                    neg: neg.into(),
                     limit_mm: 2.5,
                 });
                 break;

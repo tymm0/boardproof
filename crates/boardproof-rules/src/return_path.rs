@@ -68,6 +68,10 @@ fn excluded(net: &str, ctx: &AnalysisContext<'_>) -> bool {
             .get(net)
             .is_some_and(|n| n.role == boardproof_ir::NetRole::PowerRail)
 }
+fn inferable(net: &str, ctx: &AnalysisContext<'_>) -> bool {
+    ctx.config.nets.get(net).and_then(|n| n.role).is_none()
+}
+
 fn signal(net: &str, ctx: &AnalysisContext<'_>) -> bool {
     let cfg = &ctx.config.return_path;
     if excluded(net, ctx) {
@@ -86,6 +90,9 @@ fn signal(net: &str, ctx: &AnalysisContext<'_>) -> bool {
                 .any(|c| cfg.high_speed_net_classes.iter().any(|name| name == *c)))
     {
         return true;
+    }
+    if !inferable(net, ctx) {
+        return false;
     }
     if let Some(role) = ctx.graph.nets.get(net).map(|n| n.role) {
         use boardproof_ir::NetRole::*;
@@ -140,13 +147,19 @@ fn routes<'a>(ctx: &AnalysisContext<'a>, pairs: &[nets::Pair]) -> Vec<Route<'a>>
         let mut pads = BTreeMap::<_, Vec<_>>::new();
         for p in &ctx.graph.pads {
             if let Some(net) = p.net.as_deref() {
+                if p.pin_function
+                    .as_deref()
+                    .is_some_and(|name| name.split('/').any(fast_name))
+                {
+                    pin_nets.insert(net);
+                }
                 pads.entry((p.footprint, p.number.as_str()))
                     .or_default()
                     .push(net);
             }
         }
         for c in &ctx.graph.components {
-            for pin in c.pins.iter().filter(|p| fast_name(&p.name)) {
+            for pin in c.pins.iter().filter(|p| p.name.split('/').any(fast_name)) {
                 if let Some(fp) = c.footprint {
                     if let Some(nets) = pads.get(&(fp, pin.number.as_str())) {
                         pin_nets.extend(nets.iter().copied());
@@ -161,7 +174,7 @@ fn routes<'a>(ctx: &AnalysisContext<'a>, pairs: &[nets::Pair]) -> Vec<Route<'a>>
             *selected.entry(n).or_insert_with(|| {
                 signal(n, ctx)
                     || pair_nets.contains(n)
-                    || (pin_nets.contains(n) && !excluded(n, ctx))
+                    || (pin_nets.contains(n) && inferable(n, ctx) && !excluded(n, ctx))
             })
         }) {
             if matches!(t.layer.as_str(), "F.Cu" | "B.Cu") {

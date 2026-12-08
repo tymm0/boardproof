@@ -296,3 +296,75 @@ fn lateral_margin_is_an_optional_warning_for_a_covered_centerline() {
         }
     }
 }
+
+fn board_report(board: &str, config: &str, exit: i32) -> Value {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("board.kicad_pcb"), board).unwrap();
+    std::fs::write(
+        dir.path().join("boardproof.toml"),
+        format!("schema_version = 1\n{config}"),
+    )
+    .unwrap();
+    report(dir.path().to_str().unwrap(), "board.kicad_pcb", exit)
+}
+
+#[test]
+fn inferred_pairs_respect_sheet_spelling_and_signal_overrides() {
+    let template = include_str!("../../../tests/fixtures/rp/rp004_pair_asymmetry/board.kicad_pcb");
+    for (pos, neg, paired) in [
+        ("/Bus/usb_dp", "/Bus/USB_dm", true),
+        ("/Bus/canh", "/Bus/canl", true),
+        ("/Bus/canh", "/bus/canl", false),
+    ] {
+        let board = template.replace("DATA_P", pos).replace("DATA_N", neg);
+        let r = board_report(&board, "", 1);
+        assert_eq!(
+            r["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["subtype"] == "length_mismatch"),
+            paired
+        );
+        let r = board_report(&board, &format!("[nets.\"{pos}\"]\nrole = \"signal\""), 0);
+        assert!(
+            r["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|d| !d["nets"].as_array().unwrap().contains(&json!(pos)))
+        );
+    }
+}
+
+#[test]
+fn multiplexed_pin_on_a_routed_board_selects_only_inferred_signal_nets() {
+    let native =
+        include_str!("../../../tests/fixtures/rp/rp001_usb_crosses_bcu_split/split.kicad_pcb");
+    let source = native
+        .replace("USB_DP", "GPIO_A")
+        .trim_end()
+        .strip_suffix(')')
+        .unwrap()
+        .to_owned()
+        + r#"(footprint "MCU" (at 1 0) (layer "F.Cu") (property "Reference" "U1") (pad "5" smd rect (at 0 0) (size 0.5 0.5) (layers "F.Cu") (net "GPIO_A") (pinfunction "PA5/SPI1_SCK/TIM2_CH1"))))"#;
+    for (name, config, count) in [
+        ("GPIO_A", "", 1),
+        ("GPIO_A", "[nets.GPIO_A]\nrole = \"signal\"", 0),
+        ("GPIO_A", "[return_path]\nauto_detect_nets = false", 0),
+        ("GPIO_A", "[return_path]\nignore_nets = [\"GPIO_A\"]", 0),
+        ("USB_VBUS", "", 0),
+        ("VSSA", "", 0),
+    ] {
+        let r = board_report(&source.replace("GPIO_A", name), config, count);
+        assert_eq!(
+            r["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|d| d["rule_id"] == "RP-001")
+                .count(),
+            count as usize
+        );
+    }
+}
