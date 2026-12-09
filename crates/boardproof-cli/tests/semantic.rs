@@ -403,6 +403,35 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn boost_checks_rectified_output_and_buck_checks_inductor_output() {
+    let run = |mode| {
+        design_case("b7_boost", 9, "", |s, _| {
+            if mode == 1 || mode == 2 {
+                let index = if mode == 1 { 4 } else { 2 };
+                let pos = s.match_indices("(dnp no)").nth(index).unwrap().0;
+                s.replace_range(pos..pos + 8, "(dnp yes)");
+            }
+            if mode == 3 {
+                *s = s
+                    .replace("name \"K\"", "name \"TMP\"")
+                    .replace("name \"A\"", "name \"K\"")
+                    .replace("name \"TMP\"", "name \"A\"");
+            }
+        })["diagnostics"]
+            .clone()
+    };
+    assert_eq!(run(0), json!([]));
+    for (mode, rail) in [(1, "12V_MOTOR"), (2, "LX"), (3, "LX")] {
+        let ds = run(mode);
+        assert_eq!(ds.as_array().unwrap().len(), 1);
+        assert_eq!(ds[0]["subtype"], "missing_output_bypass");
+        assert_eq!(ds[0]["nets"], json!([rail]));
+    }
+    let buck = design_case("ee009_buck_output", 9, "", |_, _| {});
+    assert_eq!(buck["diagnostics"][0]["nets"], json!(["+3V3"]));
+}
+
+#[test]
 fn ldo_vi_vo_inputs_and_outputs_checked_per_rail() {
     let run = |mode| {
         design_case("b7_ldos", 9, "", |s, _| {

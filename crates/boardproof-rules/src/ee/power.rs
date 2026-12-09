@@ -40,7 +40,37 @@ fn caps_to_ground<'a>(c: &'a Circuit<'_>) -> BTreeMap<&'a str, Vec<&'a Device<'a
     caps
 }
 type Caps<'a> = BTreeMap<&'a str, Vec<&'a Device<'a>>>;
+fn switching_outputs<'a>(
+    c: &Circuit<'a>,
+    switch: &str,
+    inputs: &BTreeSet<&str>,
+) -> BTreeSet<&'a str> {
+    let inductors = c
+        .attached(switch)
+        .filter(|d| d.c.role == Role::Inductor && d.pins.iter().all(|p| !p.no_connect))
+        .filter_map(|d| d.other(switch))
+        .collect::<BTreeSet<_>>();
+    if inductors.iter().any(|n| inputs.contains(n)) {
+        c.attached(switch)
+            .filter(|d| d.c.role == Role::Diode)
+            .flat_map(|d| {
+                d.pins.iter().filter_map(move |p| {
+                    directed_diode(d, switch, &p.net).then_some(p.net.as_str())
+                })
+            })
+            .filter(|n| !inputs.contains(n) && *n != switch && !c.ground(n))
+            .collect()
+    } else {
+        inductors.into_iter().filter(|n| !c.ground(n)).collect()
+    }
+}
 fn regulator(c: &Circuit<'_>, dev: &Device<'_>, caps: &Caps<'_>, out: &mut Vec<Diagnostic>) {
+    let inputs = dev
+        .pins
+        .iter()
+        .filter(|p| !p.no_connect && named(p, &["VI", "VIN", "IN"]))
+        .map(|p| p.net.as_str())
+        .collect();
     let mut checked = BTreeSet::new();
     for p in dev.pins.iter().filter(|p| !p.no_connect) {
         let sub = if named(p, &["VI", "VIN", "IN"]) {
@@ -50,9 +80,7 @@ fn regulator(c: &Circuit<'_>, dev: &Device<'_>, caps: &Caps<'_>, out: &mut Vec<D
         } else {
             continue;
         };
-        if !checked.insert((sub, &p.net)) {
-            continue;
-        }
+
         let valid = |net: &str| {
             caps.get(net).is_some_and(|v| {
                 v.iter().any(|d| {
@@ -62,25 +90,30 @@ fn regulator(c: &Circuit<'_>, dev: &Device<'_>, caps: &Caps<'_>, out: &mut Vec<D
             })
         };
         let switch = named(p, &["SW", "LX"]);
-        let ok = if switch {
-            c.attached(&p.net)
-                .filter(|d| d.c.role == Role::Inductor)
-                .filter_map(|d| d.other(&p.net))
-                .any(valid)
+        let outputs = if switch {
+            switching_outputs(c, &p.net, &inputs)
         } else {
-            valid(&p.net)
+            BTreeSet::from([p.net.as_str()])
         };
-        if !ok {
+        let unresolved = outputs.is_empty();
+        for net in if unresolved {
+            BTreeSet::from([p.net.as_str()])
+        } else {
+            outputs
+        } {
+            if !checked.insert((sub, net)) || (!unresolved && valid(net)) {
+                continue;
+            }
             out.push(finding(
                 "EE-009",
                 sub,
                 dev.c,
-                &[&p.net],
+                &[net],
                 format!(
-                    "{} has no suitable bypass capacitor on its {} supply path.",
+                    "{} has no verified bypass capacitor on its {} supply path ({net}).",
                     dev.c.reference, p.name
                 ),
-            ))
+            ));
         }
     }
 }
