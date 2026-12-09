@@ -403,6 +403,51 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn derating_uses_resolved_fixed_rails_and_negotiated_maxima() {
+    for (name, cfg, sub, max) in [
+        ("VCC_AUX", "voltage_v=5.0", "low_voltage_margin", 5.0),
+        ("AUX", "voltage_v=3.3", "", 0.),
+        (
+            "VCC_AUX",
+            "voltage_v=3.3\nmax_voltage_v=8.0",
+            "voltage_rating_exceeded",
+            8.,
+        ),
+        ("USB_VBUS", "voltage_v=5.0", "missing_max_voltage", 0.),
+        (
+            "USB_VBUS",
+            "voltage_v=5.0\nmax_voltage_v=20.0",
+            "voltage_rating_exceeded",
+            20.,
+        ),
+        ("-5V", "", "low_voltage_margin", 5.),
+    ] {
+        let config = format!("[nets.\"{name}\"]\n{cfg}\n");
+        let ds = design_case("ee011_fixed_margin", 11, &config, |s, _| {
+            *s = s.replace("+5V", name)
+        })["diagnostics"]
+            .clone();
+        if sub.is_empty() {
+            assert_eq!(ds, json!([]));
+            continue;
+        }
+        assert_eq!(ds[0]["subtype"], sub);
+        assert_eq!(ds[0]["nets"], json!([name]));
+        if max > 0. {
+            assert_eq!(ds[0]["metrics"]["rail_max_voltage_v"], max);
+            assert_eq!(
+                ds[0]["metrics"]["voltage_source"],
+                if cfg.is_empty() {
+                    "inferred_from_name"
+                } else {
+                    "explicit_config"
+                }
+            );
+        }
+    }
+}
+
+#[test]
 fn fitted_dc_reset_bias_traverses_resistor_pack_and_terminates_on_cycles() {
     for mode in 0..6 {
         let ds = design_case("b7_bias_chain", 10, "", |s, _| match mode {

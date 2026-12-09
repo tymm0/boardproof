@@ -619,26 +619,37 @@ fn derating(
         let Some(rail) = c.g.nets.get(name) else {
             continue;
         };
-        let explicit = ctx
+        let classes = c.g.settings.net_classes_for(name);
+        let annotations = || {
+            classes
+                .iter()
+                .filter_map(|k| ctx.config.net_classes.get(*k))
+        };
+        let class_max = annotations()
+            .filter_map(|v| v.max_voltage_v)
+            .max_by(f64::total_cmp);
+        let class_nominal = (!rail.variable_voltage)
+            .then(|| {
+                annotations()
+                    .filter_map(|v| v.voltage_v)
+                    .max_by(f64::total_cmp)
+            })
+            .flatten();
+        let configured = rail.voltage_source == boardproof_ir::VoltageSource::ExplicitConfig;
+        let explicit_max = ctx
             .config
             .nets
             .get(name)
             .and_then(|v| v.max_voltage_v)
-            .or_else(|| {
-                c.g.settings
-                    .net_classes_for(name)
-                    .iter()
-                    .filter_map(|k| ctx.config.net_classes.get(*k)?.max_voltage_v)
-                    .max_by(f64::total_cmp)
-            });
-        if !c.power(name) && explicit.is_none() {
+            .or(class_max);
+        let explicit = explicit_max.is_some() || configured || class_nominal.is_some();
+        if !c.power(name) && !explicit {
             continue;
         }
-        let inferred = boardproof_ir::Net::classify(name).max_voltage_v;
-        let max = explicit.or(if rail.variable_voltage {
-            None
+        let max = explicit_max.or(if configured {
+            rail.max_voltage_v
         } else {
-            inferred
+            class_nominal.or(rail.max_voltage_v)
         });
         for cap in items {
             let Some(rated) = cap.c.value.rating_v else {
@@ -671,13 +682,13 @@ fn derating(
             if rated <= max {
                 d.severity = Severity::Error
             }
-            if explicit.is_none() {
+            if !explicit {
                 d.confidence = Confidence::Medium
             }
             label(
                 &mut d,
                 "voltage_source",
-                if explicit.is_some() {
+                if explicit {
                     "explicit_config"
                 } else {
                     "inferred_from_name"
