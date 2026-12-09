@@ -41,14 +41,18 @@ fn caps_to_ground<'a>(c: &'a Circuit<'_>) -> BTreeMap<&'a str, Vec<&'a Device<'a
 }
 type Caps<'a> = BTreeMap<&'a str, Vec<&'a Device<'a>>>;
 fn regulator(c: &Circuit<'_>, dev: &Device<'_>, caps: &Caps<'_>, out: &mut Vec<Diagnostic>) {
-    for (pin, sub) in [
-        (dev.named(&["IN", "VIN"]), "missing_input_bypass"),
-        (
-            dev.named(&["VOUT", "OUT", "SW", "LX"]),
-            "missing_output_bypass",
-        ),
-    ] {
-        let Some(p) = pin else { continue };
+    let mut checked = BTreeSet::new();
+    for p in dev.pins.iter().filter(|p| !p.no_connect) {
+        let sub = if named(p, &["VI", "VIN", "IN"]) {
+            "missing_input_bypass"
+        } else if named(p, &["VO", "VOUT", "OUT", "SW", "LX"]) {
+            "missing_output_bypass"
+        } else {
+            continue;
+        };
+        if !checked.insert((sub, &p.net)) {
+            continue;
+        }
         let valid = |net: &str| {
             caps.get(net).is_some_and(|v| {
                 v.iter().any(|d| {

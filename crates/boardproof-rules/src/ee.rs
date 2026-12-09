@@ -63,8 +63,8 @@ impl<'a> Device<'a> {
     fn regulator(&self) -> bool {
         self.c.role == Role::Regulator
             || (self.c.role == Role::Ic
-                && self.named(&["VIN", "IN"]).is_some()
-                && self.named(&["VOUT", "OUT", "SW", "LX"]).is_some()
+                && self.named(&["VI", "VIN", "IN"]).is_some()
+                && self.named(&["VO", "VOUT", "OUT", "SW", "LX"]).is_some()
                 && self.named(&["GND", "VSS"]).is_some())
     }
 }

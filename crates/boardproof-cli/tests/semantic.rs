@@ -403,6 +403,44 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn ldo_vi_vo_inputs_and_outputs_checked_per_rail() {
+    let run = |mode| {
+        design_case("b7_ldos", 9, "", |s, _| {
+            if mode == 1 {
+                *s = s.replace("100nF", "99nF");
+            }
+            if mode == 2 {
+                for idx in (0..4).rev() {
+                    let pos = s.match_indices("(dnp no)").nth(idx * 3 + 2).unwrap().0;
+                    s.replace_range(pos..pos + 8, "(dnp yes)");
+                }
+            }
+            if mode == 3 {
+                *s = s.replace("name \"ADJ\"", "name \"OUT\"");
+            }
+        })["diagnostics"]
+            .clone()
+    };
+    assert_eq!(run(0), json!([]));
+    for (mode, sub, base) in [
+        (1, "missing_input_bypass", "VIN_"),
+        (2, "missing_output_bypass", "VOUT_"),
+    ] {
+        let ds = run(mode);
+        assert_eq!(ds.as_array().unwrap().len(), 4);
+        for i in 0..4 {
+            assert!(
+                ds.as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|d| d["subtype"] == sub && d["nets"] == json!([format!("{base}{i}")]))
+            );
+        }
+    }
+    assert_eq!(run(3)[0]["nets"], json!(["ADJUST"]));
+}
+
+#[test]
 fn crystal_route_sums_copper_across_fitted_series_damping() {
     for (pin1, pin2) in [("XC1", "XC2"), ("XL1", "XL2")] {
         for (end, open, count) in [
