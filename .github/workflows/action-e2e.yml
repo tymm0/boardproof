@@ -57,6 +57,7 @@ jobs:
         uses: ./action
         env:
           BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+          BOARDPROOF_STEP_SUMMARY_FILE: ${{ runner.temp }}/pass-summary.md
         with:
           target: tests/fixtures/rp/rp001_external_fillet_not_stale/fillet.kicad_pro
           engines: rp
@@ -70,13 +71,14 @@ jobs:
           OUT_JSON: ${{ steps.pass_check.outputs.json-path }}
           OUT_SARIF: ${{ steps.pass_check.outputs.sarif-path }}
           OUT_HTML: ${{ steps.pass_check.outputs.html-path }}
+          SUMMARY_FILE: ${{ runner.temp }}/pass-summary.md
         run: |
           test "${OUT_STATUS}" = "pass"
           test "${OUT_ERRORS}" = "0"
           test -s "${OUT_JSON}"
           test -s "${OUT_SARIF}"
           test -s "${OUT_HTML}"
-          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -s "${GITHUB_STEP_SUMMARY}" ]; then
+          if [ -s "${SUMMARY_FILE}" ]; then
             echo "ERROR: GITHUB_STEP_SUMMARY was written despite write-step-summary: false" >&2
             exit 1
           fi
@@ -87,6 +89,7 @@ jobs:
         uses: ./action
         env:
           BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+          BOARDPROOF_STEP_SUMMARY_FILE: ${{ runner.temp }}/private-summary.md
         with:
           target: tests/fixtures/rp/rp002_long_slot_detour/board.kicad_pcb
           engines: rp
@@ -106,6 +109,7 @@ jobs:
           OUT_JSON: ${{ steps.fail_private.outputs.json-path }}
           OUT_SARIF: ${{ steps.fail_private.outputs.sarif-path }}
           OUT_HTML: ${{ steps.fail_private.outputs.html-path }}
+          SUMMARY_FILE: ${{ runner.temp }}/private-summary.md
         run: |
           test "${STEP_OUTCOME}" = "failure"
           test "${OUT_STATUS}" = "fail"
@@ -113,7 +117,7 @@ jobs:
           test -s "${OUT_JSON}"
           test -s "${OUT_SARIF}"
           test -s "${OUT_HTML}"
-          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -s "${GITHUB_STEP_SUMMARY}" ]; then
+          if [ -s "${SUMMARY_FILE}" ]; then
             echo "ERROR: GITHUB_STEP_SUMMARY was written despite write-step-summary: false" >&2
             exit 1
           fi
@@ -124,6 +128,7 @@ jobs:
         uses: ./action
         env:
           BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+          BOARDPROOF_STEP_SUMMARY_FILE: ${{ runner.temp }}/publish-summary.md
         with:
           target: tests/fixtures/rp/rp002_long_slot_detour/board.kicad_pcb
           engines: rp
@@ -139,11 +144,12 @@ jobs:
           STEP_OUTCOME: ${{ steps.fail_publish.outcome }}
           OUT_SARIF: ${{ steps.fail_publish.outputs.sarif-path }}
           OUT_HTML: ${{ steps.fail_publish.outputs.html-path }}
+          SUMMARY_FILE: ${{ runner.temp }}/publish-summary.md
         run: |
           test "${STEP_OUTCOME}" = "failure"
-          test -s "${GITHUB_STEP_SUMMARY}"
-          grep -q "<!-- boardproof-ci-report:" "${GITHUB_STEP_SUMMARY}"
-          grep -q "RP-002" "${GITHUB_STEP_SUMMARY}"
+          test -s "${SUMMARY_FILE}"
+          grep -q "<!-- boardproof-ci-report:" "${SUMMARY_FILE}"
+          grep -q "RP-002" "${SUMMARY_FILE}"
           node -e '
             const fs = require("node:fs");
             const sarif = JSON.parse(fs.readFileSync(process.env.OUT_SARIF, "utf8"));
@@ -159,6 +165,7 @@ jobs:
         uses: ./action
         env:
           BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+          BOARDPROOF_STEP_SUMMARY_FILE: ${{ runner.temp }}/variants-summary.md
         with:
           target: tests/fixtures/compat/kicad10_variants_dnp_board/main.kicad_pro
           variant: default
@@ -171,6 +178,7 @@ jobs:
         uses: ./action
         env:
           BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+          BOARDPROOF_STEP_SUMMARY_FILE: ${{ runner.temp }}/variants-summary.md
         with:
           target: tests/fixtures/compat/kicad10_variants_dnp_board/main.kicad_pro
           variant: Prototype
@@ -179,6 +187,8 @@ jobs:
 
       - name: Assert both variant markers are present and distinct
         shell: bash
+        env:
+          SUMMARY_FILE: ${{ runner.temp }}/variants-summary.md
         run: |
-          grep -q "<!-- boardproof-ci-report:tests/fixtures/compat/kicad10_variants_dnp_board/main.kicad_pro:default -->" "${GITHUB_STEP_SUMMARY}"
-          grep -q "<!-- boardproof-ci-report:tests/fixtures/compat/kicad10_variants_dnp_board/main.kicad_pro:Prototype -->" "${GITHUB_STEP_SUMMARY}"
+          grep -q "<!-- boardproof-ci-report:tests/fixtures/compat/kicad10_variants_dnp_board/main.kicad_pro:default -->" "${SUMMARY_FILE}"
+          grep -q "<!-- boardproof-ci-report:tests/fixtures/compat/kicad10_variants_dnp_board/main.kicad_pro:Prototype -->" "${SUMMARY_FILE}"

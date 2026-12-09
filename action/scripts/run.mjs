@@ -160,14 +160,15 @@ export function runCheck(options = {}) {
       : "";
 
   // Write step summary ONLY when explicitly opted in (`write-step-summary: true`).
-  if (inputs.writeStepSummary && env.GITHUB_STEP_SUMMARY) {
+  const summaryPath = (env.BOARDPROOF_STEP_SUMMARY_FILE || env.GITHUB_STEP_SUMMARY || "").trim();
+  if (inputs.writeStepSummary && summaryPath) {
     const md = renderActionMarkdown(report, {
       target: inputs.target,
       variant: resolvedVariant,
       artifactName: inputs.uploadHtmlArtifact ? inputs.artifactName : "",
       runUrl,
     });
-    fs.appendFileSync(env.GITHUB_STEP_SUMMARY, md, "utf8");
+    fs.appendFileSync(summaryPath, md, "utf8");
   }
 
   writeGitHubOutput(env.GITHUB_OUTPUT, {
