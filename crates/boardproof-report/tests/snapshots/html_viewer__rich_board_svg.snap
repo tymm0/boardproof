@@ -38,15 +38,21 @@ expression: svg.markup
     <path class="ov-line" d="M19 12L19 8L29 8L29 12" fill="none" stroke="#ef4444" stroke-width="0.25" stroke-dasharray="0.513 0.33" stroke-linecap="round" stroke-linejoin="round"/>
     <circle class="ov-point" cx="24" cy="12" r="0.8" fill="none" stroke="#ef4444" stroke-width="0.205"/>
     <text class="ov-label" x="24" y="10.944" fill="#ef4444" font-size="0.806" text-anchor="middle">slot</text>
-    <circle class="ov-halo" cx="24" cy="12" r="1.062" fill="#ef4444" fill-opacity="0.18" stroke="#ef4444" stroke-width="0.205"/>
-    <circle class="ov-pin" cx="24" cy="12" r="0.732" fill="#ef4444" stroke="#0b0f14" stroke-width="0.205"/>
-    <text class="ov-num" x="24" y="12" fill="#0b0f14" font-size="0.806" font-weight="700" text-anchor="middle" dominant-baseline="central">1</text>
+    <g class="ov-pin-group" transform="translate(24 12)"><g class="ov-pin-scale">
+<circle class="ov-halo" cx="0" cy="0" r="0.696" fill="#ef4444" fill-opacity="0.12" stroke="#ef4444" stroke-width="0.205"/>
+<path class="ov-cross" d="M-1.062 0H-0.33M0.33 0H1.062M0 -1.062V-0.33M0 0.33V1.062" fill="none" stroke="#ef4444" stroke-width="0.205" stroke-linecap="round"/>
+<circle class="ov-pin" cx="0.842" cy="-0.842" r="0.527" fill="#ef4444" stroke="#0b0f14" stroke-width="0.205"/>
+<text class="ov-num" x="0.842" y="-0.842" fill="#0b0f14" font-size="0.622" font-weight="700" text-anchor="middle" dominant-baseline="central">1</text>
+</g></g>
   </g>
   <g class="overlay-item sev-warning is-waived" data-diag-idx="1" data-engine="dfm" data-severity="warning" data-waived="true" data-rule="DFM-011">
     <path class="ov-line" d="M34 12L36 12" fill="none" stroke="#f59e0b" stroke-width="0.2" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle class="ov-halo" cx="35" cy="12" r="1.062" fill="#94a3b8" fill-opacity="0.18" stroke="#94a3b8" stroke-width="0.205"/>
-    <circle class="ov-pin" cx="35" cy="12" r="0.732" fill="#94a3b8" stroke="#0b0f14" stroke-width="0.205"/>
-    <text class="ov-num" x="35" y="12" fill="#0b0f14" font-size="0.806" font-weight="700" text-anchor="middle" dominant-baseline="central">2</text>
+    <g class="ov-pin-group" transform="translate(35 12)"><g class="ov-pin-scale">
+<circle class="ov-halo" cx="0" cy="0" r="0.696" fill="#94a3b8" fill-opacity="0.12" stroke="#94a3b8" stroke-width="0.205"/>
+<path class="ov-cross" d="M-1.062 0H-0.33M0.33 0H1.062M0 -1.062V-0.33M0 0.33V1.062" fill="none" stroke="#94a3b8" stroke-width="0.205" stroke-linecap="round"/>
+<circle class="ov-pin" cx="0.842" cy="-0.842" r="0.527" fill="#94a3b8" stroke="#0b0f14" stroke-width="0.205"/>
+<text class="ov-num" x="0.842" y="-0.842" fill="#0b0f14" font-size="0.622" font-weight="700" text-anchor="middle" dominant-baseline="central">2</text>
+</g></g>
   </g>
 </g>
 </g>

@@ -51,6 +51,8 @@ function clampVB(b){
 function applyVB(b){
   vb=clampVB(b);
   svg.setAttribute("viewBox",vb.map(function(n){return n.toFixed(3);}).join(" "));
+  var s=Math.min(1.15,Math.max(0.10,vb[2]/Math.max(initVB[2],1e-6)));
+  svg.style.setProperty("--bp-pin-scale",s.toFixed(4));
 }
 
 function animateVB(target){
@@ -209,10 +211,28 @@ cards.forEach(function(card,idx){
   });
 });
 
+function switchTab(name){
+  document.querySelectorAll("[data-tab]").forEach(function(b){
+    var on=b.getAttribute("data-tab")===name;
+    b.classList.toggle("active",on);
+    b.setAttribute("aria-selected",on?"true":"false");
+  });
+  document.querySelectorAll("[data-tab-panel]").forEach(function(p){
+    p.classList.toggle("active",p.getAttribute("data-tab-panel")===name);
+  });
+}
+
+document.querySelectorAll("[data-tab]").forEach(function(btn){
+  btn.addEventListener("click",function(){
+    switchTab(btn.getAttribute("data-tab")||"findings");
+  });
+});
+
 Object.keys(overlays).forEach(function(k){
   var idx=parseInt(k,10);
   overlays[idx].addEventListener("click",function(ev){
     ev.stopPropagation();
+    switchTab("findings");
     selectDiag(idx,true,false);
   });
 });
@@ -220,7 +240,10 @@ Object.keys(overlays).forEach(function(k){
 document.querySelectorAll(".jump-diag").forEach(function(btn){
   btn.addEventListener("click",function(){
     var idx=parseInt(btn.getAttribute("data-diag-idx"),10);
-    if(!isNaN(idx))selectDiag(idx,true,true);
+    if(!isNaN(idx)){
+      switchTab("findings");
+      selectDiag(idx,true,true);
+    }
   });
 });
 
@@ -295,6 +318,7 @@ document.addEventListener("keydown",function(ev){
   }
 });
 
+applyVB(initVB);
 applyFilters();
 })();"#;
 
@@ -450,13 +474,11 @@ fn render_rule_matrix(report: &ReportV1, executed: &[RuleDescriptor]) -> String 
     }
 
     format!(
-        "<details class=\"drawer\">\n\
-<summary>Rule Pass/Fail Matrix (33 Core Rules)</summary>\n\
-<div class=\"drawer-body\">\n\
+        "<div class=\"panel-scroll\">\n\
+<h2 class=\"panel-title\">Rule Pass/Fail Matrix (33 Core Rules)</h2>\n\
 <table class=\"audit-table\"><thead><tr><th>Rule</th><th>Engine</th><th>Title</th><th>Status</th></tr></thead><tbody>\n\
 {rows}</tbody></table>\n\
-</div>\n\
-</details>\n"
+</div>\n"
     )
 }
 
@@ -498,14 +520,11 @@ fn render_waived_drawer(report: &ReportV1) -> String {
     }
 
     format!(
-        "<details class=\"drawer\"{open}>\n\
-<summary>Waived Findings Audit Drawer ({count})</summary>\n\
-<div class=\"drawer-body\">\n\
+        "<div class=\"panel-scroll\">\n\
+<h2 class=\"panel-title\">Waived Findings Audit Drawer ({count})</h2>\n\
 <table class=\"audit-table\"><thead><tr><th>Rule</th><th>Scope</th><th>Detail</th><th>Reason</th><th>Author / Source</th><th>Expires</th></tr></thead><tbody>\n\
 {rows}</tbody></table>\n\
-</div>\n\
-</details>\n",
-        open = if count > 0 { " open" } else { "" },
+</div>\n"
     )
 }
 
@@ -605,11 +624,29 @@ fn render_diagnostic_cards(report: &ReportV1) -> String {
             )
         };
 
+        let subtype_chip = if diag.subtype.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "<span class=\"subtype-badge\">{}</span>",
+                escape_html(&diag.subtype.replace('_', " "))
+            )
+        };
+        let card_body = if diag.message.is_empty() {
+            format!("<strong>{}</strong>", escape_html(&diag.title))
+        } else {
+            format!(
+                "<strong>{}</strong><div class=\"card-subtitle\">{}</div>",
+                escape_html(&diag.message),
+                escape_html(&diag.title),
+            )
+        };
+
         let _ = writeln!(
             out,
             "<article class=\"diag-card\" data-diag-idx=\"{idx}\" data-engine=\"{}\" data-severity=\"{sev}\" data-waived=\"{}\" data-search=\"{search_blob}\">\n\
-  <div class=\"card-head\"><span class=\"idx-num\">#{}</span><span class=\"pill {pill_cls}\">{pill_label}</span><code class=\"rule-code\"{tooltip}>{}</code><span class=\"scope\">{}</span></div>\n\
-  <div class=\"card-title\">{}</div>\n\
+  <div class=\"card-head\"><span class=\"idx-num\">#{}</span><span class=\"pill {pill_cls}\">{pill_label}</span><code class=\"rule-code\"{tooltip}>{}</code>{subtype_chip}<span class=\"scope\">{}</span></div>\n\
+  <div class=\"card-title\">{card_body}</div>\n\
   <div class=\"card-loc\"><code>{}</code>{xy_text}</div>\n\
   <div class=\"card-chips\">{meta_chips}</div>\n\
   <div class=\"card-detail\">\n\
@@ -623,7 +660,6 @@ fn render_diagnostic_cards(report: &ReportV1) -> String {
             idx + 1,
             escape_html(&diag.rule_id),
             escape_html(&diag.location.scope),
-            finding_detail(diag),
             escape_html(&loc_line),
             escape_html(&diag.remediation),
             escape_html(&diag.fingerprint),
@@ -732,16 +768,17 @@ pub fn render_html(report: &ReportV1, graph: &DesignGraph, options: &HtmlReportO
 <style>\n\
 :root{{--bg:#0d1117;--panel:#161b22;--panel2:#1c2128;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--err:#ef4444;--warn:#f59e0b;--info:#38bdf8;--pass:#22c55e;--waived:#94a3b8;}}\n\
 *{{box-sizing:border-box;}}\n\
-body{{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column;min-height:100vh;}}\n\
-header{{background:var(--panel);border-bottom:1px solid var(--border);padding:0.75rem 1rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.75rem;}}\n\
+html,body{{height:100%;overflow:hidden;}}\n\
+body{{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column;height:100vh;}}\n\
+header{{flex:0 0 auto;background:var(--panel);border-bottom:1px solid var(--border);padding:0.55rem 0.9rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.65rem;}}\n\
 .brand{{display:flex;align-items:center;gap:0.65rem;}}\n\
-.brand h1{{margin:0;font-size:1.05rem;letter-spacing:0.01em;}}\n\
-.meta-bar{{display:flex;flex-wrap:wrap;gap:0.8rem;font-size:0.82rem;color:var(--muted);align-items:center;}}\n\
+.brand h1{{margin:0;font-size:1.0rem;letter-spacing:0.01em;}}\n\
+.meta-bar{{display:flex;flex-wrap:wrap;gap:0.75rem;font-size:0.8rem;color:var(--muted);align-items:center;}}\n\
 .meta-bar strong{{color:var(--text);}}\n\
 .meta-bar code{{background:var(--panel2);padding:0.1rem 0.35rem;border-radius:4px;color:var(--text);}}\n\
-.notices{{display:flex;flex-wrap:wrap;gap:0.5rem;padding:0.45rem 1rem;background:#131820;border-bottom:1px solid var(--border);font-size:0.8rem;}}\n\
+.notices{{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:0.5rem;padding:0.35rem 0.9rem;background:#131820;border-bottom:1px solid var(--border);font-size:0.78rem;}}\n\
 .notices:empty{{display:none;}}\n\
-.notice{{padding:0.15rem 0.5rem;border-radius:4px;}}\n\
+.notice{{padding:0.12rem 0.45rem;border-radius:4px;}}\n\
 .notice.warn{{background:rgba(245,158,11,0.16);color:#fbbf24;border:1px solid rgba(245,158,11,0.35);}}\n\
 .notice.info{{background:rgba(56,189,248,0.15);color:#7dd3fc;border:1px solid rgba(56,189,248,0.35);}}\n\
 .pill{{display:inline-block;padding:0.12rem 0.45rem;border-radius:999px;font-weight:700;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.03em;}}\n\
@@ -750,37 +787,47 @@ header{{background:var(--panel);border-bottom:1px solid var(--border);padding:0.
 .pill.warning{{background:rgba(245,158,11,0.18);color:#fbbf24;border:1px solid rgba(245,158,11,0.4);}}\n\
 .pill.info{{background:rgba(56,189,248,0.18);color:#7dd3fc;border:1px solid rgba(56,189,248,0.4);}}\n\
 .pill.waived,.pill.skipped{{background:rgba(148,163,184,0.16);color:#cbd5e1;border:1px solid rgba(148,163,184,0.35);}}\n\
-main{{display:grid;grid-template-columns:minmax(0,1fr) 420px;flex:1;min-height:68vh;}}\n\
-@media(max-width:980px){{main{{grid-template-columns:1fr;}}}}\n\
-.stage{{position:relative;display:flex;flex-direction:column;background:#080b10;border-right:1px solid var(--border);min-height:460px;}}\n\
-.toolbar{{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.5rem 0.75rem;background:var(--panel);border-bottom:1px solid var(--border);}}\n\
+main{{display:grid;grid-template-columns:minmax(0,1fr) 430px;flex:1 1 auto;min-height:0;overflow:hidden;}}\n\
+@media(max-width:860px){{html,body{{height:auto;overflow:auto;}}main{{grid-template-columns:1fr;overflow:visible;}}.stage{{min-height:55vh;}}.sidebar{{max-height:70vh;}}}}\n\
+.stage{{position:relative;display:flex;flex-direction:column;background:#080b10;border-right:1px solid var(--border);min-height:0;overflow:hidden;}}\n\
+.toolbar{{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem;padding:0.45rem 0.7rem;background:var(--panel);border-bottom:1px solid var(--border);}}\n\
 .btn-group{{display:flex;flex-wrap:wrap;gap:0.35rem;align-items:center;}}\n\
 button{{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:0.25rem 0.55rem;font-size:0.78rem;cursor:pointer;display:inline-flex;align-items:center;gap:0.35rem;}}\n\
 button:hover{{border-color:#58a6ff;}}\n\
 button.active{{background:#1f324d;border-color:#58a6ff;color:#fff;}}\n\
 .swatch{{width:9px;height:9px;border-radius:2px;display:inline-block;}}\n\
-.viewport{{position:relative;flex:1;overflow:hidden;cursor:grab;user-select:none;}}\n\
+.viewport{{position:relative;flex:1 1 auto;min-height:0;overflow:hidden;cursor:grab;user-select:none;}}\n\
 .viewport.dragging{{cursor:grabbing;}}\n\
 #bp-svg{{width:100%;height:100%;display:block;}}\n\
 .overlay-item{{cursor:pointer;}}\n\
-.overlay-item.active .ov-halo{{fill-opacity:0.42;stroke-width:0.35;}}\n\
+.ov-pin-scale{{transform-box:view-box;transform-origin:0 0;transform:scale(var(--bp-pin-scale,1));}}\n\
+.overlay-item.active .ov-halo{{fill-opacity:0.06;stroke-width:0.38;}}\n\
+.overlay-item.active .ov-pin{{stroke:#fff;}}\n\
 .overlay-item.active .ov-line,.overlay-item.active .ov-poly{{filter:drop-shadow(0 0 0.8px #fff);}}\n\
-.coords{{position:absolute;bottom:0.6rem;left:0.75rem;background:rgba(13,17,23,0.88);border:1px solid var(--border);border-radius:6px;padding:0.2rem 0.5rem;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:0.75rem;color:var(--muted);pointer-events:none;}}\n\
+.coords{{position:absolute;bottom:0.55rem;left:0.7rem;background:rgba(13,17,23,0.88);border:1px solid var(--border);border-radius:6px;padding:0.2rem 0.5rem;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:0.74rem;color:var(--muted);pointer-events:none;}}\n\
 .sch-only-banner{{position:absolute;top:1rem;left:50%;transform:translateX(-50%);background:rgba(22,27,34,0.94);border:1px solid var(--border);border-radius:8px;padding:0.7rem 1rem;font-size:0.85rem;color:var(--muted);z-index:2;}}\n\
-.sidebar{{display:flex;flex-direction:column;background:var(--panel);max-height:calc(100vh - 110px);overflow:hidden;}}\n\
-.filters{{padding:0.65rem 0.75rem;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:0.45rem;}}\n\
+.sidebar{{display:flex;flex-direction:column;background:var(--panel);min-height:0;overflow:hidden;}}\n\
+.sidebar-tabs{{flex:0 0 auto;display:grid;grid-template-columns:repeat(3,1fr);gap:0.25rem;padding:0.45rem 0.6rem;background:var(--bg);border-bottom:1px solid var(--border);}}\n\
+.sidebar-tabs button{{justify-content:center;padding:0.35rem 0.4rem;font-weight:600;font-size:0.76rem;}}\n\
+.tab-panel{{display:none;flex:1 1 auto;min-height:0;overflow:hidden;}}\n\
+.tab-panel.active{{display:flex;flex-direction:column;}}\n\
+.filters{{flex:0 0 auto;padding:0.6rem 0.7rem;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:0.45rem;}}\n\
 .filter-row{{display:flex;flex-wrap:wrap;gap:0.3rem;align-items:center;}}\n\
 #bp-search{{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:0.4rem 0.6rem;font-size:0.82rem;}}\n\
-.count-bar{{font-size:0.76rem;color:var(--muted);display:flex;justify-content:space-between;}}\n\
-.diag-list{{flex:1;overflow-y:auto;padding:0.5rem 0.65rem;display:flex;flex-direction:column;gap:0.45rem;}}\n\
+.count-bar{{font-size:0.75rem;color:var(--muted);display:flex;justify-content:space-between;}}\n\
+.diag-list{{flex:1 1 auto;min-height:0;overflow-y:auto;padding:0.5rem 0.65rem;display:flex;flex-direction:column;gap:0.45rem;}}\n\
+.panel-scroll{{flex:1 1 auto;min-height:0;overflow:auto;padding:0.6rem 0.75rem;}}\n\
+.panel-title{{margin:0 0 0.55rem 0;font-size:0.86rem;color:var(--text);}}\n\
 .diag-card{{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:0.55rem 0.65rem;cursor:pointer;transition:border-color .12s;}}\n\
 .diag-card:hover{{border-color:#58a6ff;}}\n\
 .diag-card.selected{{border-color:#58a6ff;background:#1a2433;}}\n\
-.card-head{{display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;margin-bottom:0.25rem;}}\n\
+.card-head{{display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;margin-bottom:0.28rem;}}\n\
 .idx-num{{font-family:ui-monospace,Consolas,monospace;font-size:0.74rem;color:var(--muted);}}\n\
 .rule-code{{font-size:0.78rem;color:#93c5fd;}}\n\
+.subtype-badge{{font-size:0.7rem;padding:0.06rem 0.36rem;border-radius:4px;background:rgba(147,197,253,0.12);color:#bfdbfe;border:1px solid rgba(147,197,253,0.28);}}\n\
 .scope{{margin-left:auto;font-size:0.74rem;color:var(--muted);}}\n\
 .card-title{{font-size:0.82rem;line-height:1.35;margin-bottom:0.25rem;}}\n\
+.card-subtitle{{font-size:0.74rem;color:var(--muted);margin-top:0.15rem;}}\n\
 .card-loc{{font-size:0.74rem;color:var(--muted);word-break:break-all;}}\n\
 .card-chips{{display:flex;flex-wrap:wrap;gap:0.3rem;margin-top:0.3rem;}}\n\
 .chip{{font-size:0.71rem;background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:0.08rem 0.35rem;color:#c9d1d9;}}\n\
@@ -793,15 +840,11 @@ button.active{{background:#1f324d;border-color:#58a6ff;color:#fff;}}\n\
 .fp{{font-size:0.72rem;color:var(--muted);}}\n\
 .waiver-note{{margin:0.3rem 0 0 0;color:#cbd5e1;font-size:0.76rem;}}\n\
 .empty-state{{padding:1.25rem;text-align:center;color:var(--muted);font-size:0.86rem;}}\n\
-.drawers{{padding:0.75rem 1rem;background:var(--bg);border-top:1px solid var(--border);display:flex;flex-direction:column;gap:0.65rem;}}\n\
-.drawer{{background:var(--panel);border:1px solid var(--border);border-radius:8px;}}\n\
-.drawer summary{{padding:0.6rem 0.85rem;font-weight:600;font-size:0.88rem;cursor:pointer;}}\n\
-.drawer-body{{padding:0 0.85rem 0.85rem 0.85rem;overflow-x:auto;}}\n\
-.audit-table{{width:100%;border-collapse:collapse;font-size:0.8rem;}}\n\
-.audit-table th,.audit-table td{{border-top:1px solid var(--border);padding:0.4rem 0.55rem;text-align:left;vertical-align:top;}}\n\
-.audit-table th{{color:var(--muted);font-weight:600;}}\n\
+.audit-table{{width:100%;border-collapse:collapse;font-size:0.76rem;}}\n\
+.audit-table th,.audit-table td{{border-top:1px solid var(--border);padding:0.35rem 0.45rem;text-align:left;vertical-align:top;}}\n\
+.audit-table th{{color:var(--muted);font-weight:600;position:sticky;top:0;background:var(--panel);}}\n\
 .muted{{color:var(--muted);}}\n\
-footer{{padding:0.75rem 1rem;font-size:0.78rem;color:var(--muted);border-top:1px solid var(--border);background:var(--panel);}}\n\
+footer{{flex:0 0 auto;padding:0.38rem 0.9rem;font-size:0.72rem;color:var(--muted);border-top:1px solid var(--border);background:var(--panel);}}\n\
 </style>\n\
 </head>\n\
 <body>\n\
@@ -835,34 +878,43 @@ footer{{padding:0.75rem 1rem;font-size:0.78rem;color:var(--muted);border-top:1px
       <div id=\"bp-coords\" class=\"coords\">X 0.00 mm, Y 0.00 mm</div>\n\
     </div>\n\
   </section>\n\
-  <aside class=\"sidebar\" aria-label=\"Diagnostics\">\n\
-    <div class=\"filters\">\n\
-      <input id=\"bp-search\" type=\"search\" placeholder=\"Search rule, net, RefDes, or message...\" aria-label=\"Filter findings\">\n\
-      <div class=\"filter-row\">\n\
-        <button type=\"button\" class=\"active\" data-filter-engine=\"all\">All</button>\n\
-        <button type=\"button\" data-filter-engine=\"ee\">EE</button>\n\
-        <button type=\"button\" data-filter-engine=\"dfm\">DFM</button>\n\
-        <button type=\"button\" data-filter-engine=\"thm\">THM</button>\n\
-        <button type=\"button\" data-filter-engine=\"rp\">RP</button>\n\
-      </div>\n\
-      <div class=\"filter-row\">\n\
-        <button type=\"button\" class=\"active\" data-filter-sev=\"all\">All ({total_all})</button>\n\
-        <button type=\"button\" data-filter-sev=\"error\">Error ({errors})</button>\n\
-        <button type=\"button\" data-filter-sev=\"warning\">Warn ({warnings})</button>\n\
-        <button type=\"button\" data-filter-sev=\"info\">Info ({info})</button>\n\
-        <button type=\"button\" data-filter-sev=\"waived\">Waived ({waived})</button>\n\
-      </div>\n\
-      <div class=\"count-bar\"><span id=\"bp-visible-count\">Showing {total_all} of {total_all}</span><span>Click any finding to locate</span></div>\n\
+  <aside class=\"sidebar\" aria-label=\"Inspector\">\n\
+    <div class=\"sidebar-tabs\" role=\"tablist\">\n\
+      <button type=\"button\" role=\"tab\" class=\"active\" data-tab=\"findings\" aria-selected=\"true\">Findings ({total_all})</button>\n\
+      <button type=\"button\" role=\"tab\" data-tab=\"matrix\" aria-selected=\"false\">Rules (33)</button>\n\
+      <button type=\"button\" role=\"tab\" data-tab=\"waived\" aria-selected=\"false\">Waived ({waived})</button>\n\
     </div>\n\
-    <div class=\"diag-list\">\n\
-      {cards_html}\n\
+    <div class=\"tab-panel active\" data-tab-panel=\"findings\">\n\
+      <div class=\"filters\">\n\
+        <input id=\"bp-search\" type=\"search\" placeholder=\"Search rule, net, RefDes, or message...\" aria-label=\"Filter findings\">\n\
+        <div class=\"filter-row\">\n\
+          <button type=\"button\" class=\"active\" data-filter-engine=\"all\">All</button>\n\
+          <button type=\"button\" data-filter-engine=\"ee\">EE</button>\n\
+          <button type=\"button\" data-filter-engine=\"dfm\">DFM</button>\n\
+          <button type=\"button\" data-filter-engine=\"thm\">THM</button>\n\
+          <button type=\"button\" data-filter-engine=\"rp\">RP</button>\n\
+        </div>\n\
+        <div class=\"filter-row\">\n\
+          <button type=\"button\" class=\"active\" data-filter-sev=\"all\">All ({total_all})</button>\n\
+          <button type=\"button\" data-filter-sev=\"error\">Error ({errors})</button>\n\
+          <button type=\"button\" data-filter-sev=\"warning\">Warn ({warnings})</button>\n\
+          <button type=\"button\" data-filter-sev=\"info\">Info ({info})</button>\n\
+          <button type=\"button\" data-filter-sev=\"waived\">Waived ({waived})</button>\n\
+        </div>\n\
+        <div class=\"count-bar\"><span id=\"bp-visible-count\">Showing {total_all} of {total_all}</span><span>Click any finding to locate</span></div>\n\
+      </div>\n\
+      <div class=\"diag-list\">\n\
+        {cards_html}\n\
+      </div>\n\
+    </div>\n\
+    <div class=\"tab-panel\" data-tab-panel=\"matrix\">\n\
+      {matrix_html}\n\
+    </div>\n\
+    <div class=\"tab-panel\" data-tab-panel=\"waived\">\n\
+      {waived_html}\n\
     </div>\n\
   </aside>\n\
 </main>\n\
-<section class=\"drawers\">\n\
-  {matrix_html}\n\
-  {waived_html}\n\
-</section>\n\
 <footer>{disclaimer}</footer>\n\
 <script id=\"bp-data\" type=\"application/json\">{data_json}</script>\n\
 <script>{viewer_js}</script>\n\

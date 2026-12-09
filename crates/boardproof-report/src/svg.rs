@@ -861,7 +861,6 @@ fn render_overlays_group(
     default_span_mm: f64,
 ) -> Vec<DiagFocus> {
     let mut focus_list = Vec::with_capacity(all_diags.len());
-    let pin_r = format_f64_mm(marker_radius_mm);
     let pin_stroke = format_f64_mm((marker_radius_mm * 0.28).max(0.06));
     let font_size = format_f64_mm((marker_radius_mm * 1.1).max(0.35));
 
@@ -970,18 +969,20 @@ fn render_overlays_group(
 
         if let Some((px, py)) = primary_xy {
             let num = idx + 1;
+            let ring_r = format_f64_mm(marker_radius_mm * 0.95);
+            let tick_in = format_f64_mm(marker_radius_mm * 0.45);
+            let tick_out = format_f64_mm(marker_radius_mm * 1.45);
+            let badge_off = format_f64_mm(marker_radius_mm * 1.15);
+            let badge_r = format_f64_mm(marker_radius_mm * 0.72);
+            let badge_font = format_f64_mm(marker_radius_mm * 0.85);
             let _ = writeln!(
                 group_body,
-                "    <circle class=\"ov-halo\" cx=\"{px}\" cy=\"{py}\" r=\"{}\" fill=\"{color}\" fill-opacity=\"0.18\" stroke=\"{color}\" stroke-width=\"{pin_stroke}\"/>",
-                format_f64_mm(marker_radius_mm * 1.45)
-            );
-            let _ = writeln!(
-                group_body,
-                "    <circle class=\"ov-pin\" cx=\"{px}\" cy=\"{py}\" r=\"{pin_r}\" fill=\"{color}\" stroke=\"#0b0f14\" stroke-width=\"{pin_stroke}\"/>"
-            );
-            let _ = writeln!(
-                group_body,
-                "    <text class=\"ov-num\" x=\"{px}\" y=\"{py}\" fill=\"#0b0f14\" font-size=\"{font_size}\" font-weight=\"700\" text-anchor=\"middle\" dominant-baseline=\"central\">{num}</text>"
+                "    <g class=\"ov-pin-group\" transform=\"translate({px} {py})\"><g class=\"ov-pin-scale\">\n\
+      <circle class=\"ov-halo\" cx=\"0\" cy=\"0\" r=\"{ring_r}\" fill=\"{color}\" fill-opacity=\"0.12\" stroke=\"{color}\" stroke-width=\"{pin_stroke}\"/>\n\
+      <path class=\"ov-cross\" d=\"M-{tick_out} 0H-{tick_in}M{tick_in} 0H{tick_out}M0 -{tick_out}V-{tick_in}M0 {tick_in}V{tick_out}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{pin_stroke}\" stroke-linecap=\"round\"/>\n\
+      <circle class=\"ov-pin\" cx=\"{badge_off}\" cy=\"-{badge_off}\" r=\"{badge_r}\" fill=\"{color}\" stroke=\"#0b0f14\" stroke-width=\"{pin_stroke}\"/>\n\
+      <text class=\"ov-num\" x=\"{badge_off}\" y=\"-{badge_off}\" fill=\"#0b0f14\" font-size=\"{badge_font}\" font-weight=\"700\" text-anchor=\"middle\" dominant-baseline=\"central\">{num}</text>\n\
+    </g></g>"
             );
         }
 
