@@ -13,7 +13,7 @@ env:
 
 jobs:
   lint:
-    name: Format & Clippy
+    name: Format, Clippy & Hygiene
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -31,10 +31,18 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Run Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Check public repository hygiene
+        shell: bash
+        run: |
+          if git ls-files | grep -Eq '^(CONCEPT\.md|AGENTS\.md|docs/)'; then
+            echo "ERROR: local-only file tracked in git" >&2
+            exit 1
+          fi
 
   test:
-    name: Test (${{ matrix.os }})
+    name: Test & Determinism (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -50,8 +58,75 @@ jobs:
       - name: Cache Cargo registry and target
         uses: Swatinem/rust-cache@v2
 
-      - name: Run workspace tests
-        run: cargo test --workspace
+      - name: Run workspace tests (including real-board smoke & mutations)
+        run: cargo test --workspace --locked
+
+      - name: Smoke-test benchmark targets
+        run: cargo test --workspace --benches --locked
+
+      - name: Generate cross-OS & thread-count SHA-256 report digests
+        shell: bash
+        run: |
+          BIN="target/debug/boardproof"
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            BIN="target/debug/boardproof.exe"
+          fi
+          PYTHON="python3"
+          if ! command -v python3 >/dev/null 2>&1; then
+            PYTHON="python"
+          fi
+          "${PYTHON}" tests/ci/determinism_digests.py generate \
+            --bin "${BIN}" \
+            --out "digests-${{ matrix.os }}.json"
+
+      - name: Upload OS determinism digests
+        uses: actions/upload-artifact@v4
+        with:
+          name: digests-${{ matrix.os }}
+          path: digests-${{ matrix.os }}.json
+          retention-days: 7
+
+  determinism-and-schemas:
+    name: Cross-OS Determinism & SARIF 2.1.0 Schema
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Download OS determinism digests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: digests-*
+          merge-multiple: true
+          path: digests
+
+      - name: Compare SHA-256 digests across Linux, macOS, and Windows
+        run: |
+          python3 tests/ci/determinism_digests.py compare \
+            digests/digests-ubuntu-latest.json \
+            digests/digests-macos-latest.json \
+            digests/digests-windows-latest.json
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build CLI binary
+        run: cargo build --bin boardproof --locked
+
+      - name: Validate emitted SARIF against official OASIS SARIF 2.1.0 schema
+        run: |
+          python3 -m pip install --quiet jsonschema
+          curl -fsSL \
+            "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json" \
+            -o "${RUNNER_TEMP}/sarif-schema-2.1.0.json"
+          python3 tests/ci/determinism_digests.py generate \
+            --bin target/debug/boardproof \
+            --out "${RUNNER_TEMP}/digests-schema-check.json" \
+            --sarif-schema "${RUNNER_TEMP}/sarif-schema-2.1.0.json"
 
   msrv:
     name: MSRV (Rust 1.85)
@@ -66,5 +141,29 @@ jobs:
       - name: Cache Cargo registry and target
         uses: Swatinem/rust-cache@v2
 
-      - name: Check workspace compilation on MSRV
-        run: cargo check --workspace --all-targets
+      - name: Run workspace test suite on MSRV
+        run: cargo test --workspace --locked
+
+  release-size:
+    name: Release Build & Binary Size Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build stripped release binary
+        run: cargo build --release --locked --bin boardproof
+
+      - name: Enforce < 12 MB binary size ceiling
+        shell: bash
+        run: |
+          SIZE=$(stat -c%s target/release/boardproof)
+          LIMIT=$((12 * 1024 * 1024))
+          echo "Release binary size: ${SIZE} bytes (limit: ${LIMIT} bytes)"
+          test "${SIZE}" -lt "${LIMIT}"

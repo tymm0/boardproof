@@ -1,0 +1,125 @@
+name: Real-Board Corpus & KiCad Parity
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Run nightly at 05:17 UTC
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  KICAD_IMAGE: kicad/kicad:10.0
+
+jobs:
+  real-board-corpus:
+    name: Real-Board Corpus (Pinned Permissive Boards)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Cache downloaded real-board corpus
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/boardproof-corpus
+          key: boardproof-corpus-v2-${{ hashFiles('tests/parity/corpus.json') }}
+
+      - name: Build release CLI binary
+        run: cargo build --release --locked --bin boardproof
+
+      - name: Run BoardProof across pinned real-world KiCad corpus
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 tests/corpus/run_corpus.py \
+            --bin target/release/boardproof \
+            --cache ~/.cache/boardproof-corpus \
+            --determinism \
+            --timeout 30 \
+            --min-parse-rate 0.95 \
+            --json-out corpus-summary.json \
+            --markdown-out corpus-summary.md
+
+      - name: Publish corpus summary to workflow summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f corpus-summary.md ]; then
+            cat corpus-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload corpus report artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-board-corpus-report
+          path: |
+            corpus-summary.json
+            corpus-summary.md
+          retention-days: 14
+
+  kicad-cli-parity:
+    name: Differential Parity vs Official kicad-cli
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Cache downloaded real-board corpus
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/boardproof-corpus
+          key: boardproof-corpus-v2-${{ hashFiles('tests/parity/corpus.json') }}
+
+      - name: Pull official KiCad container image and create kicad-cli shim
+        shell: bash
+        run: |
+          mkdir -p "${HOME}/.cache/boardproof-corpus"
+          docker pull "${KICAD_IMAGE}"
+          mkdir -p "${RUNNER_TEMP}/kicad-bin"
+          cat << 'EOF' > "${RUNNER_TEMP}/kicad-bin/kicad-cli"
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec docker run --rm \
+            -u "$(id -u):$(id -g)" \
+            -v /tmp:/tmp \
+            -v "${GITHUB_WORKSPACE}:${GITHUB_WORKSPACE}" \
+            -v "${HOME}/.cache/boardproof-corpus:${HOME}/.cache/boardproof-corpus" \
+            -w "${PWD}" \
+            "${KICAD_IMAGE}" kicad-cli "$@"
+          EOF
+          chmod +x "${RUNNER_TEMP}/kicad-bin/kicad-cli"
+          echo "${RUNNER_TEMP}/kicad-bin" >> "${GITHUB_PATH}"
+          "${RUNNER_TEMP}/kicad-bin/kicad-cli" version
+
+      - name: Build independent netlist reader example
+        run: cargo build --release --locked -p boardproof-kicad --example netlist
+
+      - name: Verify schematic netlist parity vs kicad-cli (compat fixtures + permissive corpus)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 tests/parity/check.py \
+            --reader target/release/examples/netlist \
+            --corpus-cache ~/.cache/boardproof-corpus
+
+      - name: Verify EE-012 parity vs kicad-cli pcb drc --schematic-parity
+        run: |
+          cargo test --locked -p boardproof-cli --test semantic -- --ignored

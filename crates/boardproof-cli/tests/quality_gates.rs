@@ -1,0 +1,221 @@
+//! Phase-level quality gates:
+//! - 33-rule catalog, CLI (`list-rules` / `explain`), fixture, and waiver completeness
+//! - `boardproof schema` JSON Schema Draft 2020-12 structural validity
+//! - Public repository hygiene (no tracked local-only docs or references)
+
+use serde_json::Value;
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+fn boardproof_bin() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_boardproof"))
+}
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+#[test]
+fn all_33_core_rules_have_catalog_cli_fixture_and_waiver_coverage() {
+    let core_rules: BTreeSet<String> = (1..=4)
+        .map(|n| format!("RP-{n:03}"))
+        .chain((1..=12).map(|n| format!("DFM-{n:03}")))
+        .chain((1..=5).map(|n| format!("THM-{n:03}")))
+        .chain((1..=12).map(|n| format!("EE-{n:03}")))
+        .collect();
+    assert_eq!(core_rules.len(), 33);
+
+    let mut expected_catalog = core_rules.clone();
+    expected_catalog.extend([
+        "DFM-PROFILE".to_owned(),
+        "WAIVER-EXPIRED".to_owned(),
+        "WAIVER-UNUSED".to_owned(),
+    ]);
+
+    // 1. In-process catalog completeness (33 core rules + 3 meta rules).
+    let catalog_ids: BTreeSet<String> = boardproof_rules::all_rule_catalog()
+        .iter()
+        .map(|r| r.id.to_owned())
+        .collect();
+    assert_eq!(catalog_ids, expected_catalog);
+
+    // 2. CLI `list-rules --json` and `explain <RULE_ID>` completeness.
+    let list_out = boardproof_bin()
+        .args(["list-rules", "--json"])
+        .output()
+        .expect("run list-rules");
+    assert_eq!(list_out.status.code(), Some(0));
+    let listed: Vec<Value> = serde_json::from_slice(&list_out.stdout).expect("parse list-rules");
+    let listed_ids: BTreeSet<String> = listed
+        .iter()
+        .map(|r| r["id"].as_str().expect("id").to_owned())
+        .collect();
+    assert_eq!(listed_ids, expected_catalog);
+
+    for rule_id in &expected_catalog {
+        let explain = boardproof_bin()
+            .args(["explain", rule_id])
+            .output()
+            .expect("run explain");
+        assert_eq!(
+            explain.status.code(),
+            Some(0),
+            "boardproof explain {rule_id} failed"
+        );
+        let text = String::from_utf8(explain.stdout).expect("utf-8 explain");
+        assert!(
+            text.contains(rule_id),
+            "explain output for {rule_id} should mention rule ID"
+        );
+    }
+
+    // 3. Dedicated snapshot + waiver coverage across all 33 core rules.
+    let snapshots_dir = repo_root().join("crates/boardproof-cli/tests/snapshots");
+    let mut snapshot_corpus = String::new();
+    for entry in fs::read_dir(&snapshots_dir).expect("read snapshots dir") {
+        let path = entry.expect("snapshot entry").path();
+        if path.extension().and_then(|e| e.to_str()) == Some("snap") {
+            snapshot_corpus.push_str(&fs::read_to_string(&path).expect("read snap"));
+            snapshot_corpus.push('\n');
+        }
+    }
+
+    let mut waiver_corpus = String::new();
+    for rel in [
+        "tests/fixtures/dfm/waived.toml",
+        "tests/fixtures/thm/waivers.toml",
+        "tests/fixtures/ee/waivers.toml",
+        "tests/fixtures/waivers/nearby_clearance_no_collision/boardproof.toml",
+        "tests/fixtures/waivers/pair_inline/board.kicad_pcb",
+        "tests/fixtures/waivers/variant_scoped_waiver/boardproof.toml",
+        "crates/boardproof-cli/tests/phase5.rs",
+    ] {
+        waiver_corpus.push_str(&fs::read_to_string(repo_root().join(rel)).expect(rel));
+        waiver_corpus.push('\n');
+    }
+
+    for rule_id in &core_rules {
+        let slug = rule_id.to_ascii_lowercase().replace('-', "");
+        let slug_prefix = format!("{slug}_");
+        assert!(
+            snapshot_corpus.contains(rule_id.as_str()) || snapshot_corpus.contains(&slug_prefix),
+            "missing snapshot coverage for {rule_id}"
+        );
+        assert!(
+            waiver_corpus.contains(rule_id.as_str()),
+            "missing waiver coverage for {rule_id}"
+        );
+    }
+}
+
+#[test]
+fn cli_schema_emits_valid_json_schema_2020_12() {
+    let out = boardproof_bin().arg("schema").output().expect("run schema");
+    assert_eq!(out.status.code(), Some(0));
+    let schema: Value = serde_json::from_slice(&out.stdout).expect("valid JSON schema");
+    let draft = schema["$schema"].as_str().expect("$schema field");
+    assert!(
+        draft.contains("2020-12"),
+        "expected JSON Schema Draft 2020-12, got {draft}"
+    );
+    let props = schema["properties"].as_object().expect("root properties");
+    for section in [
+        "schema_version",
+        "project",
+        "dfm",
+        "thermal",
+        "return_path",
+        "nets",
+        "net_classes",
+        "components",
+        "rules",
+        "waivers",
+    ] {
+        assert!(
+            props.contains_key(section),
+            "boardproof schema missing top-level section `{section}`"
+        );
+    }
+}
+
+#[test]
+fn public_repository_hygiene_blocks_local_docs_and_references() {
+    let root = repo_root();
+    if !root.join(".git").exists() {
+        return;
+    }
+    let out = Command::new("git")
+        .current_dir(&root)
+        .args(["ls-files", "-z"])
+        .output()
+        .expect("run git ls-files");
+    assert!(out.status.success(), "git ls-files failed");
+
+    let forbidden_paths = ["CONCEPT.md", "AGENTS.md", "docs/"];
+    let forbidden_refs = ["CONCEPT.md", "AGENTS.md", "docs/spec/"];
+
+    for raw in out.stdout.split(|&b| b == 0).filter(|s| !s.is_empty()) {
+        let rel = String::from_utf8_lossy(raw);
+        for prefix in forbidden_paths {
+            assert!(
+                rel != prefix && !rel.starts_with(prefix),
+                "local-only path must never be tracked in git: {rel}"
+            );
+        }
+        // Scan tracked public docs and source files (skipping this hygiene test itself).
+        if rel == "crates/boardproof-cli/tests/quality_gates.rs" {
+            continue;
+        }
+        if rel == "README.md"
+            || rel == "tests/corpus/smoke/README.md"
+            || (rel.starts_with("crates/") && rel.ends_with(".rs"))
+        {
+            let text = fs::read_to_string(root.join(rel.as_ref())).expect("read tracked file");
+            for needle in forbidden_refs {
+                assert!(
+                    !text.contains(needle),
+                    "tracked public file {rel} references local-only path `{needle}`"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn corpus_manifest_contains_only_verified_permissive_licenses() {
+    let manifest_path = repo_root().join("tests/parity/corpus.json");
+    let raw = fs::read_to_string(&manifest_path).expect("read tests/parity/corpus.json");
+    let rows: Vec<Value> = serde_json::from_str(&raw).expect("parse corpus.json");
+    assert!(
+        !rows.is_empty(),
+        "tests/parity/corpus.json must not be empty"
+    );
+
+    const PERMISSIVE_SPDX: &[&str] = &[
+        "MIT",
+        "Apache-2.0",
+        "BSD-2-Clause",
+        "BSD-3-Clause",
+        "ISC",
+        "CC0-1.0",
+        "CERN-OHL-P-2.0",
+    ];
+
+    for row in &rows {
+        let repo = row["repository"].as_str().expect("repository");
+        let rev = row["revision"].as_str().expect("revision");
+        let license = row["license"]
+            .as_str()
+            .unwrap_or_else(|| panic!("corpus entry {repo} is missing explicit SPDX `license`"));
+        assert!(
+            PERMISSIVE_SPDX.contains(&license),
+            "corpus entry {repo} uses non-permissive or unapproved license `{license}`"
+        );
+        assert!(
+            rev.len() == 40 && rev.bytes().all(|b| b.is_ascii_hexdigit()),
+            "corpus entry {repo} must pin a full 40-char commit SHA, got `{rev}`"
+        );
+    }
+}

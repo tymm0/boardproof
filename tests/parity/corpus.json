@@ -1,157 +1,62 @@
 [
   {
-    "repository": "rgalland/PC-Engine_SuperGrafx_Schematics",
-    "revision": "60fee69d15e93bb3645ff9cd942f8b7669be420c",
-    "entry": "SuperGrafx_Schematics.kicad_pro"
-  },
-  {
     "repository": "GuitarML/GuitarPedalSTM32",
     "revision": "72dfd26114fa515f8440eb86c7d32173be304a98",
+    "license": "MIT",
     "entry": "hardware/STM32H7B0_GuitarPedal/STM32H7_GuitarPedal.kicad_pro"
-  },
-  {
-    "repository": "msinger/wideboy",
-    "revision": "fbade880409b1afc9c987f3057281c3bc80e6ef9",
-    "entry": "wideboy/wideboy.kicad_pro"
-  },
-  {
-    "repository": "msinger/xc17_prom_prog",
-    "revision": "ac3b13c0330e8bf971c5ab8df8f828cd0084320d",
-    "entry": "pcb/xc17_prom_prog/xc17_prom_prog.kicad_pro"
-  },
-  {
-    "repository": "PatrickBaus/SCAN2000",
-    "revision": "41fb4ee67ef8be336a642e199719f239d4784703",
-    "entry": "SCAN2000.kicad_pro"
-  },
-  {
-    "repository": "bearjhartjen/U-till",
-    "revision": "f6eafb82980d863d4152989750a6307e9ced7775",
-    "entry": "HARDWARE/Kicadfiles/u-till/u-till.kicad_pro"
-  },
-  {
-    "repository": "Pakequis/ProtoConn",
-    "revision": "ffd7c437a89f6b5c9abed5efc0b30509473ba5fd",
-    "entry": "Hardware/ProtoConn.kicad_pro"
-  },
-  {
-    "repository": "RasmusStagsted/ArtixDevBoard",
-    "revision": "800523e491f64307cd9df7abbdafe5e78850e1b0",
-    "entry": "AmplifierHat/AmplifierHat.kicad_pro"
-  },
-  {
-    "repository": "stonedDiscord/MagnavoxOdyssey",
-    "revision": "b72e717d1607231e7a5286e95c4923499b2790d6",
-    "entry": "MagnavoxOdyssey1/MagnavoxOdyssey1.kicad_pro"
-  },
-  {
-    "repository": "AbhiramV010/MCU-Datalogger",
-    "revision": "a77915b8c123736061ed38ea69611b3dbca3ec4a",
-    "entry": "DataLogger/DataLogger.kicad_pro"
-  },
-  {
-    "repository": "dabridgham/QSIC",
-    "revision": "836d0cc0263011ef53f9cf8b3711211934dd206e",
-    "entry": "qsic.kicad_pro"
   },
   {
     "repository": "DADDesign-Projects/Asynchronous-SPDIF-Mixer",
     "revision": "0a4008a0825cbdecd9b294c0d539558beefa1272",
+    "license": "MIT",
     "entry": "KiCad/MIxer_SPDIF_V1.0.kicad_pro"
   },
   {
     "repository": "peteryazdi/Ultrasound-Imaging-System",
     "revision": "4450590e7da674adf7062181046ff9b4343c547f",
+    "license": "MIT",
     "entry": "rev0/PCB/rev0_Tx_Circuit.kicad_pro"
   },
   {
     "repository": "brenocq/bldc-motor",
     "revision": "b74fb1d7a4637e437ef5a33e78a36db7c28fac7e",
+    "license": "MIT",
     "entry": "electronics/BLDCM-Power/BLDCM-Power.kicad_pro"
-  },
-  {
-    "repository": "yusenpai/kicad_spartan-6-fpga",
-    "revision": "c3da7f546d32ffd4bb6ba18a170ef9e3a739e06b",
-    "entry": "fpga.kicad_pro"
-  },
-  {
-    "repository": "JochiSt/OpenFlowMeter",
-    "revision": "34cd53a113a4911234ae1d617d1d013f2a3cc1cb",
-    "entry": "OpenFlowMeter.kicad_pro"
-  },
-  {
-    "repository": "calperxd/tangnano9k-kr260-hat",
-    "revision": "213db5f6d0d8493039aecc670129152cb41c4a7b",
-    "entry": "hardware/tangnano9k-kr260-hat.kicad_pro"
   },
   {
     "repository": "shishir-dey/pcb-dev-fpga-iCE40",
     "revision": "cde64e0965d9eced6458eded0963c3360bf0bfbd",
+    "license": "MIT",
     "entry": "KiCad/pcb-dev-fpga-iCE40/pcb-dev-fpga-iCE40.kicad_pro"
   },
   {
     "repository": "johonkanen/ti60f225_tube_control_card",
     "revision": "3dfe508671abd06ea9c52988cbac1108cb96f38b",
+    "license": "MIT",
     "entry": "kicad/tube_control_card.kicad_pro"
-  },
-  {
-    "repository": "minhle4397/Line-Follower-Robot-v2",
-    "revision": "ee76e7b24069161135cab607670d22473ab0009d",
-    "entry": "Hardware/DC_Motor_Controller.kicad_pro"
   },
   {
     "repository": "johonkanen/agilex3_control_card",
     "revision": "a5224b573ef615f4453dd135e29112219261c2d2",
+    "license": "MIT",
     "entry": "hardware/control_card.kicad_pro"
-  },
-  {
-    "repository": "Zektopic/ESP32S3-mini-DATALOGGER",
-    "revision": "b10b58eb99cbe6519ce92fd2e54f256d0606d9e4",
-    "entry": "ESP32-DEVKIT-DATALOGGER/ESp32-DEVKIT-DATALOGGER.kicad_pro"
-  },
-  {
-    "repository": "cfbird/usb3-sdr",
-    "revision": "9fe98e7490fd1701707399a1178b02299ec81f38",
-    "entry": "kicad/usb3-sdr.kicad_pro"
   },
   {
     "repository": "chl33/Plant133",
     "revision": "3f579ea28dc1d0df5321262bc49d19ee72a16201",
+    "license": "MIT",
     "entry": "KiCAD/Plant1337.kicad_pro"
-  },
-  {
-    "repository": "rome9080/machine-health-node",
-    "revision": "e2e1db3526ed28ee8101c3b1f8d46e469058367b",
-    "entry": "hardware/machine-health-node.kicad_pro"
   },
   {
     "repository": "alheir/gatebench",
     "revision": "cd66ba9342ef8368343ab3ffd8843db1b5f912e7",
+    "license": "CERN-OHL-P-2.0",
     "entry": "hardware/gatebench.kicad_pro"
-  },
-  {
-    "repository": "BrijModi/ESP32-Dev-Kit-Clone",
-    "revision": "ab7d6491243f16dd0895d63786f04da362e704fb",
-    "entry": "ESP32 Dev Kit.kicad_pro"
   },
   {
     "repository": "shishir-dey/pcb-rf-4g-ublox",
     "revision": "b6c3bb28dd9bbafc2a9814b81253b270e07b8576",
+    "license": "MIT",
     "entry": "Hardware/pcb-rf-4g-ublox/pcb-rf-4g-ublox.kicad_pro"
-  },
-  {
-    "repository": "jonathanmolla/bluetooth-headphones",
-    "revision": "e1f6123198c77026089accc43c3a6585340e6af7",
-    "entry": "hardware/main/Bluetooth Headphones Project.kicad_pro"
-  },
-  {
-    "repository": "KiCad/kicad-source-mirror",
-    "revision": "dcdc0f08d5825764805120878e3aee472b5d7b43",
-    "entry": "demos/tiny_tapeout/tinytapeout-demo.kicad_pro",
-    "files": [
-      "demos/tiny_tapeout/tinytapeout-demo.kicad_pro",
-      "demos/tiny_tapeout/tinytapeout-demo.kicad_sch",
-      "demos/tiny_tapeout/rp2040.kicad_sch"
-    ]
   }
 ]

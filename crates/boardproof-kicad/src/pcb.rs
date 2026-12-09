@@ -160,6 +160,31 @@ fn net(object: Node<'_, '_>, table: &NetTable<'_>) -> Result<Option<String>, Par
     Ok((!name.is_empty()).then(|| name.to_owned()))
 }
 
+fn track_layer(node: Node<'_, '_>) -> Result<String, ParseError> {
+    if let Some(layer) = child(node, "layer") {
+        return Ok(text_arg(layer, 0)?.to_owned());
+    }
+    if let Some(layers) = child(node, "layers") {
+        let mut first = None;
+        for arg in layers.children().skip(1) {
+            let Some(name) = arg.text() else {
+                continue;
+            };
+            if name.ends_with(".Cu") {
+                return Ok(name.to_owned());
+            }
+            if first.is_none() {
+                first = Some(name.to_owned());
+            }
+        }
+        if let Some(name) = first {
+            return Ok(name);
+        }
+        return Err(ParseError::at(layers.span(), "empty (layers ...)"));
+    }
+    Err(ParseError::at(node.span(), "missing (layer ...)"))
+}
+
 fn track(node: Node<'_, '_>, nets: &NetTable<'_>) -> Result<TrackSegment, ParseError> {
     let width = required(node, "width")?;
     let width_nm = length(width, 0)?;
@@ -173,7 +198,7 @@ fn track(node: Node<'_, '_>, nets: &NetTable<'_>) -> Result<TrackSegment, ParseE
             .map(|n| text_arg(n, 0).map(str::to_owned))
             .transpose()?,
         net: net(node, nets)?,
-        layer: text_arg(required(node, "layer")?, 0)?.to_owned(),
+        layer: track_layer(node)?,
         width_nm,
         start: point(required(node, "start")?)?,
         mid: if node.is_list("arc") {
@@ -449,6 +474,22 @@ mod tests {
             serde_json::to_value(graph).unwrap(),
             serde_json::to_value(read(original)).unwrap()
         );
+    }
+
+    #[test]
+    fn segment_and_arc_with_plural_layers_decode_copper_layer() {
+        let src = r#"(kicad_pcb (version 20241229)
+            (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (38 "B.Mask" user))
+            (net 0 "")
+            (net 1 "VMOT")
+            (segment (start 0 0) (end 10 0) (width 1) (layers "B.Cu" "B.Mask") (solder_mask_margin 0) (net 1))
+            (arc (start 10 0) (mid 11 1) (end 10 2) (width 1) (layers "F.Mask" "F.Cu") (net 1)))"#;
+        let g = decode(src, String::new()).unwrap();
+        assert_eq!(g.tracks.len(), 2);
+        assert_eq!(g.tracks[0].layer, "B.Cu");
+        assert_eq!(g.tracks[0].net.as_deref(), Some("VMOT"));
+        assert_eq!(g.tracks[1].layer, "F.Cu");
+        assert!(g.tracks[1].mid.is_some());
     }
 
     #[test]

@@ -51,7 +51,30 @@ impl ComponentRole {
             "M" => Self::Motor,
             "TP" => Self::TestPoint,
             "H" => Self::MountingHole,
-            _ => Self::Unknown,
+            _ => {
+                // Fall back to standard KiCad `Device:*` library symbols when
+                // schematics use subcircuit-prefixed designators (e.g. `Ca1`, `Ru1`).
+                if let Some(sym) = lib.strip_prefix("device:") {
+                    if sym == "c" || sym.starts_with("c_") || sym == "cp" || sym.starts_with("cp_")
+                    {
+                        return Self::Capacitor;
+                    }
+                    if sym == "r" || sym.starts_with("r_") {
+                        return Self::Resistor;
+                    }
+                    if sym == "l"
+                        || sym.starts_with("l_")
+                        || sym == "ferritebead"
+                        || sym.starts_with("ferritebead_")
+                    {
+                        return Self::Inductor;
+                    }
+                    if sym == "d" || sym.starts_with("d_") {
+                        return Self::Diode;
+                    }
+                }
+                Self::Unknown
+            }
         }
     }
 }
@@ -316,6 +339,15 @@ mod tests {
             ("VIN", None),
         ] {
             assert_eq!(Net::classify(n).max_voltage_v, v);
+        }
+        for (reference, lib, want) in [
+            ("Ca1", "Device:C", Capacitor),
+            ("Cb2", "Device:C_Small", Capacitor),
+            ("Ru1", "Device:R", Resistor),
+            ("FB1", "Device:FerriteBead", Inductor),
+            ("Dz1", "Device:D_Schottky", Diode),
+        ] {
+            assert_eq!(ComponentRole::classify(reference, lib), want);
         }
     }
 }

@@ -1,0 +1,93 @@
+[
+  {
+    "id": "asynchronous_spdif_mixer",
+    "repository": "DADDesign-Projects/Asynchronous-SPDIF-Mixer",
+    "revision": "0a4008a0825cbdecd9b294c0d539558beefa1272",
+    "license": "MIT",
+    "entry": "asynchronous_spdif_mixer/MIxer_SPDIF_V1.0.kicad_pro",
+    "copper_layers": 2,
+    "pcb_versions": [
+      "20241229"
+    ],
+    "sch_versions": [
+      "20231120",
+      "20250114"
+    ],
+    "purpose": "2-layer digital/audio hierarchical board (KiCad 8/9); exercises RP-001..RP-004, 2L DFM, EE, THM"
+  },
+  {
+    "id": "pcb_dev_fpga_ice40",
+    "repository": "shishir-dey/pcb-dev-fpga-iCE40",
+    "revision": "cde64e0965d9eced6458eded0963c3360bf0bfbd",
+    "license": "MIT",
+    "entry": "pcb_dev_fpga_ice40/pcb-dev-fpga-iCE40.kicad_pro",
+    "copper_layers": 2,
+    "pcb_versions": [
+      "20260206"
+    ],
+    "sch_versions": [
+      "20260306"
+    ],
+    "purpose": "2-layer iCE40 FPGA board (KiCad 10); exercises 2L DFM-004/008/012 and cross-domain EE checks"
+  },
+  {
+    "id": "plant133",
+    "repository": "chl33/Plant133",
+    "revision": "3f579ea28dc1d0df5321262bc49d19ee72a16201",
+    "license": "MIT",
+    "entry": "plant133/Plant1337.kicad_pro",
+    "copper_layers": 4,
+    "pcb_versions": [
+      "20241229"
+    ],
+    "sch_versions": [
+      "20250114"
+    ],
+    "purpose": "4-layer MCU + USB-C + OLED/I2C sensor board (KiCad 9); exercises EE-001/003/004/005/009/010 and 4L DFM guard"
+  },
+  {
+    "id": "bldc_motor",
+    "repository": "brenocq/bldc-motor",
+    "revision": "b74fb1d7a4637e437ef5a33e78a36db7c28fac7e",
+    "license": "MIT",
+    "entry": "bldc_motor/BLDCM-Power.kicad_pro",
+    "copper_layers": 4,
+    "pcb_versions": [
+      "20241229"
+    ],
+    "sch_versions": [
+      "20250114"
+    ],
+    "purpose": "4-layer BLDC motor power stage (KiCad 9) with solder-mask-opened copper tracks ((layers \"B.Cu\" \"B.Mask\")); exercises DFM-010, EE-002/003"
+  },
+  {
+    "id": "ultrasound_imaging_system",
+    "repository": "peteryazdi/Ultrasound-Imaging-System",
+    "revision": "4450590e7da674adf7062181046ff9b4343c547f",
+    "license": "MIT",
+    "entry": "ultrasound_imaging_system/rev0_Tx_Circuit.kicad_pro",
+    "copper_layers": 4,
+    "pcb_versions": [
+      "20260206"
+    ],
+    "sch_versions": [
+      "20260306"
+    ],
+    "purpose": "4-layer hierarchical analog/mixed-signal board (KiCad 10); exercises KiCad 10 multi-sheet schematic + 4L PCB"
+  },
+  {
+    "id": "guitarpedalstm32",
+    "repository": "GuitarML/GuitarPedalSTM32",
+    "revision": "72dfd26114fa515f8440eb86c7d32173be304a98",
+    "license": "MIT",
+    "entry": "guitarpedalstm32/STM32H7_GuitarPedal.kicad_pro",
+    "copper_layers": 4,
+    "pcb_versions": [
+      "20241229"
+    ],
+    "sch_versions": [
+      "20250114"
+    ],
+    "purpose": "4-layer STM32H7 MCU + USB + audio pedal (KiCad 9); exercises THM-003 neckdowns, EE-002/010, DFM-008/009"
+  }
+]

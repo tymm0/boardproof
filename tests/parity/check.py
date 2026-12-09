@@ -1,8 +1,8 @@
 """Compare KiCad's XML export and BoardProof pin assignments on each supplied project.
 
 Build the independent reader with cargo build -p boardproof-kicad --example netlist.
-The default comparison uses the compatibility fixtures. To include all 30 pinned
-projects, run python tests/parity/check.py --reader PATH --corpus-cache CACHE.
+The default comparison uses the compatibility fixtures. To include all pinned
+permissive real-board projects, run python tests/parity/check.py --reader PATH --corpus-cache CACHE.
 Pass a matching kicad-cli via --kicad when it is outside PATH.
 """
 import argparse
@@ -73,9 +73,35 @@ def compare(project, kicad, reader, out, exact_names=False):
     return True
 
 
+def _fetch(url):
+    headers = {"User-Agent": "boardproof-parity-check"}
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=90) as response:
+        return response.read()
+
+
+PERMISSIVE_LICENSES = {
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "CC0-1.0",
+    "CERN-OHL-P-2.0",
+}
+
+
 def corpus_projects(cache):
     rows = json.loads(Path(__file__).with_name("corpus.json").read_text(encoding="utf-8"))
     for row in rows:
+        lic = row.get("license")
+        if lic not in PERMISSIVE_LICENSES:
+            raise ValueError(
+                f"{row.get('repository')}: license {lic!r} is not in permissive allowlist"
+            )
         revision = row["revision"]
         repo = row["repository"]
         folder = cache / repo / revision
@@ -88,12 +114,10 @@ def corpus_projects(cache):
                         dest = staging / rel
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         url = f"https://raw.githubusercontent.com/{repo}/{revision}/{rel}"
-                        with urllib.request.urlopen(url, timeout=90) as response:
-                            dest.write_bytes(response.read())
+                        dest.write_bytes(_fetch(url))
                 else:
                     url = f"https://codeload.github.com/{repo}/zip/{revision}"
-                    with urllib.request.urlopen(url, timeout=90) as response:
-                        archive = zipfile.ZipFile(io.BytesIO(response.read()))
+                    archive = zipfile.ZipFile(io.BytesIO(_fetch(url)))
                     with archive:
                         for member in archive.infolist():
                             rel = PurePosixPath(*PurePosixPath(member.filename).parts[1:])

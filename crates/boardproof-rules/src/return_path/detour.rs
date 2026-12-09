@@ -14,6 +14,8 @@ struct Node {
 
 #[derive(Clone, Copy)]
 struct Visit {
+    /// Admissible A* lower bound `cost + distance(node.at, goal.at)`.
+    estimate: f64,
     cost: f64,
     node: Node,
 }
@@ -31,11 +33,18 @@ impl PartialOrd for Visit {
 impl Ord for Visit {
     fn cmp(&self, other: &Self) -> Ordering {
         other
-            .cost
-            .total_cmp(&self.cost)
+            .estimate
+            .total_cmp(&self.estimate)
+            .then_with(|| other.cost.total_cmp(&self.cost))
             .then_with(|| other.node.cmp(&self.node))
     }
 }
+
+/// Deterministic visibility evaluation ceiling per crossing so dense real-world
+/// pours with thousands of vertices inside the search ellipse degrade cleanly
+/// to `Detour::Unresolved { lower_nm }` instead of quadratic stalls.
+const MAX_VISIBILITY_EVALS: usize = 25_000;
+const MAX_CANDIDATES_PER_LAYER: usize = 2_000;
 
 enum Detour {
     Exact(f64, Ring),
@@ -241,16 +250,39 @@ impl Search<'_> {
         if distance(start.at, goal.at) > bound as f64 {
             return Detour::BeyondBound;
         }
+        // Fast path: straight visibility between start and goal requires no
+        // boundary graph construction.
+        let direct = distance(start.at, goal.at);
+        if self.index.surfaces[start.surface].layer == self.index.surfaces[goal.surface].layer
+            && self.destinations(start, goal.at).contains(&goal.surface)
+        {
+            let mut path = vec![start.at, goal.at];
+            path.dedup();
+            return Detour::Exact(direct, path);
+        }
         let candidates = self.candidates(start, goal, bound);
+        if candidates
+            .values()
+            .any(|pts| pts.len() > MAX_CANDIDATES_PER_LAYER)
+        {
+            return Detour::Unresolved { lower_nm: direct };
+        }
         let mut heap = BinaryHeap::from([Visit {
+            estimate: direct,
             cost: 0.,
             node: start,
         }]);
         let mut costs = BTreeMap::from([(start, 0.)]);
         let mut previous = BTreeMap::new();
-        while let Some(Visit { cost, node }) = heap.pop() {
+        let mut evals = 0usize;
+        while let Some(Visit {
+            estimate,
+            cost,
+            node,
+        }) = heap.pop()
+        {
             let limit = costs.get(&goal).copied().unwrap_or(bound as f64);
-            if cost > costs[&node] || cost + distance(node.at, goal.at) > limit {
+            if cost > costs[&node] || estimate > limit {
                 continue;
             }
             if node == goal {
@@ -264,14 +296,19 @@ impl Search<'_> {
                 path.dedup();
                 return Detour::Exact(cost, path);
             }
+            if evals >= MAX_VISIBILITY_EVALS {
+                return Detour::Unresolved {
+                    lower_nm: estimate.max(direct),
+                };
+            }
             let mut visit = |next: Node, length: f64| {
                 let total = cost + length;
-                if total + distance(next.at, goal.at) <= limit
-                    && total < *costs.get(&next).unwrap_or(&f64::INFINITY)
-                {
+                let est = total + distance(next.at, goal.at);
+                if est <= limit && total < *costs.get(&next).unwrap_or(&f64::INFINITY) {
                     costs.insert(next, total);
                     previous.insert(next, node);
                     heap.push(Visit {
+                        estimate: est,
                         cost: total,
                         node: next,
                     });
@@ -294,6 +331,14 @@ impl Search<'_> {
                 let len = distance(node.at, at);
                 if cost + len + distance(at, goal.at) > limit {
                     continue;
+                }
+                if !self.visible.contains_key(&(node, at)) {
+                    evals += 1;
+                    if evals > MAX_VISIBILITY_EVALS {
+                        return Detour::Unresolved {
+                            lower_nm: estimate.max(direct),
+                        };
+                    }
                 }
                 for &surface in self.destinations(node, at) {
                     visit(Node { at, surface }, len);

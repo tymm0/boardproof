@@ -303,6 +303,7 @@ impl<'a> Routes<'a> {
             return Search::Complete;
         };
         let mut remaining = g.node_count().saturating_mul(16).max(64);
+        let mut non_exact_budget = 64usize;
         let mut queue = BinaryHeap::new();
         let mut labels = BTreeMap::<NodeIndex, Vec<(i64, u32)>>::new();
         let mut parent = BTreeMap::<_, (_, Vec<PointNm>, Option<usize>)>::new();
@@ -402,35 +403,45 @@ impl<'a> Routes<'a> {
                     let at = [a.x as f64, a.y as f64];
                     let window =
                         rstar::AABB::from_corners(at.map(|x| x - radius), at.map(|x| x + radius));
-                    for contact in plane.contacts.locate_in_envelope(&window) {
+                    let mut contacts: Vec<(i64, NodeIndex, PointNm)> = plane
+                        .contacts
+                        .locate_in_envelope(&window)
+                        .filter_map(|contact| {
+                            let exit = contact.data;
+                            if exit == n {
+                                return None;
+                            }
+                            let b = self.point(g, exit)?;
+                            let straight = libm::round(distance(a, b)) as i64;
+                            (straight <= limit - dist).then_some((straight, exit, b))
+                        })
+                        .collect();
+                    contacts.sort_unstable_by_key(|&(straight, exit, _)| (straight, exit.index()));
+                    for (straight, exit, b) in contacts {
                         if remaining == 0 {
                             break;
                         }
                         remaining -= 1;
-                        let exit = contact.data;
-                        if exit == n {
+                        let exact = plane.exact(n, exit, a, b);
+                        if pours == PourSearch::LowerBound && !exact {
+                            visit(exit, straight, 0, vec![], Some(id));
                             continue;
                         }
-                        let Some(b) = self.point(g, exit) else {
-                            continue;
-                        };
-                        let straight = libm::round(distance(a, b)) as i64;
+                        if !exact {
+                            if non_exact_budget == 0 {
+                                remaining = 0;
+                                break;
+                            }
+                            non_exact_budget -= 1;
+                        }
                         #[cfg(test)]
                         self.measured_pairs.set(self.measured_pairs.get() + 1);
                         match plane.route(n, exit, a, b, limit - dist) {
                             PathResult::Witness((length, bends)) => {
-                                // Finite landings at a spoke or seam may give only an upper bound.
-                                let d = if pours == PourSearch::LowerBound
-                                    && !plane.exact(n, exit, a, b)
-                                {
-                                    straight
-                                } else {
-                                    length
-                                };
-                                visit(exit, d, 0, bends, plane.exact(n, exit, a, b).then_some(id));
+                                visit(exit, length, 0, bends, Some(id));
                             }
                             PathResult::Unresolved if pours == PourSearch::LowerBound => {
-                                visit(exit, straight, 0, vec![], None)
+                                visit(exit, straight, 0, vec![], Some(id))
                             }
                             _ => {}
                         }
@@ -642,32 +653,47 @@ impl Plane<'_> {
             return PathResult::ExceedsBudget;
         }
         let mut unresolved = !self.exact(src, dst, a, b);
-        let mut best = None;
+        let mut pairs = Vec::new();
         for &p in &self.landings[&src] {
             for &q in &self.landings[&dst] {
                 let access = libm::round(distance(a, p) + distance(q, b)) as i64;
-                let limit = budget.min(best.as_ref().map_or(i64::MAX, |(l, _)| *l)) - access;
-                if limit < 0 {
+                let direct = libm::round(distance(p, q)) as i64;
+                let lower = access.saturating_add(direct);
+                if lower <= budget {
+                    pairs.push((lower, access, p, q));
+                }
+            }
+        }
+        pairs.sort_unstable();
+        const MAX_LANDING_PAIRS: usize = 16;
+        if pairs.len() > MAX_LANDING_PAIRS {
+            unresolved = true;
+            pairs.truncate(MAX_LANDING_PAIRS);
+        }
+        let mut best: Option<(i64, Vec<PointNm>)> = None;
+        for (lower, access, p, q) in pairs {
+            if best.as_ref().is_some_and(|(l, _)| lower >= *l) {
+                break;
+            }
+            let limit = budget.min(best.as_ref().map_or(i64::MAX, |(l, _)| *l)) - access;
+            if limit < 0 {
+                continue;
+            }
+            let (l, bends) = match pour_path(self, p, q, limit, 256) {
+                PathResult::ExceedsBudget => continue,
+                PathResult::Unresolved => {
+                    unresolved = true;
                     continue;
                 }
-                let (l, bends) = match pour_path(self, p, q, limit, 256) {
-                    PathResult::ExceedsBudget => continue,
-                    PathResult::Unresolved => {
-                        unresolved = true;
-                        continue;
-                    }
-                    PathResult::Witness(path) => path,
-                };
-                {
-                    let points = std::iter::once(p)
-                        .chain(bends)
-                        .chain([q])
-                        .collect::<Vec<_>>();
-                    let candidate = (l + access, points);
-                    if best.as_ref().is_none_or(|v| candidate < *v) {
-                        best = Some(candidate);
-                    }
-                }
+                PathResult::Witness(path) => path,
+            };
+            let points = std::iter::once(p)
+                .chain(bends)
+                .chain([q])
+                .collect::<Vec<_>>();
+            let candidate = (l + access, points);
+            if best.as_ref().is_none_or(|v| candidate < *v) {
+                best = Some(candidate);
             }
         }
         match best {
@@ -710,13 +736,15 @@ fn pour_path(
             }
         }
     }
+    const MAX_POUR_VIS_EVALS: usize = 1_024;
     let points: Vec<_> = [a, b].into_iter().chain(corners).collect();
     let mut distances = vec![i64::MAX; points.len()];
     let mut previous = vec![0; points.len()];
-    let mut queue = BinaryHeap::from([Reverse((0_i64, 0_usize))]);
+    let mut queue = BinaryHeap::from([Reverse((direct, 0_i64, 0_usize))]);
     distances[0] = 0;
-    while let Some(Reverse((dist, i))) = queue.pop() {
-        if dist != distances[i] {
+    let mut evals = 0usize;
+    while let Some(Reverse((est, dist, i))) = queue.pop() {
+        if dist != distances[i] || est > radius {
             continue;
         }
         if i == 1 {
@@ -731,11 +759,17 @@ fn pour_path(
         }
         for (j, &p) in points.iter().enumerate() {
             let d = dist.saturating_add(length(points[i], p));
-            if d < distances[j] && d.saturating_add(length(p, b)) <= radius && visible(points[i], p)
-            {
-                distances[j] = d;
-                previous[j] = i;
-                queue.push(Reverse((d, j)));
+            let f = d.saturating_add(length(p, b));
+            if d < distances[j] && f <= radius {
+                evals += 1;
+                if evals > MAX_POUR_VIS_EVALS {
+                    return PathResult::Unresolved;
+                }
+                if visible(points[i], p) {
+                    distances[j] = d;
+                    previous[j] = i;
+                    queue.push(Reverse((f, d, j)));
+                }
             }
         }
     }
