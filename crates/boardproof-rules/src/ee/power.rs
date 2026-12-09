@@ -150,7 +150,38 @@ fn gpio_output(pin: &Pin) -> bool {
         false
     })
 }
-fn reset(c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<Diagnostic>) {
+fn dc_bias_nets<'a>(c: &Circuit<'a>) -> BTreeSet<&'a str> {
+    let mut edges = BTreeMap::<&str, Vec<&str>>::new();
+    let mut biased = BTreeSet::new();
+    let mut queue = Vec::new();
+    for r in c.parts.iter().filter(|d| {
+        d.c.role == Role::Resistor
+            && d.c
+                .value
+                .resistance_ohm
+                .is_some_and(|r| r.is_finite() && r >= 0.)
+    }) {
+        let [a, b] = r.pins.as_slice() else { continue };
+        if a.no_connect || b.no_connect || a.net == b.net {
+            continue;
+        }
+        for (a, b) in [(a, b), (b, a)] {
+            edges.entry(&a.net).or_default().push(&b.net);
+            if (c.ground(&a.net) || c.power(&a.net)) && biased.insert(a.net.as_str()) {
+                queue.push(a.net.as_str());
+            }
+        }
+    }
+    while let Some(n) = queue.pop() {
+        for &next in edges.get(n).into_iter().flatten() {
+            if biased.insert(next) {
+                queue.push(next)
+            }
+        }
+    }
+    biased
+}
+fn reset(c: &Circuit<'_>, d: &Device<'_>, bias: &BTreeSet<&str>, out: &mut Vec<Diagnostic>) {
     for p in &d.pins {
         if !reset_pin(&p.name)
             || !matches!(p.electrical_type.as_str(), "input" | "bidirectional")
@@ -160,12 +191,9 @@ fn reset(c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<Diagnostic>) {
         {
             continue;
         }
-        let biased = c.attached(&p.net).any(|other| {
-            (other.c.role == Role::Resistor
-                && other
-                    .other(&p.net)
-                    .is_some_and(|n| c.ground(n) || c.power(n)))
-                || (other.c.reference != d.c.reference
+        let biased = bias.contains(p.net.as_str())
+            || c.attached(&p.net).any(|other| {
+                other.c.reference != d.c.reference
                     && other.pins.iter().any(|q| {
                         q.net == p.net
                             && !q.no_connect
@@ -173,8 +201,8 @@ fn reset(c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<Diagnostic>) {
                                 || (other.c.role == Role::Ic
                                     && q.electrical_type == "bidirectional"
                                     && gpio_output(q)))
-                    }))
-        });
+                    })
+            });
         if biased {
             continue;
         }
@@ -707,6 +735,11 @@ pub(super) fn check(
             }
         }
     }
+    let bias = if enabled("EE-010") {
+        dc_bias_nets(c)
+    } else {
+        BTreeSet::new()
+    };
     let cap_pads = enabled("EE-002").then(|| CapPads::new(c, ctx));
     for d in &c.parts {
         if d.c.role == Role::Ic
@@ -792,7 +825,7 @@ pub(super) fn check(
                 .get(&d.c.reference)
                 .is_none_or(|o| o.internal_pullup != Some(true))
         {
-            reset(c, d, out)
+            reset(c, d, &bias, out)
         }
     }
     if enabled("EE-011") {

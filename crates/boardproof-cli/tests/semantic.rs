@@ -403,6 +403,28 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn fitted_dc_reset_bias_traverses_resistor_pack_and_terminates_on_cycles() {
+    for mode in 0..6 {
+        let ds = design_case("b7_bias_chain", 10, "", |s, _| match mode {
+            1 | 2 => {
+                let pos = s.match_indices("(dnp no)").nth(mode).unwrap().0;
+                s.replace_range(pos..pos + 8, "(dnp yes)");
+            }
+            3 => *s = s.replace("+3V3_ANA", "INPUT"),
+            4 => *s = s.replace("10k", "OPEN"),
+            5 => *s = s.replace("+3V3_ANA", "GNDA"),
+            _ => {}
+        })["diagnostics"]
+            .clone();
+        assert_eq!(
+            ds.as_array().unwrap().len(),
+            usize::from((1..=4).contains(&mode)),
+            "mode {mode}"
+        );
+    }
+}
+
+#[test]
 fn active_low_reset_names_and_external_gpio_drivers() {
     for (name, driver, ty, warn) in [
         ("/RESET", "PA7/SPI_MOSI", "bidirectional", false),
