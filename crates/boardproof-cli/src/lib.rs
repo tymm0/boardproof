@@ -11,8 +11,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use boardproof_config::{CliOverrides, ConfigError, EffectiveConfig, IsoDate, discover_and_load};
 use boardproof_kicad::{KicadLoadError, LoadMode, load_design, normalize_posix_path};
 use boardproof_report::{
-    BoardStats, FailThreshold, ProjectSummary, RunStatus, TerminalOptions, build_report_v1,
-    render_html_stub, render_json, render_markdown, render_sarif, render_terminal,
+    BoardStats, FailThreshold, HtmlReportOptions, ProjectSummary, RunStatus, TerminalOptions,
+    build_report_v1, render_html, render_json, render_markdown, render_sarif, render_terminal,
 };
 use boardproof_rules::{
     AnalysisContext, DfmEngine, ReturnPathEngine, RuleDescriptor, RunMetadata, SemanticEngine,
@@ -804,7 +804,12 @@ fn run_check<WOut: Write, WErr: Write>(
     }
 
     if let Some(html_path) = destinations.get("--html-out") {
-        let text = render_html_stub(&report);
+        let html_options = HtmlReportOptions {
+            stats: Some(board_stats),
+            copper_oz: copper_oz.clone(),
+            executed_rules: executed_descriptors.clone(),
+        };
+        let text = render_html(&report, &graph, &html_options);
         if let Err(err) = write_output_file(html_path, &text) {
             let _ = writeln!(
                 stderr,

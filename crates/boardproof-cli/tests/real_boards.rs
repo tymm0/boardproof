@@ -259,6 +259,36 @@ fn real_boards_parse_cleanly_deterministically_and_match_rule_baselines() {
             assert_eq!(outputs[0].3, outputs[1].3, "html determinism on {id}");
             assert_eq!(outputs[0].4, outputs[1].4, "markdown determinism on {id}");
 
+            // Validate offline interactive HTML/SVG viewer output on real boards.
+            let html_text = std::str::from_utf8(&outputs[0].3).expect("utf-8 html");
+            for token in [
+                "<svg id=\"bp-svg\"",
+                "id=\"layer-f-cu\"",
+                "id=\"layer-b-cu\"",
+                "id=\"layer-edge-cuts\"",
+                "id=\"layer-overlays\"",
+                "Rule Pass/Fail Matrix (33 Core Rules)",
+                "Waived Findings Audit Drawer",
+            ] {
+                assert!(
+                    html_text.contains(token),
+                    "real-board HTML report for {id} missing `{token}`"
+                );
+            }
+            let without_svg_ns = html_text.replace("xmlns=\"http://www.w3.org/2000/svg\"", "");
+            assert!(
+                !without_svg_ns.contains("http://"),
+                "external http link in {id} HTML"
+            );
+            assert!(
+                !without_svg_ns.contains("https://"),
+                "external https link in {id} HTML"
+            );
+            assert!(
+                !html_text.contains("viewBox=\"NaN"),
+                "NaN viewBox in {id} HTML"
+            );
+
             // Validate SARIF 2.1.0 structural invariants on real hardware output.
             let sarif: Value = serde_json::from_slice(&outputs[0].2).expect("parse SARIF");
             assert_eq!(sarif["version"], "2.1.0");

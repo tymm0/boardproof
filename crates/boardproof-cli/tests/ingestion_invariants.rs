@@ -195,7 +195,7 @@ fn reversing_native_multiline_routing_changes_only_verified_source_line_bytes() 
             "report.json" => ("\"line\": ", ","),
             "report.sarif" => ("\"startLine\": ", "\n"),
             "terminal" => ("  --> board.kicad_pcb:", "  ("),
-            "report.html" => ("<td>board.kicad_pcb:", " ("),
+            "report.html" => ("<div class=\"card-loc\"><code>board.kicad_pcb:", "</code>"),
             "report.md" => ("| `board.kicad_pcb:", "` ("),
             _ => panic!("missing location format for {name}"),
         };
@@ -383,6 +383,12 @@ fn splitting_before_inside_or_after_a_gap_changes_only_the_parsed_track_count() 
     split_expected.insert(
         "terminal",
         terminal.replace("2 tracks,", "3 tracks,").into_bytes(),
+    );
+    let html = std::str::from_utf8(&expected["report.html"]).unwrap();
+    assert_eq!(html.matches("· 2 tracks ·").count(), 1);
+    split_expected.insert(
+        "report.html",
+        html.replace("· 2 tracks ·", "· 3 tracks ·").into_bytes(),
     );
     for x in [2, 5, 8] {
         let left = track.raw().replace(end.raw(), &format!("(end {x} 0)"));

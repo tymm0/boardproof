@@ -6,6 +6,7 @@
 pub mod html;
 pub mod markdown;
 pub mod sarif;
+pub mod svg;
 pub mod terminal;
 
 use std::collections::BTreeMap;
@@ -15,9 +16,10 @@ use boardproof_rules::{Diagnostic, Severity, sort_diagnostics};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub use html::render_html_stub;
+pub use html::{HtmlReportOptions, VIEWER_JS, render_html, render_html_stub};
 pub use markdown::render_markdown;
 pub use sarif::render_sarif;
+pub use svg::{DiagFocus, LayerToggle, SvgBoard, render_board_svg};
 pub use terminal::{TerminalOptions, render_terminal};
 
 /// Version identifier for the machine-readable JSON report schema.

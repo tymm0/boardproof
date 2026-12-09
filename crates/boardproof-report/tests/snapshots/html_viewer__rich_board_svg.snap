@@ -1,0 +1,53 @@
+---
+source: crates/boardproof-report/tests/html_viewer.rs
+expression: svg.markup
+---
+<svg id="bp-svg" xmlns="http://www.w3.org/2000/svg" viewBox="-3 -3 56 36" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Interactive PCB layout and verification overlay viewport">
+<g id="bp-world">
+<g id="layer-substrate"><path d="M0 0h50v30h-50ZM20 10h8v4h-8Z" fill="#10241b" fill-rule="evenodd"/></g>
+<g id="layer-b-silks" data-layer="B.SilkS">
+  <path d="M40 20h4v2h-4Z" fill="#93c5fd" fill-opacity="0.78" fill-rule="evenodd"/>
+</g>
+<g id="layer-b-cu" data-layer="B.Cu">
+  <path class="zone" d="M1 1h18v28h-18Z" fill="#2563eb" fill-opacity="0.26" fill-rule="evenodd"/>
+  <path class="track" d="M10 5l0.02 0.39l0.06 0.39l0.09 0.38l0.13 0.37l0.17 0.36l0.2 0.33l0.24 0.32l0.26 0.29l0.29 0.26l0.32 0.24l0.33 0.2l0.36 0.17l0.37 0.13l0.38 0.09l0.39 0.06l0.39 0.02l0.39-0.02l0.39-0.06l0.38-0.09l0.37-0.13l0.36-0.17l0.33-0.2l0.32-0.24l0.29-0.26l0.26-0.29l0.24-0.32l0.2-0.33l0.17-0.36l0.13-0.37l0.09-0.38l0.06-0.39l0.02-0.39" fill="none" stroke="#2563eb" stroke-width="0.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="pad" d="M4 11h2v2h-2Z" fill="#2563eb" fill-opacity="0.92" fill-rule="evenodd"/>
+</g>
+<g id="layer-in1-cu" data-layer="In1.Cu" style="display:none">
+  <path class="pad" d="M10 20h5v5h-5Z" fill="#d97706" fill-opacity="0.92" fill-rule="evenodd"/>
+</g>
+<g id="layer-f-cu" data-layer="F.Cu">
+  <path class="track" d="M5 12h30" fill="none" stroke="#dc2626" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="pad" d="M4 11h2v2h-2Z" fill="#dc2626" fill-opacity="0.92" fill-rule="evenodd"/>
+</g>
+<g id="layer-drills" data-layer="Drills">
+  <circle cx="35" cy="12" r="0.3" fill="#cbd5e1" fill-opacity="0.88"/>
+  <circle cx="35" cy="12" r="0.15" fill="#0b0f14"/>
+  <path d="M4.6 11.6h0.8v0.8h-0.8Z" fill="#0b0f14" stroke="#94a3b8" stroke-width="0.06" fill-rule="evenodd"/>
+</g>
+<g id="layer-f-silks" data-layer="F.SilkS">
+  <path d="M3 8h6v2h-6Z" fill="none" stroke="#e2e8f0" stroke-opacity="0.65" stroke-width="0.12" stroke-linejoin="round"/>
+</g>
+<g id="layer-edge-cuts" data-layer="Edge.Cuts">
+  <path class="board-outline" d="M0 0h50v30h-50ZM20 10h8v4h-8Z" fill="none" stroke="#facc15" stroke-width="0.146" stroke-linejoin="round"/>
+  <path class="board-outline-open" d="M48 28h2" fill="none" stroke="#ef4444" stroke-width="0.146" stroke-dasharray="0.8 0.4" stroke-linecap="round"/>
+</g>
+<g id="layer-overlays" data-layer="Overlays">
+  <g class="overlay-item sev-error" data-diag-idx="0" data-engine="rp" data-severity="error" data-waived="false" data-rule="RP-002">
+    <path class="ov-poly" d="M19 12L19 8L29 8L29 12Z" fill="rgba(192,132,252,0.24)" stroke="#c084fc" stroke-width="0.183" stroke-linejoin="round"/>
+    <path class="ov-line" d="M19 12L19 8L29 8L29 12" fill="none" stroke="#ef4444" stroke-width="0.25" stroke-dasharray="0.513 0.33" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle class="ov-point" cx="24" cy="12" r="0.8" fill="none" stroke="#ef4444" stroke-width="0.205"/>
+    <text class="ov-label" x="24" y="10.944" fill="#ef4444" font-size="0.806" text-anchor="middle">slot</text>
+    <circle class="ov-halo" cx="24" cy="12" r="1.062" fill="#ef4444" fill-opacity="0.18" stroke="#ef4444" stroke-width="0.205"/>
+    <circle class="ov-pin" cx="24" cy="12" r="0.732" fill="#ef4444" stroke="#0b0f14" stroke-width="0.205"/>
+    <text class="ov-num" x="24" y="12" fill="#0b0f14" font-size="0.806" font-weight="700" text-anchor="middle" dominant-baseline="central">1</text>
+  </g>
+  <g class="overlay-item sev-warning is-waived" data-diag-idx="1" data-engine="dfm" data-severity="warning" data-waived="true" data-rule="DFM-011">
+    <path class="ov-line" d="M34 12L36 12" fill="none" stroke="#f59e0b" stroke-width="0.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle class="ov-halo" cx="35" cy="12" r="1.062" fill="#94a3b8" fill-opacity="0.18" stroke="#94a3b8" stroke-width="0.205"/>
+    <circle class="ov-pin" cx="35" cy="12" r="0.732" fill="#94a3b8" stroke="#0b0f14" stroke-width="0.205"/>
+    <text class="ov-num" x="35" y="12" fill="#0b0f14" font-size="0.806" font-weight="700" text-anchor="middle" dominant-baseline="central">2</text>
+  </g>
+</g>
+</g>
+</svg>
