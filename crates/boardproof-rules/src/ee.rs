@@ -87,6 +87,16 @@ impl<'a> Circuit<'a> {
         let mut parts = vec![];
         let mut nets = BTreeMap::<&str, Vec<usize>>::new();
         for (_, group) in units {
+            if group[0].role == Role::Diode
+                && group.len() > 1
+                && group.iter().all(|c| c.pins.len() == 2)
+            {
+                parts.extend(group.into_iter().map(|c| Device {
+                    c,
+                    pins: c.pins.iter().collect(),
+                }));
+                continue;
+            }
             if group[0].role == Role::Resistor {
                 for c in group {
                     if c.pins.len() <= 2 {

@@ -245,17 +245,50 @@ fn crystal(
         }
     }
 }
+fn directed_diode(d: &Device<'_>, anode: &str, cathode: &str) -> bool {
+    let connected =
+        |a: &Pin, k: &Pin| !a.no_connect && !k.no_connect && a.net == anode && k.net == cathode;
+    let by_number = |n: &str| d.pins.iter().copied().find(|p| p.number == n);
+    if d.pins.len() == 3
+        && d.identity()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|s| matches!(s, "BAV99" | "BAT54S"))
+    {
+        return [("1", "3"), ("3", "2")].iter().any(|(a, k)| {
+            by_number(a)
+                .zip(by_number(k))
+                .is_some_and(|(a, k)| connected(a, k))
+        });
+    }
+    if d.pins.len() != 2 || bidirectional_tvs(d) {
+        return false;
+    }
+    let a = d.named(&["A", "ANODE"]);
+    let k = d.named(&["K", "CATHODE"]);
+    let pair =
+        if a.is_none() && k.is_none() && d.pins.iter().all(|p| matches!(p.name.as_str(), "" | "~"))
+        {
+            by_number("2").zip(by_number("1"))
+        } else {
+            a.zip(k)
+        };
+    pair.is_some_and(|(a, k)| connected(a, k))
+}
+fn bidirectional_tvs(d: &Device<'_>) -> bool {
+    d.pins.len() == 2
+        && d.identity().contains("TVS")
+        && d.named(&["A1"]).is_some()
+        && d.named(&["A2"]).is_some()
+}
 fn diode(c: &Circuit<'_>, anode: &str, cathode: &str) -> bool {
     c.attached(anode)
         .filter(|d| d.c.role == Role::Diode)
-        .any(|d| {
-            let pin = |name: &str, num: &str| {
-                d.named(&[name])
-                    .or_else(|| d.pins.iter().copied().find(|p| p.number == num))
-            };
-            pin("A", "2").is_some_and(|p| p.net == anode)
-                && pin("K", "1").is_some_and(|p| p.net == cathode)
-        })
+        .any(|d| directed_diode(d, anode, cathode))
+}
+fn winding_clamp(c: &Circuit<'_>, a: &str, k: &str) -> bool {
+    diode(c, a, k)
+        || c.attached(a)
+            .any(|d| d.c.role == Role::Diode && bidirectional_tvs(d) && d.other(a) == Some(k))
 }
 fn inductive(c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<Diagnostic>) {
     let coil = match (
@@ -338,9 +371,9 @@ fn inductive(c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<Diagnostic>) {
         return;
     }
     let valid = if let Some(pos) = rail {
-        diode(c, if a == pos { b } else { a }, pos)
+        winding_clamp(c, if a == pos { b } else { a }, pos)
     } else if let Some(neg) = ground {
-        diode(c, neg, if a == neg { b } else { a })
+        winding_clamp(c, neg, if a == neg { b } else { a })
     } else {
         let supply: BTreeSet<_> = drivers
             .values()
@@ -593,5 +626,38 @@ pub(super) fn check(
     }
     if enabled("EE-011") {
         derating(ctx, c, &caps, out)
+    }
+}
+
+#[cfg(test)]
+mod diode_tests {
+    use super::*;
+    #[test]
+    fn stock_dual_diodes_keep_two_directed_branches_and_tvs_is_symmetric() {
+        let graph = boardproof_kicad::load_target(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/fixtures/ee/b7_diode_branches/main.kicad_sch"),
+        )
+        .unwrap();
+        let c = Circuit::new(&graph);
+        for i in 0..2 {
+            for (a, k, expected) in [
+                (1, 3, true),
+                (3, 2, true),
+                (3, 1, false),
+                (2, 3, false),
+                (1, 2, false),
+            ] {
+                assert_eq!(
+                    diode(&c, &format!("P{i}_{a}"), &format!("P{i}_{k}")),
+                    expected
+                );
+            }
+        }
+        for (a, b) in [("P2_1", "P2_2"), ("P2_2", "P2_1")] {
+            assert!(winding_clamp(&c, a, b));
+            assert!(!diode(&c, a, b));
+        }
+        assert!(diode(&c, "P3_2", "P3_1"));
     }
 }
