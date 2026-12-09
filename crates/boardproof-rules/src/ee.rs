@@ -24,7 +24,7 @@ struct Device<'a> {
     c: &'a Component,
     pins: Vec<&'a Pin>,
 }
-impl Device<'_> {
+impl<'a> Device<'a> {
     fn named(&self, names: &[&str]) -> Option<&Pin> {
         self.pins.iter().copied().find(|p| named(p, names))
     }
@@ -40,7 +40,7 @@ impl Device<'_> {
         )
         .to_ascii_uppercase()
     }
-    fn other(&self, net: &str) -> Option<&str> {
+    fn other(&self, net: &str) -> Option<&'a str> {
         if let [a, b] = self.pins.as_slice() {
             if a.net != b.net {
                 if a.net == net {

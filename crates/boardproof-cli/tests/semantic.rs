@@ -403,6 +403,60 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn usb_flow_through_channels_and_series_terminations_preserve_receivers() {
+    let run = |change: fn(&str) -> String| {
+        design_case("b7_usb_flow", 4, "", |s, _| *s = change(s))["diagnostics"].clone()
+    };
+    assert_eq!(run(str::to_owned), json!([]));
+    let broken = run(|s| s.replace("GNDA", "SHIELD_FLOAT"));
+    assert_eq!(broken.as_array().unwrap().len(), 2);
+    assert!(
+        broken
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|d| d["subtype"] == "missing_esd_clamp")
+    );
+    let open = run(|s| {
+        s.replace("GNDA", "SHIELD_FLOAT").replacen(
+            r#"global_label "DM_TERM""#,
+            r#"global_label "OPEN""#,
+            1,
+        )
+    });
+    assert_eq!(open.as_array().unwrap().len(), 1);
+    assert_eq!(open[0]["nets"], json!(["USB_DP"]));
+    assert_eq!(
+        run(|s| s
+            .replace("GNDA", "SHIELD_FLOAT")
+            .replace("USB_DM", "USB_DP"))
+        .as_array()
+        .unwrap()
+        .len(),
+        1
+    );
+    for family in [
+        "TPD4E05U06",
+        "TPD3E001",
+        "SRV05-4",
+        "SP0503",
+        "NUP2105",
+        "Logic_Buffer",
+    ] {
+        let report = design_case("b7_usb_flow", 4, "", |s, _| {
+            *s = s
+                .replace("USBLC6-2SC6", family)
+                .replace("DP_TERM", "USB_DP")
+                .replace("DM_TERM", "USB_DM");
+        });
+        assert_eq!(
+            report["diagnostics"].as_array().unwrap().len(),
+            if family == "Logic_Buffer" { 2 } else { 0 }
+        );
+    }
+}
+
+#[test]
 fn fitted_resistor_elements_are_independent_in_split_and_single_unit_packs() {
     for kind in ["split", "single", "discrete", "common"] {
         let folder = format!("b7_pack_{kind}");

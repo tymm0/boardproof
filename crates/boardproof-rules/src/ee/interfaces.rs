@@ -201,9 +201,55 @@ fn cc(ctx: &AnalysisContext<'_>, c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<
 }
 fn clamp(d: &Device<'_>) -> bool {
     d.c.role == Role::Diode
-        || ["USBLC6", "TPD2E", "ESD", "TVS", "PRTR5V"]
-            .iter()
-            .any(|s| d.identity().contains(s))
+        || [
+            "USBLC6", "TPD2E", "TPD3E", "TPD4E", "SRV05", "SP0503", "NUP2105", "ESD", "TVS",
+            "PRTR5V",
+        ]
+        .iter()
+        .any(|s| d.identity().contains(s))
+}
+/// Pass only through the fitted termination or the matching I/O channel.
+fn channel<'a>(c: &Circuit<'a>, start: &'a str) -> BTreeSet<&'a str> {
+    let mut nets = BTreeSet::new();
+    let mut pending = vec![start];
+    while let Some(net) = pending.pop() {
+        if !nets.insert(net) {
+            continue;
+        }
+        for d in c.attached(net) {
+            if d.c.role == Role::Resistor
+                && d.c
+                    .value
+                    .resistance_ohm
+                    .is_some_and(|v| (0.0..=100.0).contains(&v))
+            {
+                if let Some(other) = d.other(net).filter(|n| !c.power(n) && !c.ground(n)) {
+                    pending.push(other);
+                }
+            } else if clamp(d) {
+                for pin in d.pins.iter().filter(|p| {
+                    p.net == net
+                        && !p.no_connect
+                        && p.name
+                            .strip_prefix("I/O")
+                            .is_some_and(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()))
+                }) {
+                    pending.extend(
+                        d.pins
+                            .iter()
+                            .filter(|q| {
+                                q.name == pin.name
+                                    && !q.no_connect
+                                    && !c.ground(&q.net)
+                                    && !c.power(&q.net)
+                            })
+                            .map(|p| p.net.as_str()),
+                    );
+                }
+            }
+        }
+    }
+    nets
 }
 fn esd(
     ctx: &AnalysisContext<'_>,
@@ -228,18 +274,37 @@ fn esd(
     let (Some(dp), Some(dm)) = (line(true), line(false)) else {
         return;
     };
-    let lines = [dp.net.as_str(), dm.net.as_str()];
+    let lines = BTreeSet::from([dp.net.as_str(), dm.net.as_str()]);
     for net in lines {
-        let targets: Vec<_> = c
-            .attached(net)
-            .filter(|ic| ic.c.role == Role::Ic && !clamp(ic))
+        let nets = channel(c, net);
+        let members = nets
+            .iter()
+            .flat_map(|n| c.attached(n))
+            .map(|d| (&d.c.reference, d))
+            .collect::<BTreeMap<_, _>>();
+        let targets: Vec<_> = members
+            .values()
+            .copied()
+            .filter(|d| {
+                d.c.role == Role::Ic
+                    && !clamp(d)
+                    && d.pins.iter().any(|p| {
+                        nets.contains(p.net.as_str())
+                            && !p.no_connect
+                            && matches!(
+                                p.electrical_type.as_str(),
+                                "input" | "bidirectional" | "output" | "passive"
+                            )
+                    })
+            })
             .collect();
         if targets.is_empty() {
             continue;
         }
-        let clamps: Vec<_> = c
-            .attached(net)
-            .filter(|ic| clamp(ic) && ic.pins.iter().any(|p| c.ground(&p.net)))
+        let clamps: Vec<_> = members
+            .values()
+            .copied()
+            .filter(|ic| clamp(ic) && ic.pins.iter().any(|p| !p.no_connect && c.ground(&p.net)))
             .collect();
         if clamps.is_empty() {
             out.push(finding(
@@ -259,7 +324,7 @@ fn esd(
                 .flat_map(|part| {
                     part.pins
                         .iter()
-                        .filter(|p| p.net == net)
+                        .filter(|p| nets.contains(p.net.as_str()))
                         .flat_map(|p| c.pin_pads(part, p))
                 })
                 .copied()
