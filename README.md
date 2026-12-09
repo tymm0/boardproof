@@ -24,8 +24,10 @@ Run all 33 rules with `boardproof check path/to/project.kicad_pro`, or select th
 
 ## License
 
-Apache License 2.0 (see [LICENSE](LICENSE)).
+Apache License 2.0 (see [LICENSE](LICENSE)). Provided "AS IS", without warranty of any kind.
 
----
+## Engineering Disclaimer
 
-*BoardProof is a deterministic engineering verification aid. It does not guarantee regulatory compliance or replace qualified engineering review and accredited lab testing.*
+BoardProof is a deterministic engineering screening and verification aid intended to help surface common electrical, thermal, return-path, and manufacturing issues early. A passing run (`0` findings) indicates only that no enabled checks triggered—it does **not** guarantee that a design is defect-free, manufacturable, fire-safe, electrically safe, or compliant with any standard.
+
+BoardProof is **not** designed or certified for safety-critical, life-support, medical, aerospace, automotive safety, or regulatory compliance sign-off, and does not replace qualified electrical engineering review, physical prototyping, or accredited laboratory testing (such as UL, IEC, FCC, or CE). Users remain solely responsible for verifying and validating their hardware designs.
