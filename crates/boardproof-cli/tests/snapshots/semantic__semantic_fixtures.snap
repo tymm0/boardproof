@@ -227,10 +227,6 @@ expression: results
               0.0
             ],
             [
-              8.0,
-              0.0
-            ],
-            [
               10.0,
               0.0
             ]
@@ -261,10 +257,6 @@ expression: results
           "points_mm": [
             [
               0.0,
-              2.0
-            ],
-            [
-              8.0,
               2.0
             ],
             [

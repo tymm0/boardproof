@@ -316,22 +316,42 @@ impl<'a> Routes<'a> {
             if let CopperNode::Pad(p) = g[n] {
                 if target(p) {
                     let mut points = vec![];
+                    let mut anchors = BTreeSet::new();
                     let mut state = (dist, vias, n);
                     loop {
-                        points.extend(self.point(g, state.2));
+                        let at = self.point(g, state.2);
+                        if !matches!(g[state.2], CopperNode::TrackPoint { .. }) {
+                            anchors.extend(at);
+                        }
+                        points.extend(at);
                         let Some((prev, bends, _)) = parent.get(&state) else {
                             break;
                         };
+                        anchors.extend(bends.iter().copied());
                         points.extend(bends.iter().rev().copied());
                         state = *prev;
                     }
                     points.reverse();
                     points.dedup();
+                    let mut path = Vec::<PointNm>::new();
+                    for p in points {
+                        while let [.., a, b] = path.as_slice() {
+                            let dx = i128::from(b.x) - i128::from(a.x);
+                            let dy = i128::from(b.y) - i128::from(a.y);
+                            let ex = i128::from(p.x) - i128::from(b.x);
+                            let ey = i128::from(p.y) - i128::from(b.y);
+                            if anchors.contains(b) || dx * ey != dy * ex || dx * ex + dy * ey <= 0 {
+                                break;
+                            }
+                            path.pop();
+                        }
+                        path.push(p);
+                    }
                     return Search::Reached(Route {
                         pad: p,
                         length: dist,
                         vias,
-                        points,
+                        points: path,
                     });
                 }
             }
@@ -716,7 +736,12 @@ impl CapPads {
             metric(&mut d, "trace_distance_mm", nm_to_mm(r.length));
             d.metrics
                 .insert("via_count".into(), MetricValue::Int(r.vias.into()));
-        } else if routes.connected(src, dst, true) {
+        } else if !routes.connected(src, dst, false) {
+            label(&mut d, "trace_distance_status", "disconnected");
+        } else if matches!(
+            routes.bounded(src, &BTreeSet::from([dst]), bound, u32::MAX),
+            RouteResult::Unresolved(_)
+        ) {
             label(&mut d, "trace_distance_status", "unresolved");
         } else {
             label(&mut d, "trace_distance_status", "exceeds_search_bound");

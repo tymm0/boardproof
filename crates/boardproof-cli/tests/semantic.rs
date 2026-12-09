@@ -396,6 +396,52 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn placement_limits_are_inclusive_and_exposure_survives_subdivision() {
+    for (x, bend, expected) in [
+        ("6", "1", false),
+        ("6.000001", "1", true),
+        ("4", "3.5", false),
+        ("4.000001", "3.5", true),
+    ] {
+        let case = |split: bool| {
+            design_case("ee002_solid_pour", 2, "", |_, pcb| {
+                let prefix = pcb
+                    .split("  (zone")
+                    .next()
+                    .unwrap()
+                    .replace("(at 4 1)", &format!("(at {x} 1)"));
+                let track = |a: &str, b: &str| {
+                    format!(
+                        r#"(segment (start {a}) (end {b}) (width 0.12) (layer "F.Cu") (net "VDD"))"#
+                    )
+                };
+                let (a, b) = (format!("1 {bend}"), format!("{x} {bend}"));
+                let mut paths = Vec::new();
+                if bend != "1" {
+                    paths.push(track("1 1", &a));
+                }
+                if split {
+                    let mid = format!("2 {bend}");
+                    paths.extend([track(&a, &mid), track(&mid, &b)]);
+                } else {
+                    paths.push(track(&a, &b));
+                }
+                if bend != "1" {
+                    paths.push(track(&b, &format!("{x} 1")));
+                }
+                *pcb = format!("{prefix}{})", paths.join(" "));
+            })
+        };
+        let ds = case(false)["diagnostics"].clone();
+        assert_eq!(ds, case(true)["diagnostics"]);
+        assert_eq!(ds.as_array().unwrap().len(), usize::from(expected));
+        if expected {
+            assert_eq!(ds[0]["subtype"], "decoupling_placement");
+        }
+    }
+}
+
+#[test]
 fn supply_pins_exclude_ground_sense_and_no_connect_on_opaque_nets() {
     for pin in ["AVDD", "GNDA", "VSSA", "EP", "FB", "VSENSE"] {
         let change = |sch: &mut String, pcb: &mut String| {
