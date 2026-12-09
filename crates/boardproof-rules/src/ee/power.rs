@@ -608,6 +608,41 @@ fn inductive(c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<Diagnostic>) {
         ))
     }
 }
+// Use the shortest round-trip decimal for each engineering input. A binary64
+// supplies at most 17 significant decimal digits, so the product fits in u128.
+fn meets_margin(rated: f64, max: f64, factor: f64) -> bool {
+    fn decimal(v: f64) -> (u128, i32) {
+        let text = format!("{v:e}");
+        let (digits, exponent) = text.split_once('e').expect("finite engineering value");
+        let coefficient = digits
+            .replace('.', "")
+            .parse::<u128>()
+            .expect("positive significand");
+        let scale = exponent.parse::<i32>().expect("binary64 exponent")
+            - digits
+                .split_once('.')
+                .map_or(0, |(_, fraction)| fraction.len() as i32);
+        (coefficient, scale)
+    }
+    if factor == 0. {
+        return true;
+    }
+    let (rating, rating_scale) = decimal(rated);
+    let (rail, rail_scale) = decimal(max);
+    let (multiplier, factor_scale) = decimal(factor);
+    let product = rail * multiplier;
+    let rating_order = rating.ilog10();
+    let product_order = product.ilog10();
+    match (rating_scale + rating_order as i32)
+        .cmp(&(rail_scale + factor_scale + product_order as i32))
+    {
+        std::cmp::Ordering::Equal => {
+            rating * 10u128.pow(product_order.saturating_sub(rating_order))
+                >= product * 10u128.pow(rating_order.saturating_sub(product_order))
+        }
+        order => order.is_gt(),
+    }
+}
 fn derating(
     ctx: &AnalysisContext<'_>,
     c: &Circuit<'_>,
@@ -662,7 +697,7 @@ fn derating(
                 continue;
             };
             let factor = setting(ctx, "EE-011").min_derating_factor.unwrap_or(1.5);
-            if max <= 0. || (rated > max && rated >= max * factor) {
+            if max <= 0. || (rated > max && meets_margin(rated, max, factor)) {
                 continue;
             }
             let mut d = finding(
@@ -695,9 +730,16 @@ fn derating(
                 },
             );
             label(&mut d, "cap_ref", &cap.c.reference);
-            metric(&mut d, "rated_voltage_v", rated);
-            metric(&mut d, "rail_max_voltage_v", max);
-            metric(&mut d, "margin_ratio", rated / max);
+            d.metrics
+                .insert("rated_voltage_v".into(), MetricValue::Float(rated));
+            d.metrics
+                .insert("rail_max_voltage_v".into(), MetricValue::Float(max));
+            let ratio = rated / max;
+            metric(&mut d, "margin_ratio", ratio);
+            if rated > max && ratio < factor && libm::round(ratio * 1e6) / 1e6 >= factor {
+                d.metrics
+                    .insert("margin_ratio".into(), MetricValue::Float(ratio));
+            }
             out.push(d)
         }
     }

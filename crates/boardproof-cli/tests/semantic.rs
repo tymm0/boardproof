@@ -403,6 +403,37 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn capacitor_decimal_derating_threshold_is_inclusive() {
+    for (rated, factor, expected) in [
+        ("6.3", 1.5, ""),
+        ("6.299999999", 1.5, "warning"),
+        ("6.300000001", 1.5, ""),
+        ("4.2", 1.5, "error"),
+        ("4.199999", 1.5, "error"),
+        ("8.4", 2.0, ""),
+        ("8.3999", 2.0, "warning"),
+    ] {
+        let cfg = format!(
+            "[nets.VCC_AUX]\nvoltage_v=4.2\n[rules.EE-011]\nmin_derating_factor={factor:?}\n"
+        );
+        let r = design_case("ee011_fixed_margin", 11, &cfg, |s, _| {
+            *s = s
+                .replace("+5V", "VCC_AUX")
+                .replace("6.3V", &format!("{rated}V"))
+        });
+        if expected.is_empty() {
+            assert_eq!(r["diagnostics"], json!([]));
+        } else {
+            let d = &r["diagnostics"][0];
+            assert_eq!(d["severity"], expected);
+            if expected == "warning" {
+                assert!(d["metrics"]["margin_ratio"].as_f64().unwrap() < factor);
+            }
+        }
+    }
+}
+
+#[test]
 fn derating_uses_resolved_fixed_rails_and_negotiated_maxima() {
     for (name, cfg, sub, max) in [
         ("VCC_AUX", "voltage_v=5.0", "low_voltage_margin", 5.0),
