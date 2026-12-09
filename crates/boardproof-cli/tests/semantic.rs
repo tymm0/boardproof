@@ -396,6 +396,41 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn supply_pins_exclude_ground_sense_and_no_connect_on_opaque_nets() {
+    for pin in ["AVDD", "GNDA", "VSSA", "EP", "FB", "VSENSE"] {
+        let change = |sch: &mut String, pcb: &mut String| {
+            *sch = sch
+                .replace("(name \"VDD\"", &format!(r#"(name "{pin}""#))
+                .replace(r#"global_label "VDD""#, r#"global_label "+3V3_ANA""#);
+            *pcb = pcb.replace(r#"(net "VDD")"#, r#"(net "+3V3_ANA")"#);
+        };
+        let d = design_case("ee002_two_via_failure", 2, "", change);
+        assert_eq!(
+            d["diagnostics"].as_array().unwrap().len(),
+            usize::from(pin == "AVDD")
+        );
+        let d = design_case("ee002_two_via_failure", 1, "", |s, p| {
+            change(s, p);
+            *s = s.replace(
+                r#"global_label "+3V3_ANA" (shape input) (at 32 20"#,
+                r#"global_label "AUX" (shape input) (at 32 20"#,
+            );
+        });
+        assert_eq!(
+            d["diagnostics"].as_array().unwrap().len(),
+            usize::from(pin == "AVDD")
+        );
+    }
+    let d = design_case("ee002_two_via_failure", 1, "", |s, _| {
+        *s = s.replace(
+            r#"global_label "VDD" (shape input) (at 20 20 0) (effects (font (size 1 1)))"#,
+            r#"no_connect (at 20 20)"#,
+        );
+    });
+    assert_eq!(d["diagnostics"], json!([]));
+}
+
+#[test]
 fn a_notch_proves_excess_and_an_exhausted_search_preserves_uncertainty() {
     let shaped = |pts: &str| {
         design_case("ee002_solid_pour", 2, "", |_, pcb| {

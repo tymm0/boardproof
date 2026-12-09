@@ -7,7 +7,15 @@ pub(super) fn bypass(d: &Device<'_>) -> bool {
         .is_none_or(|c| (1e-9..=100e-6).contains(&c))
 }
 fn supply(p: &Pin, c: &Circuit<'_>) -> bool {
-    !c.ground(&p.net)
+    !p.no_connect
+        && !named(
+            p,
+            &[
+                "GND", "GNDA", "GNDD", "AGND", "DGND", "PGND", "VSS", "VSSA", "VSSD", "AVSS",
+                "DVSS", "EP", "EPAD", "GND_ANA",
+            ],
+        )
+        && !c.ground(&p.net)
         && !["VREF", "VSENSE", "COMP", "FB"]
             .iter()
             .any(|prefix| p.name.to_ascii_uppercase().starts_with(prefix))

@@ -103,7 +103,21 @@ fn emitted_board_and_schematic_diagnostics_round_trip_exactly() {
 
 #[test]
 fn rich_board_and_schematic_reports_are_byte_identical_across_thread_counts() {
-    for (entry, source) in [("board.kicad_pcb", BOARD), ("main.kicad_sch", SCHEMATIC)] {
+    // Two unpulled buses on PB6/PB7 provide independent, verifiable errors.
+    let mut sch = SCHEMATIC.trim_end().strip_suffix(')').unwrap().to_owned();
+    for (i, (net, y)) in [
+        ("SCL0", 67.78),
+        ("SDA0", 70.32),
+        ("SCL1", 132.78),
+        ("SDA1", 135.32),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        sch.push_str(&format!(r#"(global_label "{net}" (shape bidirectional) (at 42.7 {y} 0) (effects (font (size 1.27 1.27))) (uuid 62c54fba-bdc1-42b2-9bd4-74c1cc88300{i}))"#));
+    }
+    sch.push(')');
+    for (entry, source) in [("board.kicad_pcb", BOARD), ("main.kicad_sch", sch.as_str())] {
         let dir = tempfile::tempdir().unwrap();
         let serial = run(dir.path(), entry, source, "1");
         let findings = diagnostics(&serial);
