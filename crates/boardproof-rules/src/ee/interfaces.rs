@@ -146,13 +146,18 @@ fn cc(ctx: &AnalysisContext<'_>, c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<
             failed = true;
             continue;
         };
-        let sense = config.and_then(|o| o.usb_c_power_detect) == Some(true)
-            || c.attached(&p.net).any(|ic| {
-                ic.c.role == Role::Ic
-                    && ic.pins.iter().any(|s| {
-                        s.net == p.net
-                            && matches!(s.electrical_type.as_str(), "input" | "bidirectional")
-                    })
+        let sense = config
+            .and_then(|o| o.usb_c_power_detect)
+            .unwrap_or_else(|| {
+                c.attached(&p.net).any(|ic| {
+                    ic.c.role == Role::Ic
+                        && !clamp(ic)
+                        && ic.pins.iter().any(|s| {
+                            !s.no_connect
+                                && s.net == p.net
+                                && matches!(s.electrical_type.as_str(), "input" | "bidirectional")
+                        })
+                })
             });
         let (lo, hi) = if sense {
             tolerances[i] = 10;

@@ -403,6 +403,35 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn cc_power_detect_overrides_and_bounds_are_per_line() {
+    let run = |value: &str, option: &str, chip: &str| {
+        design_case("b7_pack_discrete", 3, option, |s, _| {
+            *s = s
+                .replace("5.1k", value)
+                .replacen(r#"global_label "SDA""#, r#"global_label "CC1""#, 1)
+                .replace(r#"Value" "MCU""#, &format!(r#"Value" "{chip}""#));
+        })["diagnostics"]
+            .clone()
+    };
+    let no = "[components.J1]\nusb_c_power_detect=false";
+    let yes = "[components.J1]\nusb_c_power_detect=true";
+    for value in ["4.08k", "4.3k", "6.12k"] {
+        assert_eq!(run(value, no, "MCU"), json!([]));
+    }
+    for value in ["4.59k", "5.61k"] {
+        assert_eq!(run(value, yes, "MCU"), json!([]));
+    }
+    let d = run("4.3k", "", "MCU");
+    assert_eq!(d[0]["metrics"]["cc1_tolerance_pct"], 10);
+    assert_eq!(d[0]["metrics"]["cc2_tolerance_pct"], 20);
+    assert_eq!(run("4.3k", "", "TPD4E05U06"), json!([]));
+    assert_eq!(
+        run("4.3k", yes, "TPD4E05U06")[0]["metrics"]["cc2_tolerance_pct"],
+        10
+    );
+}
+
+#[test]
 fn usb_flow_through_channels_and_series_terminations_preserve_receivers() {
     let run = |change: fn(&str) -> String| {
         design_case("b7_usb_flow", 4, "", |s, _| *s = change(s))["diagnostics"].clone()
