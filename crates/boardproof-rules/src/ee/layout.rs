@@ -14,8 +14,8 @@ pub(super) struct Routes<'a> {
     ctx: &'a AnalysisContext<'a>,
     nodes: BTreeMap<usize, Vec<NodeIndex>>,
     via_layers: BTreeMap<usize, Vec<NodeIndex>>,
-    pour_contacts: BTreeMap<usize, ContactTree>,
-    joined_pours: BTreeSet<usize>,
+    planes: BTreeMap<usize, Plane<'a>>,
+    plane_of: BTreeMap<usize, usize>,
     pad_groups: BTreeMap<usize, BTreeSet<(usize, bool)>>,
 }
 pub(super) struct Route {
@@ -61,8 +61,8 @@ impl<'a> Routes<'a> {
             ctx,
             nodes: BTreeMap::new(),
             via_layers: BTreeMap::new(),
-            pour_contacts: BTreeMap::new(),
-            joined_pours: BTreeSet::new(),
+            planes: BTreeMap::new(),
+            plane_of: BTreeMap::new(),
             pad_groups: BTreeMap::new(),
         };
         if ["EE-002", "EE-004", "EE-008"]
@@ -73,6 +73,14 @@ impl<'a> Routes<'a> {
                 let mut groups = petgraph::unionfind::UnionFind::new(net.node_count());
                 for edge in net.edge_references() {
                     groups.union(edge.source().index(), edge.target().index());
+                }
+                let mut sheets = petgraph::unionfind::UnionFind::new(net.node_count());
+                for e in net.edge_references() {
+                    if matches!(net[e.source()], CopperNode::Surface(_))
+                        && matches!(net[e.target()], CopperNode::Surface(_))
+                    {
+                        sheets.union(e.source().index(), e.target().index());
+                    }
                 }
                 let extended: BTreeSet<_> = net
                     .node_indices()
@@ -94,25 +102,48 @@ impl<'a> Routes<'a> {
                             routes.via_layers.entry(v).or_default().push(n)
                         }
                         CopperNode::Surface(i) => {
-                            if net
-                                .neighbors(n)
-                                .any(|j| matches!(net[j], CopperNode::Surface(_)))
-                            {
-                                routes.joined_pours.insert(i);
+                            let CopperNode::Surface(id) =
+                                net[NodeIndex::new(sheets.find(n.index()))]
+                            else {
+                                unreachable!()
+                            };
+                            routes.plane_of.insert(i, id);
+                            let surface = &ctx.spatial.surfaces[i];
+                            let plane = routes.planes.entry(id).or_default();
+                            plane.surfaces.push(surface);
+                            for j in net.neighbors(n) {
+                                let Some(at) = center(ctx, net[j]) else {
+                                    continue;
+                                };
+                                let feature = match net[j] {
+                                    CopperNode::Pad(p) => boardproof_ir::Feature::Pad(p),
+                                    CopperNode::Via(v) => boardproof_ir::Feature::Via(v),
+                                    CopperNode::TrackPoint { track, .. } => {
+                                        boardproof_ir::Feature::Track(track)
+                                    }
+                                    _ => unreachable!(),
+                                };
+                                let landings = plane.landings.entry(j).or_default();
+                                for k in ctx.spatial.query(&surface.layer, [at].into_iter()) {
+                                    let land = &ctx.spatial.surfaces[k];
+                                    if land.feature != feature {
+                                        continue;
+                                    }
+                                    if surface.contains(at) && land.contains(at) {
+                                        landings.insert(at);
+                                    } else {
+                                        landings.extend(
+                                            surface.copper_contacts(land).into_iter().filter_map(
+                                                |p| surface.covered_anchor(p, Some(land)),
+                                            ),
+                                        );
+                                    }
+                                }
+                                plane.contacts.insert(rstar::primitives::GeomWithData::new(
+                                    [at.x as f64, at.y as f64],
+                                    j,
+                                ));
                             }
-                            let contacts = net
-                                .neighbors(n)
-                                .filter_map(|j| {
-                                    let at = routes.point(net, j)?;
-                                    Some(rstar::primitives::GeomWithData::new(
-                                        [at.x as f64, at.y as f64],
-                                        j,
-                                    ))
-                                })
-                                .collect();
-                            routes
-                                .pour_contacts
-                                .insert(i, ContactTree::bulk_load(contacts));
                         }
                         _ => {}
                     }
@@ -161,12 +192,7 @@ impl<'a> Routes<'a> {
         blocked
     }
     fn point(&self, g: &CopperGraph, n: NodeIndex) -> Option<PointNm> {
-        match g[n] {
-            CopperNode::Pad(p) => Some(self.ctx.graph.pads[p].center),
-            CopperNode::TrackPoint { at, .. } => Some(at),
-            CopperNode::Via(v) => Some(self.ctx.graph.vias[v].center),
-            CopperNode::Surface(_) => None,
-        }
+        center(self.ctx, g[n])
     }
     /// Search from this specific pad. At a junction keep all nondominated
     /// (length, via count) labels; a longer path can still use fewer vias.
@@ -269,19 +295,14 @@ impl<'a> Routes<'a> {
             for edge in g.edges(n) {
                 let next = edge.target();
                 if let CopperNode::Surface(i) = g[next] {
-                    if pours == PourSearch::LowerBound && self.joined_pours.contains(&i) {
-                        // The physical graph does not localize sheet-to-sheet contacts.
-                        visit(next, 0, 0, vec![]);
-                        continue;
-                    }
                     // Measure a path through the fill between the actual contacts.
                     let Some(a) = self.point(g, n) else { continue };
-                    let surface = &self.ctx.spatial.surfaces[i];
+                    let plane = &self.planes[&self.plane_of[&i]];
                     let radius = (limit - dist) as f64;
                     let at = [a.x as f64, a.y as f64];
                     let window =
                         rstar::AABB::from_corners(at.map(|x| x - radius), at.map(|x| x + radius));
-                    for contact in self.pour_contacts[&i].locate_in_envelope(&window) {
+                    for contact in plane.contacts.locate_in_envelope(&window) {
                         let exit = contact.data;
                         if exit == n {
                             continue;
@@ -291,7 +312,8 @@ impl<'a> Routes<'a> {
                         };
                         if pours == PourSearch::LowerBound {
                             visit(exit, libm::round(distance(a, b)) as i64, 0, vec![]);
-                        } else if let Some((length, bends)) = pour_path(surface, a, b, limit - dist)
+                        } else if let Some((length, bends)) =
+                            plane.route(n, exit, a, b, limit - dist)
                         {
                             visit(exit, length, 0, bends);
                         }
@@ -312,22 +334,85 @@ impl<'a> Routes<'a> {
         None
     }
 }
+fn center(ctx: &AnalysisContext<'_>, node: CopperNode) -> Option<PointNm> {
+    match node {
+        CopperNode::Pad(i) => Some(ctx.graph.pads[i].center),
+        CopperNode::Via(i) => Some(ctx.graph.vias[i].center),
+        CopperNode::TrackPoint { at, .. } => Some(at),
+        CopperNode::Surface(_) => None,
+    }
+}
+
+#[derive(Default)]
+struct Plane<'a> {
+    surfaces: Vec<&'a boardproof_ir::Surface>,
+    landings: BTreeMap<NodeIndex, BTreeSet<PointNm>>,
+    contacts: ContactTree,
+}
+impl Plane<'_> {
+    fn visible(&self, a: PointNm, b: PointNm) -> bool {
+        if a == b {
+            return true;
+        }
+        let mut spans = self
+            .surfaces
+            .iter()
+            .flat_map(|s| s.intervals(a, b))
+            .collect::<Vec<_>>();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut end = 0.0_f64;
+        for (lo, hi) in spans {
+            if lo > end {
+                return false;
+            }
+            end = end.max(hi);
+            if end >= 1.0 {
+                return true;
+            }
+        }
+        false
+    }
+    fn route(
+        &self,
+        src: NodeIndex,
+        dst: NodeIndex,
+        a: PointNm,
+        b: PointNm,
+        budget: i64,
+    ) -> Option<(i64, Vec<PointNm>)> {
+        let mut best = None;
+        for &p in &self.landings[&src] {
+            for &q in &self.landings[&dst] {
+                let access = libm::round(distance(a, p) + distance(q, b)) as i64;
+                let limit = budget.min(best.as_ref().map_or(i64::MAX, |(l, _)| *l)) - access;
+                if limit < 0 {
+                    continue;
+                }
+                if let Some((l, bends)) = pour_path(self, p, q, limit) {
+                    let points = std::iter::once(p)
+                        .chain(bends)
+                        .chain([q])
+                        .collect::<Vec<_>>();
+                    let candidate = (l + access, points);
+                    if best.as_ref().is_none_or(|v| candidate < *v) {
+                        best = Some(candidate);
+                    }
+                }
+            }
+        }
+        best
+    }
+}
 /// Use straight visibility inside the fill, including its boundary. Bound the
 /// local visibility graph so highly detailed planes cannot cause quadratic board scans.
 fn pour_path(
-    surface: &boardproof_ir::Surface,
+    plane: &Plane<'_>,
     a: PointNm,
     b: PointNm,
     budget: i64,
 ) -> Option<(i64, Vec<PointNm>)> {
     let length = |p, q| libm::round(distance(p, q)) as i64;
-    let visible = |p, q| {
-        p == q
-            || surface
-                .intervals(p, q)
-                .iter()
-                .any(|&(lo, hi)| lo <= 1e-9 && hi >= 1.0 - 1e-9)
-    };
+    let visible = |p, q| plane.visible(p, q);
     let direct = length(a, b);
     if direct > budget {
         return None;
@@ -340,7 +425,7 @@ fn pour_path(
     let lo = PointNm::new(a.x.saturating_sub(radius), a.y.saturating_sub(radius));
     let hi = PointNm::new(a.x.saturating_add(radius), a.y.saturating_add(radius));
     let mut corners = BTreeSet::new();
-    for (p, q) in surface.edges_in_box(lo, hi) {
+    for (p, q) in plane.surfaces.iter().flat_map(|s| s.edges_in_box(lo, hi)) {
         for v in [p, q] {
             if v != a && v != b && length(a, v).saturating_add(length(v, b)) <= radius {
                 corners.insert(v);

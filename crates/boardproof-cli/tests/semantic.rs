@@ -337,3 +337,91 @@ fn native_schematic_parity() {
         assert_eq!(matched, actual);
     }
 }
+
+fn design_case(
+    folder: &str,
+    rule: u8,
+    cfg: &str,
+    transform: impl FnOnce(&mut String, &mut String),
+) -> Value {
+    let base = root().join(folder);
+    let mut sch = fs::read_to_string(base.join("main.kicad_sch")).unwrap();
+    let mut pcb = fs::read_to_string(base.join("main.kicad_pcb")).unwrap_or_default();
+    transform(&mut sch, &mut pcb);
+    let tmp = tempfile::tempdir().unwrap();
+    fs::write(tmp.path().join("main.kicad_sch"), sch).unwrap();
+    if !pcb.is_empty() {
+        fs::write(tmp.path().join("main.kicad_pcb"), pcb).unwrap();
+    }
+    fs::write(tmp.path().join("boardproof.toml"), cfg).unwrap();
+    let check = |threads| run(tmp.path().to_str().unwrap(), rule, None, threads, &[]);
+    let serial = check("1");
+    assert_eq!(serial, check("8"));
+    common::checked_report(&serial.1)
+}
+
+#[test]
+fn bypass_routes_touch_native_spokes_and_drilled_lands() {
+    for source in ["pth", "via", "broken"] {
+        let r = design_case("ee002_solid_pour", 2, "", |_, pcb| {
+            let mcu = pcb.split("  (footprint").nth(1).unwrap();
+            let mcu = format!("(footprint{mcu}").replace("(at 1 1)", "(at 17.68 2.5)");
+            let mut native = include_str!(
+                "../../../tests/fixtures/dfm/dfm010_0402_tombstone/native_connections.kicad_pcb"
+            )
+            .replace("GNDA2", "VDD")
+            .replace("SIG2", "GND")
+            .replace(r#""Reference" "R2""#, r#""Reference" "C1""#);
+            native.truncate(native.trim_end().len() - 1);
+            if source == "pth" {
+                native.push_str(&mcu.replace(
+                    r#"smd rect (at 17.68 2.5) (size 0.2 0.2) (layers "F.Cu")"#,
+                    r#"thru_hole circle (at 17.68 2.5) (size 0.8 0.8) (drill 0.4) (layers "*.Cu")"#,
+                ));
+            } else {
+                native.push_str(&mcu.replace(r#"(layers "F.Cu")"#, r#"(layers "B.Cu")"#));
+                native.push_str(r#"(segment (start 17.68 2.5) (end 17.68 3) (width 0.25) (layer "B.Cu") (net "VDD"))"#);
+                if source == "via" {
+                    native.push_str(r#"(via (at 17.68 3) (size 0.8) (drill 0.4) (layers "F.Cu" "B.Cu") (net "VDD"))"#);
+                }
+            }
+            *pcb = format!("{native})");
+        });
+        assert_eq!(
+            r["diagnostics"].as_array().unwrap().len(),
+            usize::from(source == "broken"),
+            "{source}: {r}"
+        );
+    }
+}
+
+#[test]
+fn pour_routes_require_a_continuous_seam_and_at_least_one_spoke() {
+    for (seam, tip, net, valid) in [
+        ("2.5", "3.95", "VDD", true),
+        ("2.500001", "3.95", "VDD", false),
+        ("2.5", "3.899999", "VDD", false),
+        ("2.5", "3.95", "OTHER", false),
+    ] {
+        let r = design_case("ee002_solid_pour", 2, "", |_, pcb| {
+            let zone = |net: &str, pts: &str| {
+                format!(
+                    r#"(zone (net "{net}") (layer "F.Cu") (fill yes) (polygon (pts {pts})) (filled_polygon (layer "F.Cu") (pts {pts})))"#
+                )
+            };
+            let a = zone("VDD", "(xy 0 0) (xy 2.5 0) (xy 2.5 2) (xy 0 2)");
+            let b = zone(
+                net,
+                &format!(
+                    "(xy {seam} 0) (xy 3.5 0) (xy 3.5 0.95) (xy {tip} 0.95) (xy {tip} 1.05) (xy 3.5 1.05) (xy 3.5 2) (xy {seam} 2)"
+                ),
+            );
+            *pcb = format!("{} {a} {b})", pcb.split("  (zone").next().unwrap());
+        });
+        assert_eq!(
+            r["diagnostics"].as_array().unwrap().is_empty(),
+            valid,
+            "{seam} {tip} {net}"
+        );
+    }
+}
