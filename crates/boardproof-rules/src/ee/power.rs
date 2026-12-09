@@ -170,7 +170,7 @@ fn crystal(
         ["OSC", "XTAL", "XIN", "XOUT", "CLK", "EXTAL"]
             .iter()
             .any(|s| name.contains(s))
-            || named(q, &["XI", "XO"])
+            || named(q, &["XI", "XO", "XC1", "XC2", "XL1", "XL2"])
     };
     let cfg = setting(ctx, "EE-008");
     let (min_pf, max_pf) = cfg.load_capacitance_range();
@@ -202,54 +202,112 @@ fn crystal(
             label(&mut diag, "pin", &p.number);
             out.push(diag)
         }
-        let dest: BTreeSet<_> = c
-            .attached(&p.net)
-            .filter(|ic| ic.c.role == Role::Ic)
-            .flat_map(|ic| {
-                ic.pins
-                    .iter()
-                    .filter(|q| q.net == p.net && clock_pin(q))
-                    .flat_map(|q| c.pin_pads(ic, q))
-            })
-            .copied()
-            .collect();
-        if dest.is_empty() {
+        let clock_pads = |net: &str| {
+            c.attached(net)
+                .filter(|ic| ic.c.role == Role::Ic)
+                .flat_map(|ic| {
+                    ic.pins
+                        .iter()
+                        .filter(|q| !q.no_connect && q.net == net && clock_pin(q))
+                        .flat_map(|q| c.pin_pads(ic, q))
+                })
+                .copied()
+                .collect::<BTreeSet<_>>()
+        };
+        let mut dest = clock_pads(&p.net);
+        let mut bridges = Vec::new();
+        for resistor in c.attached(&p.net).filter(|d| {
+            d.c.role == Role::Resistor
+                && d.c
+                    .value
+                    .resistance_ohm
+                    .is_some_and(|r| r.is_finite() && r >= 0.0)
+        }) {
+            let Some(far) = resistor.other(&p.net) else {
+                continue;
+            };
+            if c.power(far) || c.ground(far) {
+                continue;
+            }
+            let targets = clock_pads(far);
+            if targets.is_empty() {
+                continue;
+            }
+            let [a, b] = resistor.pins.as_slice() else {
+                continue;
+            };
+            if a.no_connect || b.no_connect {
+                continue;
+            }
+            for &i in c.pin_pads(resistor, a) {
+                for &j in c.pin_pads(resistor, b) {
+                    bridges.push((i, j));
+                }
+            }
+            dest.extend(targets);
+        }
+        let starts = c.pin_pads(d, p).iter().copied().collect::<BTreeSet<_>>();
+        if starts.is_empty() || dest.is_empty() {
             continue;
         }
-        let best = c
-            .pin_pads(d, p)
-            .iter()
-            .filter_map(|&src| {
-                Some((
-                    src,
-                    routes.find(src, |i| dest.contains(&i), i64::MAX, u32::MAX)?,
-                ))
-            })
-            .min_by_key(|(_, r)| r.length);
-        if let Some((src, r)) = best {
-            if r.length > layout::nm(cfg.max_trace_mm.unwrap_or(15.)) {
-                let mut diag = finding(
-                    "EE-008",
-                    "long_crystal_trace",
-                    d.c,
-                    &[&p.net],
-                    format!(
-                        "{} pin {} has {:.3} mm of copper to the IC.",
-                        d.c.reference,
-                        p.number,
-                        boardproof_ir::nm_to_mm(r.length)
-                    ),
-                );
-                label(&mut diag, "pin", &p.number);
+        use layout::{
+            PourSearch::{LowerBound, Measured},
+            WalkResult::{Absent, Reached},
+        };
+        let limit = layout::nm(cfg.max_trace_mm.unwrap_or(15.));
+        let walk =
+            |budget, mode| routes.walk(&starts, &dest, &bridges, &BTreeSet::new(), budget, mode);
+        if matches!(walk(limit, Measured), Reached(_)) {
+            continue;
+        }
+        let minimum = walk(i64::MAX, LowerBound);
+        if matches!(minimum, Absent) {
+            continue;
+        }
+        let proven = matches!(minimum, Reached(_)) && matches!(walk(limit, LowerBound), Absent);
+        let mut diag = if proven {
+            let witness = walk(i64::MAX, Measured);
+            let mut diag = finding(
+                "EE-008",
+                "long_crystal_trace",
+                d.c,
+                &[&p.net],
+                format!(
+                    "{} pin {} exceeds the configured crystal trace length.",
+                    d.c.reference, p.number
+                ),
+            );
+            if let Reached(w) = witness {
                 metric(
                     &mut diag,
                     "trace_distance_mm",
-                    boardproof_ir::nm_to_mm(r.length),
+                    boardproof_ir::nm_to_mm(w.length),
                 );
-                layout::overlay(ctx, &mut diag, src, r.pad, Some(&r));
-                out.push(diag)
+                w.overlay(ctx, &mut diag);
+            } else {
+                metric(
+                    &mut diag,
+                    "trace_distance_min_mm",
+                    boardproof_ir::nm_to_mm(limit.saturating_add(1)),
+                );
             }
-        }
+            diag
+        } else {
+            let mut diag = finding(
+                "EE-008",
+                "unresolved_crystal_route",
+                d.c,
+                &[&p.net],
+                format!(
+                    "The routed crystal length for {} pin {} could not be resolved.",
+                    d.c.reference, p.number
+                ),
+            );
+            diag.severity = Severity::Info;
+            diag
+        };
+        label(&mut diag, "pin", &p.number);
+        out.push(diag);
     }
 }
 fn directed_diode(d: &Device<'_>, anode: &str, cathode: &str) -> bool {

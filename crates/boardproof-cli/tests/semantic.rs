@@ -403,6 +403,35 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn crystal_route_sums_copper_across_fitted_series_damping() {
+    for (pin1, pin2) in [("XC1", "XC2"), ("XL1", "XL2")] {
+        for (end, open, count) in [
+            ("16", false, 0),
+            ("16.000001", false, 1),
+            ("16.000001", true, 0),
+        ] {
+            let r = design_case("b7_crystal_series", 8, "", |s, b| {
+                *s = s.replace("XC1", pin1).replace("XC2", pin2);
+                if open {
+                    let pos = s.match_indices("(dnp no)").nth(2).unwrap().0;
+                    s.replace_range(pos..pos + 8, "(dnp yes)");
+                }
+                *b = b
+                    .replace("(at 16 0)", &format!("(at {end} 0)"))
+                    .replace("(end 16 2)", &format!("(end {end} 2)"));
+            });
+            let ds = r["diagnostics"].as_array().unwrap();
+            assert_eq!(ds.len(), count, "{r}");
+            if count > 0 {
+                assert_eq!(ds[0]["subtype"], "long_crystal_trace");
+                assert_eq!(ds[0]["metrics"]["trace_distance_mm"], 15.000001);
+                assert_eq!(ds[0]["overlay_geometry"].as_array().unwrap().len(), 2);
+            }
+        }
+    }
+}
+
+#[test]
 fn passive_crystal_legs_and_powered_oscillators() {
     for folder in ["b7_crystal", "b7_crystal_gnd24"] {
         for (value, count) in [("4pF", 0), ("3.99pF", 1)] {
