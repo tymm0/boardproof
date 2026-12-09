@@ -403,6 +403,32 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn relay_coil_maps_and_numbered_transistor_channels() {
+    for relay in ["g5le_1", "relay_spdt", "relay_dpdt"] {
+        let folder = format!("b7_relay_{relay}");
+        let run = |mode| {
+            design_case(&folder, 7, "", |s, _| {
+                if mode != 0 {
+                    let pos = s.rfind("(dnp no)").unwrap();
+                    s.replace_range(pos..pos + 8, "(dnp yes)");
+                }
+                if mode == 2 {
+                    *s = s.replacen(r#"global_label "GND""#, r#"global_label "FLOAT""#, 1);
+                }
+                if mode == 3 {
+                    *s = s.replace(r#"name "D1""#, r#"name "G3""#);
+                }
+            })["diagnostics"]
+                .clone()
+        };
+        assert_eq!(run(0), json!([]));
+        assert_eq!(run(1)[0]["subtype"], "missing_flyback_path");
+        assert_eq!(run(2), json!([]));
+        assert_eq!(run(3), json!([]));
+    }
+}
+
+#[test]
 fn independent_pullup_domains_and_parallel_resistance() {
     let conflict = |s: &mut String, _: &mut String| {
         *s = s

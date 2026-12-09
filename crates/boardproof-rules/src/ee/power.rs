@@ -290,6 +290,42 @@ fn winding_clamp(c: &Circuit<'_>, a: &str, k: &str) -> bool {
         || c.attached(a)
             .any(|d| d.c.role == Role::Diode && bidirectional_tvs(d) && d.other(a) == Some(k))
 }
+fn transistor_rails<'a>(c: &Circuit<'a>, d: &Device<'a>, net: &str) -> BTreeSet<&'a str> {
+    let terminal = |p: &Pin| {
+        let name = p.name.to_ascii_uppercase();
+        let split = name
+            .find(|c: char| c.is_ascii_digit())
+            .unwrap_or(name.len());
+        let (kind, id) = name.split_at(split);
+        if !id.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let kind = match kind {
+            "D" | "DRAIN" => 0,
+            "S" | "SOURCE" => 1,
+            "C" | "COLLECTOR" => 2,
+            "E" | "EMITTER" => 3,
+            _ => return None,
+        };
+        Some((kind, id.parse::<u32>().unwrap_or(0)))
+    };
+    let opposite = d
+        .pins
+        .iter()
+        .filter(|p| p.net == net && !p.no_connect)
+        .filter_map(|p| terminal(p))
+        .map(|(k, i)| (k ^ 1, i))
+        .collect::<BTreeSet<_>>();
+    d.pins
+        .iter()
+        .filter(|p| {
+            !p.no_connect
+                && terminal(p).is_some_and(|key| opposite.contains(&key))
+                && (c.power(&p.net) || c.ground(&p.net))
+        })
+        .map(|p| p.net.as_str())
+        .collect()
+}
 fn inductive(c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<Diagnostic>) {
     let coil = match (
         d.named(&["A1", "COIL+", "COIL1"])
@@ -298,6 +334,13 @@ fn inductive(c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<Diagnostic>) {
             .or_else(|| d.pins.iter().copied().find(|p| p.number == "A2")),
     ) {
         (Some(a), Some(b)) => [a, b],
+        _ if d.c.library_id.eq_ignore_ascii_case("Relay:G5LE-1") => {
+            let pin = |n: &str| d.pins.iter().copied().find(|p| p.number == n);
+            let Some((a, b)) = pin("2").zip(pin("5")) else {
+                return;
+            };
+            [a, b]
+        }
         _ => {
             let [a, b] = d.pins.as_slice() else { return };
             [*a, *b]
@@ -317,8 +360,7 @@ fn inductive(c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<Diagnostic>) {
             }
             if ic.pins.iter().any(|p| {
                 p.net == n
-                    && ((ic.c.role == Role::Transistor
-                        && named(p, &["D", "C", "DRAIN", "COLLECTOR", "S", "E"]))
+                    && ((ic.c.role == Role::Transistor && !transistor_rails(c, ic, n).is_empty())
                         || (ic.c.role == Role::Ic
                             && (matches!(
                                 p.electrical_type.as_str(),
