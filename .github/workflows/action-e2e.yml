@@ -1,0 +1,184 @@
+name: GitHub Action E2E
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "action/**"
+      - "crates/**"
+      - ".github/workflows/action-e2e.yml"
+  pull_request:
+    paths:
+      - "action/**"
+      - "crates/**"
+      - ".github/workflows/action-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  action-e2e:
+    name: Action E2E (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build local boardproof binary for E2E verification
+        id: build
+        shell: bash
+        run: |
+          cargo build --bin boardproof --locked
+          BIN="${PWD}/target/debug/boardproof"
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            BIN="${PWD}/target/debug/boardproof.exe"
+          fi
+          echo "bin=${BIN}" >> "${GITHUB_OUTPUT}"
+
+      - name: Run Action unit & HTTP upsert/checksum integration tests
+        shell: bash
+        env:
+          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+        run: node --test action/tests/action.test.mjs
+
+      - name: Test ./action on passing fixture (runner-local defaults)
+        id: pass_check
+        uses: ./action
+        env:
+          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+        with:
+          target: tests/fixtures/rp/rp001_external_fillet_not_stale/fillet.kicad_pro
+          engines: rp
+          fail-on: error
+
+      - name: Verify passing outputs and empty step summary in runner-local mode
+        shell: bash
+        env:
+          OUT_STATUS: ${{ steps.pass_check.outputs.status }}
+          OUT_ERRORS: ${{ steps.pass_check.outputs.errors }}
+          OUT_JSON: ${{ steps.pass_check.outputs.json-path }}
+          OUT_SARIF: ${{ steps.pass_check.outputs.sarif-path }}
+          OUT_HTML: ${{ steps.pass_check.outputs.html-path }}
+        run: |
+          test "${OUT_STATUS}" = "pass"
+          test "${OUT_ERRORS}" = "0"
+          test -s "${OUT_JSON}"
+          test -s "${OUT_SARIF}"
+          test -s "${OUT_HTML}"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -s "${GITHUB_STEP_SUMMARY}" ]; then
+            echo "ERROR: GITHUB_STEP_SUMMARY was written despite write-step-summary: false" >&2
+            exit 1
+          fi
+
+      - name: Test ./action on failing fixture (strict runner-local privacy mode)
+        id: fail_private
+        continue-on-error: true
+        uses: ./action
+        env:
+          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+        with:
+          target: tests/fixtures/rp/rp002_long_slot_detour/board.kicad_pcb
+          engines: rp
+          fail-on: error
+          log-findings: false
+          write-step-summary: false
+          post-pr-comment: false
+          upload-sarif: false
+          upload-html-artifact: false
+
+      - name: Verify failing exit code, runner-local reports, and untouched step summary
+        shell: bash
+        env:
+          STEP_OUTCOME: ${{ steps.fail_private.outcome }}
+          OUT_STATUS: ${{ steps.fail_private.outputs.status }}
+          OUT_ERRORS: ${{ steps.fail_private.outputs.errors }}
+          OUT_JSON: ${{ steps.fail_private.outputs.json-path }}
+          OUT_SARIF: ${{ steps.fail_private.outputs.sarif-path }}
+          OUT_HTML: ${{ steps.fail_private.outputs.html-path }}
+        run: |
+          test "${STEP_OUTCOME}" = "failure"
+          test "${OUT_STATUS}" = "fail"
+          test "${OUT_ERRORS}" -ge 1
+          test -s "${OUT_JSON}"
+          test -s "${OUT_SARIF}"
+          test -s "${OUT_HTML}"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -s "${GITHUB_STEP_SUMMARY}" ]; then
+            echo "ERROR: GITHUB_STEP_SUMMARY was written despite write-step-summary: false" >&2
+            exit 1
+          fi
+
+      - name: Test ./action on failing fixture with opt-in publishing & HTML artifact
+        id: fail_publish
+        continue-on-error: true
+        uses: ./action
+        env:
+          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+        with:
+          target: tests/fixtures/rp/rp002_long_slot_detour/board.kicad_pcb
+          engines: rp
+          fail-on: error
+          log-findings: true
+          write-step-summary: true
+          upload-html-artifact: true
+          artifact-name: boardproof-e2e-report-${{ matrix.os }}
+
+      - name: Verify opt-in step summary, SARIF 2.1.0 structure, and HTML/SVG output
+        shell: bash
+        env:
+          STEP_OUTCOME: ${{ steps.fail_publish.outcome }}
+          OUT_SARIF: ${{ steps.fail_publish.outputs.sarif-path }}
+          OUT_HTML: ${{ steps.fail_publish.outputs.html-path }}
+        run: |
+          test "${STEP_OUTCOME}" = "failure"
+          test -s "${GITHUB_STEP_SUMMARY}"
+          grep -q "<!-- boardproof-ci-report:" "${GITHUB_STEP_SUMMARY}"
+          grep -q "RP-002" "${GITHUB_STEP_SUMMARY}"
+          node -e '
+            const fs = require("node:fs");
+            const sarif = JSON.parse(fs.readFileSync(process.env.OUT_SARIF, "utf8"));
+            if (sarif.version !== "2.1.0") throw new Error("unexpected SARIF version");
+            if (!Array.isArray(sarif.runs) || sarif.runs.length !== 1) throw new Error("missing SARIF run");
+            const html = fs.readFileSync(process.env.OUT_HTML, "utf8");
+            if (!html.includes("<svg id=\"bp-svg\"")) throw new Error("missing SVG viewport in HTML");
+          '
+
+      - name: Verify variant-scoped markers across distinct design variants
+        id: variant_a
+        continue-on-error: true
+        uses: ./action
+        env:
+          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+        with:
+          target: tests/fixtures/compat/kicad10_variants_dnp_board/main.kicad_pro
+          variant: default
+          fail-on: none
+          write-step-summary: true
+
+      - name: Verify second variant coexists with distinct marker
+        id: variant_b
+        continue-on-error: true
+        uses: ./action
+        env:
+          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+        with:
+          target: tests/fixtures/compat/kicad10_variants_dnp_board/main.kicad_pro
+          variant: Prototype
+          fail-on: none
+          write-step-summary: true
+
+      - name: Assert both variant markers are present and distinct
+        shell: bash
+        run: |
+          grep -q "<!-- boardproof-ci-report:tests/fixtures/compat/kicad10_variants_dnp_board/main.kicad_pro:default -->" "${GITHUB_STEP_SUMMARY}"
+          grep -q "<!-- boardproof-ci-report:tests/fixtures/compat/kicad10_variants_dnp_board/main.kicad_pro:Prototype -->" "${GITHUB_STEP_SUMMARY}"

@@ -1,0 +1,155 @@
+name: BoardProof Hardware Verification
+description: Local-first, deterministic KiCad 8/9/10 PCB & schematic verification (EE, DFM, Thermal, 2L Return-Path)
+author: BoardProof Contributors
+branding:
+  icon: cpu
+  color: blue
+
+inputs:
+  target:
+    description: Path to .kicad_pro, .kicad_pcb, .kicad_sch, or project directory
+    required: false
+    default: "."
+  config:
+    description: Optional explicit path to boardproof.toml
+    required: false
+    default: ""
+  fab-profile:
+    description: Optional override fab profile(s), e.g. jlcpcb-2l-1oz
+    required: false
+    default: ""
+  engines:
+    description: Comma-separated list of engines to run (ee,dfm,thm,rp)
+    required: false
+    default: "ee,dfm,thm,rp"
+  variant:
+    description: Optional KiCad 10 Design Variant name (--variant)
+    required: false
+    default: ""
+  as-of:
+    description: Optional YYYY-MM-DD effective date for waiver expiry (--as-of)
+    required: false
+    default: ""
+  fail-on:
+    description: "Minimum severity failing the workflow step: error, warning, info, or none"
+    required: false
+    default: "error"
+  version:
+    description: Pinned boardproof binary release version (e.g. v1.0.0 or major tag v1)
+    required: false
+    default: "v1"
+  log-findings:
+    description: "Opt-in: print full terminal findings (refs, nets, coordinates) to the Actions run log"
+    required: false
+    default: "false"
+  write-step-summary:
+    description: "Opt-in: write Markdown verification summary to $GITHUB_STEP_SUMMARY"
+    required: false
+    default: "false"
+  post-pr-comment:
+    description: "Opt-in: upsert a variant-scoped Markdown summary comment on Pull Requests"
+    required: false
+    default: "false"
+  upload-sarif:
+    description: "Opt-in: upload SARIF 2.1.0 report to GitHub Code Scanning (requires security-events: write)"
+    required: false
+    default: "false"
+  upload-html-artifact:
+    description: "Opt-in: upload offline HTML/SVG board report and JSON report as a workflow artifact"
+    required: false
+    default: "false"
+  artifact-name:
+    description: Workflow artifact name for the HTML/SVG & JSON reports
+    required: false
+    default: "boardproof-report"
+
+outputs:
+  status:
+    description: Verification outcome (pass or fail)
+    value: ${{ steps.run.outputs.status }}
+  errors:
+    description: Integer count of unwaived error diagnostics
+    value: ${{ steps.run.outputs.errors }}
+  warnings:
+    description: Integer count of unwaived warning diagnostics
+    value: ${{ steps.run.outputs.warnings }}
+  waived:
+    description: Integer count of waived diagnostics
+    value: ${{ steps.run.outputs.waived }}
+  json-path:
+    description: Runner path to generated boardproof-report.json
+    value: ${{ steps.run.outputs.json-path }}
+  sarif-path:
+    description: Runner path to generated boardproof-report.sarif
+    value: ${{ steps.run.outputs.sarif-path }}
+  html-path:
+    description: Runner path to generated boardproof-report.html
+    value: ${{ steps.run.outputs.html-path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install verified BoardProof binary
+      id: install
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        GITHUB_TOKEN: ${{ github.token }}
+      run: node "${GITHUB_ACTION_PATH}/scripts/install.mjs"
+
+    - name: Run BoardProof verification
+      id: run
+      shell: bash
+      env:
+        BOARDPROOF_BIN: ${{ steps.install.outputs.binary-path }}
+        INPUT_TARGET: ${{ inputs.target }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_FAB_PROFILE: ${{ inputs.fab-profile }}
+        INPUT_ENGINES: ${{ inputs.engines }}
+        INPUT_VARIANT: ${{ inputs.variant }}
+        INPUT_AS_OF: ${{ inputs.as-of }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_LOG_FINDINGS: ${{ inputs.log-findings }}
+        INPUT_WRITE_STEP_SUMMARY: ${{ inputs.write-step-summary }}
+        INPUT_POST_PR_COMMENT: ${{ inputs.post-pr-comment }}
+        INPUT_UPLOAD_HTML_ARTIFACT: ${{ inputs.upload-html-artifact }}
+        INPUT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+      run: node "${GITHUB_ACTION_PATH}/scripts/run.mjs"
+
+    - name: Upload HTML/SVG and JSON report artifact
+      id: upload-artifact
+      if: ${{ inputs.upload-html-artifact == 'true' && (steps.run.outputs.exit-code == '0' || steps.run.outputs.exit-code == '1') }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: |
+          ${{ steps.run.outputs.html-path }}
+          ${{ steps.run.outputs.json-path }}
+        if-no-files-found: error
+
+    - name: Upload SARIF to GitHub Code Scanning
+      if: ${{ inputs.upload-sarif == 'true' && (steps.run.outputs.exit-code == '0' || steps.run.outputs.exit-code == '1') }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ steps.run.outputs.sarif-path }}
+
+    - name: Upsert variant-scoped Pull Request comment
+      if: ${{ inputs.post-pr-comment == 'true' && (github.event_name == 'pull_request' || github.event_name == 'pull_request_target') && (steps.run.outputs.exit-code == '0' || steps.run.outputs.exit-code == '1') }}
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        BOARDPROOF_JSON_PATH: ${{ steps.run.outputs.json-path }}
+        BOARDPROOF_RESOLVED_VARIANT: ${{ steps.run.outputs.resolved-variant }}
+        BOARDPROOF_ARTIFACT_URL: ${{ steps.upload-artifact.outputs.artifact-url }}
+        INPUT_TARGET: ${{ inputs.target }}
+        INPUT_VARIANT: ${{ inputs.variant }}
+        INPUT_UPLOAD_HTML_ARTIFACT: ${{ inputs.upload-html-artifact }}
+        INPUT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+      run: node "${GITHUB_ACTION_PATH}/scripts/pr-comment.mjs"
+
+    - name: Enforce verification exit code
+      if: ${{ steps.run.outputs.exit-code != '0' }}
+      shell: bash
+      env:
+        BP_EXIT_CODE: ${{ steps.run.outputs.exit-code }}
+      run: exit "${BP_EXIT_CODE}"
