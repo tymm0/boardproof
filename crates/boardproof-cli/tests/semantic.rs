@@ -403,6 +403,58 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn discrete_bridge_requires_each_directed_clamp_on_its_switch_rail() {
+    let run = |index: usize, mode: u8| {
+        design_case("b7_discrete_bridge", 7, "", |s, _| {
+            if mode == 0 {
+                return;
+            }
+            let pos = s.match_indices("(dnp no)").nth(index + 5).unwrap().0;
+            if mode == 1 {
+                s.replace_range(pos..pos + 8, "(dnp yes)");
+                return;
+            }
+            let end = s[..pos].rfind("  (symbol (lib_id").unwrap();
+            let start = s[..end].rfind("(instances").unwrap();
+            let mut labels = s[start..end].to_string();
+            let terminal = if index < 2 { "OUT_A" } else { "OUT_B" };
+            let rail = if index.is_multiple_of(2) {
+                "12V_MOTOR"
+            } else {
+                "GNDA"
+            };
+            labels = if mode == 2 {
+                labels
+                    .replace(terminal, "TEMP")
+                    .replace(rail, terminal)
+                    .replace("TEMP", rail)
+            } else {
+                labels.replace(
+                    rail,
+                    if index.is_multiple_of(2) {
+                        "+5V"
+                    } else {
+                        "VSSA"
+                    },
+                )
+            };
+            s.replace_range(start..end, &labels);
+        })["diagnostics"]
+            .clone()
+    };
+    assert_eq!(run(0, 0), json!([]));
+    for i in 0..4 {
+        for mode in 1..=3 {
+            assert_eq!(
+                run(i, mode)[0]["subtype"],
+                "missing_flyback_path",
+                "diode {i} mode {mode}"
+            );
+        }
+    }
+}
+
+#[test]
 fn relay_coil_maps_and_numbered_transistor_channels() {
     for relay in ["g5le_1", "relay_spdt", "relay_dpdt"] {
         let folder = format!("b7_relay_{relay}");

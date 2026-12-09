@@ -417,25 +417,33 @@ fn inductive(c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<Diagnostic>) {
     } else if let Some(neg) = ground {
         winding_clamp(c, neg, if a == neg { b } else { a })
     } else {
-        let supply: BTreeSet<_> = drivers
-            .values()
-            .flat_map(|ic| {
-                ic.pins
-                    .iter()
-                    .filter(|p| {
-                        named(p, &["VS", "VM", "VMOT", "VBAT", "VBB", "VCC2", "VPOWER"])
-                            && c.power(&p.net)
-                    })
-                    .map(|p| p.net.as_str())
-            })
-            .collect();
         [a, b].into_iter().all(|n| {
-            supply.iter().any(|s| diode(c, n, s))
-                && c.attached(n).any(|d| {
-                    d.pins
-                        .iter()
-                        .any(|p| c.ground(&p.net) && diode(c, &p.net, n))
-                })
+            let mut rails = BTreeSet::new();
+            for driver in drivers
+                .values()
+                .filter(|d| d.pins.iter().any(|p| p.net == n && !p.no_connect))
+            {
+                if driver.c.role == Role::Transistor {
+                    rails.extend(transistor_rails(c, driver, n));
+                } else {
+                    rails.extend(
+                        driver
+                            .pins
+                            .iter()
+                            .filter(|p| {
+                                !p.no_connect
+                                    && (c.ground(&p.net)
+                                        || (named(
+                                            p,
+                                            &["VS", "VM", "VMOT", "VBAT", "VBB", "VCC2", "VPOWER"],
+                                        ) && c.power(&p.net)))
+                            })
+                            .map(|p| p.net.as_str()),
+                    );
+                }
+            }
+            rails.iter().any(|s| c.power(s) && diode(c, n, s))
+                && rails.iter().any(|s| c.ground(s) && diode(c, s, n))
         })
     };
     if !valid {
