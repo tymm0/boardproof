@@ -155,7 +155,14 @@ fn crystal(
     routes: &Routes<'_>,
     out: &mut Vec<Diagnostic>,
 ) {
-    if d.named(&["VCC", "VDD", "V+", "VIN"]).is_some() || !matches!(d.pins.len(), 2 | 4) {
+    if !matches!(d.pins.len(), 2 | 4)
+        || d.pins.iter().any(|p| {
+            !p.no_connect
+                && !c.ground(&p.net)
+                && !named(p, &["G", "CASE", "GND", "VSS", "NC"])
+                && (p.electrical_type == "power_in" || named(p, &["VCC", "VDD", "V+", "VIN"]))
+        })
+    {
         return;
     }
     let clock_pin = |q: &Pin| {
@@ -171,7 +178,7 @@ fn crystal(
     for p in d.pins.iter().filter(|p| {
         !c.ground(&p.net)
             && !p.no_connect
-            && !named(p, &["NC", "GND", "CASE"])
+            && !named(p, &["NC", "G", "GND", "CASE"])
             && !p.net.starts_with("unconnected-(")
     }) {
         if !caps.get(p.net.as_str()).is_some_and(|v| {

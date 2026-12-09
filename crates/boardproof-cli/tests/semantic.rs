@@ -403,6 +403,28 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn passive_crystal_legs_and_powered_oscillators() {
+    for folder in ["b7_crystal", "b7_crystal_gnd24"] {
+        for (value, count) in [("4pF", 0), ("3.99pF", 1)] {
+            let r = design_case(folder, 8, "", |s, _| *s = s.replace("4pF", value));
+            let ds = r["diagnostics"].as_array().unwrap();
+            assert_eq!(ds.len(), count, "{r}");
+            if count == 1 {
+                assert_eq!(ds[0]["nets"], json!(["X_IN"]));
+            }
+        }
+    }
+    for pin in ["VS", "V_DD", "PWR"] {
+        let r = design_case("ee008_active_oscillator", 8, "", |s, _| {
+            *s = s
+                .replacen("pin passive", "pin power_in", 1)
+                .replace("name \"VDD\"", &format!("name \"{pin}\""))
+        });
+        assert_eq!(r["diagnostics"], json!([]));
+    }
+}
+
+#[test]
 fn discrete_bridge_requires_each_directed_clamp_on_its_switch_rail() {
     let run = |index: usize, mode: u8| {
         design_case("b7_discrete_bridge", 7, "", |s, _| {
