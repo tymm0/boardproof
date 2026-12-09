@@ -575,6 +575,22 @@ fn i2c(ctx: &AnalysisContext<'_>, c: &Circuit<'_>, out: &mut Vec<Diagnostic>) {
             }
             continue;
         }
+        refs.sort();
+        refs.dedup();
+        if rails.len() > 1 {
+            let supplies = rails.iter().copied().collect::<Vec<_>>().join(", ");
+            let mut d = finding(
+                "EE-006",
+                "voltage_domain_mismatch",
+                anchor,
+                &[n],
+                format!("{n} has pull-ups to incompatible supplies {supplies}."),
+            );
+            label(&mut d, "pullup_rail", &supplies);
+            d.refs = refs;
+            out.push(d);
+            continue;
+        }
         let cfg = setting(ctx, "EE-006");
         let ohms = 1. / conductance;
         let (min, max) = cfg.pullup_range();
@@ -604,7 +620,7 @@ fn i2c(ctx: &AnalysisContext<'_>, c: &Circuit<'_>, out: &mut Vec<Diagnostic>) {
     for [data, clock] in buses.into_values() {
         for (a, ar, anchor) in data {
             for (b, br, _) in &clock {
-                if ar != *br || ar.len() > 1 {
+                if ar != *br {
                     let mut d = finding(
                         "EE-006",
                         "voltage_domain_mismatch",

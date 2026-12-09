@@ -403,6 +403,47 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn independent_pullup_domains_and_parallel_resistance() {
+    let conflict = |s: &mut String, _: &mut String| {
+        *s = s
+            .replace(
+                r#""+3V3" (shape input) (at 58"#,
+                r#""FLOAT" (shape input) (at 58"#,
+            )
+            .replace(
+                r#""+5V" (shape input) (at 46"#,
+                r#""+3V3_ANA" (shape input) (at 46"#,
+            )
+            .replace("SCL0", "TEMP")
+            .replace("SDA0", "SCL0")
+            .replace("TEMP", "SDA0");
+    };
+    for (rule, net, sub) in [
+        (5, "SCL0", "missing_pullup"),
+        (6, "SDA0", "voltage_domain_mismatch"),
+    ] {
+        let r = design_case("ee006_parallel_domain", rule, "", conflict);
+        assert_eq!(r["diagnostics"].as_array().unwrap().len(), 1);
+        assert_eq!(r["diagnostics"][0]["nets"], json!([net]));
+        assert_eq!(r["diagnostics"][0]["subtype"], sub);
+    }
+    for (v, cfg, expected) in [
+        ("2k", "", None),
+        ("20k", "", None),
+        ("4k7", "[rules.EE-006]\nmin_ohms=2500", Some(2350.0)),
+    ] {
+        let r = design_case("ee006_parallel_domain", 6, cfg, |s, _| {
+            *s = s.replace("1k5", v).replace("+3V3", "+5V")
+        });
+        let ds = r["diagnostics"].as_array().unwrap();
+        assert_eq!(ds.len(), usize::from(expected.is_some()));
+        if let Some(ohms) = expected {
+            assert_eq!(ds[0]["metrics"]["effective_pullup_ohms"], ohms);
+        }
+    }
+}
+
+#[test]
 fn i2c_ports_combine_active_functions_and_honor_net_roles() {
     let check =
         |cfg: &str| design_case("b7_i2c_alternates", 5, cfg, |_, _| {})["diagnostics"].clone();
