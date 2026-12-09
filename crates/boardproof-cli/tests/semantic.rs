@@ -403,6 +403,78 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn esd_distance_across_termination_counts_both_copper_legs() {
+    let run = |end: &str| {
+        design_case("b7_usb_flow",4,"",|sch,pcb|{
+        // Put the existing fitted R1 before the clamp on D+.
+        let label=|s:&mut String,from:&str,to:&str|{
+            *s=s.replacen(&format!(r#"global_label "{from}""#),&format!(r#"global_label "{to}""#),1);
+        };
+        // Leave J1 on USB_DP. Swap the clamp input and resistor source nets.
+        let start=sch.find(r#"(lib_id "Fixture:USB_C")"#).unwrap();
+        let mut rest=sch[start..].to_owned();
+        label(&mut rest,"USB_DP","BEFORE_SWAP");
+        let pos=rest.find(r#"(lib_id "Power_Protection:USBLC6-2SC6")"#).unwrap();
+        let mut after=rest[pos..].to_owned();
+        label(&mut after,"DP_TERM","USB_DP");
+        rest.replace_range(pos..,&after);
+        *sch=format!("{}{}",&sch[..start],rest.replace("BEFORE_SWAP","MCU_DP"));
+        let pad=|n:&str,x:&str,net:&str|format!(r#"(pad "{n}" smd rect (at {x} 0) (size 0.3 0.4) (layers "F.Cu") (net "{net}"))"#);
+        let fp=|r:&str,pads:String|format!(r#"(footprint "Fixture:{r}" (layer "F.Cu") (at 0 0) (property "Reference" "{r}") {pads})"#);
+        let seg=|a:&str,b:&str,n:&str|format!(r#"(segment (start {a} 0) (end {b} 0) (width 0.12) (layer "F.Cu") (net "{n}"))"#);
+        *pcb=format!(r#"(kicad_pcb (version 20260101) (generator "pcbnew") (layers (0 "F.Cu" signal) (2 "B.Cu" signal)) {} {} {} {} {} {})"#,
+            fp("J1",pad("1","0","USB_DP")),fp("R1",pad("1","2","USB_DP")+&pad("2","3","MCU_DP")),
+            fp("U3",pad("1",end,"MCU_DP")+&pad("6","30","DP_TERM")),fp("U1",pad("1","20","MCU_DP")),seg("0","2","USB_DP"),seg("3","20","MCU_DP"));
+    })["diagnostics"].clone()
+    };
+    assert_eq!(run("13"), json!([]));
+    let d = run("13.000001");
+    assert_eq!(d[0]["subtype"], "distant_esd_clamp");
+    assert_eq!(d[0]["metrics"]["trace_distance_mm"], 12.000001);
+    assert_eq!(d[0]["overlay_geometry"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn esd_distance_is_inclusive_and_exhaustion_is_visible() {
+    for (end, count) in [("12", 0), ("12.000001", 2)] {
+        let r = design_case("ee004_clamp_at_port", 4, "", |_, pcb| {
+            *pcb = pcb
+                .replace("(at 1 ", &format!("(at {end} "))
+                .replace("(at 8 ", "(at 20 ")
+                .replace("(end 8 ", "(end 20 ");
+        });
+        assert_eq!(r["diagnostics"].as_array().unwrap().len(), count);
+        for d in r["diagnostics"].as_array().unwrap() {
+            assert_eq!(d["subtype"], "distant_esd_clamp");
+            assert_eq!(d["metrics"]["trace_distance_mm"], 12.000001);
+        }
+    }
+    let r = design_case("ee004_clamp_at_port", 4, "", |_, pcb| {
+        let teeth = (0..300)
+            .map(|i| {
+                format!(
+                    "(xy {:.6} {})",
+                    0.3 + i as f64 * 0.001,
+                    if i % 2 == 0 { "0.24" } else { "0.25" }
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let pts =
+            format!("(xy -1 -1) (xy 0.3 -1) {teeth} (xy 0.6 -1) (xy 2 -1) (xy 2 1) (xy -1 1)");
+        *pcb=pcb.replace(r#"(segment (start 0 0) (end 8 0) (width 0.1) (layer "F.Cu") (net "DP"))"#,
+            &format!(r#"(zone (net "DP") (layer "F.Cu") (fill yes) (polygon (pts {pts})) (filled_polygon (layer "F.Cu") (pts {pts})))"#));
+    });
+    assert_eq!(r["diagnostics"][0]["subtype"], "unresolved_esd_placement");
+    assert_eq!(r["diagnostics"][0]["severity"], "info");
+    assert!(
+        r["diagnostics"][0]["metrics"]
+            .get("trace_distance_mm")
+            .is_none()
+    );
+}
+
+#[test]
 fn cc_power_detect_overrides_and_bounds_are_per_line() {
     let run = |value: &str, option: &str, chip: &str| {
         design_case("b7_pack_discrete", 3, option, |s, _| {

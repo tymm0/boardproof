@@ -256,6 +256,33 @@ fn channel<'a>(c: &Circuit<'a>, start: &'a str) -> BTreeSet<&'a str> {
     }
     nets
 }
+pub(super) fn resistor_bridges(c: &Circuit<'_>, nets: &BTreeSet<&str>) -> Vec<(usize, usize)> {
+    let mut bridges = BTreeSet::new();
+    for n in nets {
+        for d in c.attached(n).filter(|d| d.c.role == Role::Resistor) {
+            let [a, b] = d.pins.as_slice() else {
+                continue;
+            };
+            if a.net == b.net
+                || !nets.contains(a.net.as_str())
+                || !nets.contains(b.net.as_str())
+                || !d
+                    .c
+                    .value
+                    .resistance_ohm
+                    .is_some_and(|r| (0.0..=100.0).contains(&r))
+            {
+                continue;
+            }
+            for &i in c.pin_pads(d, a) {
+                for &j in c.pin_pads(d, b) {
+                    bridges.insert((i.min(j), i.max(j)));
+                }
+            }
+        }
+    }
+    bridges.into_iter().collect()
+}
 fn esd(
     ctx: &AnalysisContext<'_>,
     c: &Circuit<'_>,
@@ -340,86 +367,109 @@ fn esd(
         if esd.is_empty() {
             continue;
         }
-        let starts: Vec<_> = d
+        let starts = d
             .pins
             .iter()
             .filter(|p| p.net == net)
             .flat_map(|p| c.pin_pads(d, p))
             .copied()
             .collect();
-        let blocked = routes.receiver_junctions(&mcu);
+        let mut bridges = resistor_bridges(c, &nets);
+        for device in members.values().filter(|d| clamp(d)) {
+            for p in &device.pins {
+                if !p.name.starts_with("I/O") || !nets.contains(p.net.as_str()) {
+                    continue;
+                }
+                for q in device
+                    .pins
+                    .iter()
+                    .filter(|q| q.name == p.name && q.net != p.net && nets.contains(q.net.as_str()))
+                {
+                    for &a in c.pin_pads(device, p) {
+                        for &b in c.pin_pads(device, q) {
+                            bridges.push((a.min(b), a.max(b)));
+                        }
+                    }
+                }
+            }
+        }
+        bridges.sort_unstable();
+        bridges.dedup();
         let limit = layout::nm(cfg.max_connector_distance_mm.unwrap_or(12.));
-        if starts.iter().any(|&s| {
-            routes
-                .find_avoiding(s, |i| esd.contains(&i), limit, u32::MAX, &blocked)
-                .is_some()
-        }) {
+        use layout::{
+            PourSearch::{LowerBound, Measured},
+            WalkResult::{Absent, Reached},
+        };
+        let walk = |targets, blocked, limit, mode| {
+            routes.walk(&starts, targets, &bridges, blocked, limit, mode)
+        };
+        let empty = BTreeSet::new();
+        if matches!(walk(&esd, &mcu, limit, Measured), Reached(_)) {
             continue;
         }
-        // Measure the best available route and distinguish a clamp downstream
-        // of the receiver from a clamp on an independent, longer branch.
-        let best = starts
-            .iter()
-            .copied()
-            .filter_map(|s| Some((s, routes.find(s, |i| esd.contains(&i), i64::MAX, u32::MAX)?)))
-            .min_by_key(|(_, r)| r.length);
-        let Some((src, r)) = best else {
-            if starts
-                .iter()
-                .any(|&s| esd.iter().any(|&p| routes.connected(s, p, false)))
-            {
+        let ordinary = walk(&esd, &empty, i64::MAX, LowerBound);
+        let (sub, route, unresolved) = if matches!(ordinary, Absent) {
+            if !matches!(walk(&mcu, &empty, i64::MAX, LowerBound), Reached(_)) {
                 continue;
             }
-            if let Some(&src) = starts
-                .iter()
-                .find(|&&s| mcu.iter().any(|&p| routes.connected(s, p, false)))
-            {
-                let mut diag = finding(
-                    "EE-004",
-                    "disconnected_esd_clamp",
-                    d.c,
-                    &[net],
-                    format!(
-                        "{} routes {net} to its receiver without a copper connection to the ESD clamp.",
-                        d.c.reference
-                    ),
-                );
-                let pad = *esd.first().unwrap();
-                diag.refs
-                    .push(c.g.footprints[c.g.pads[pad].footprint].reference.clone());
-                layout::overlay(ctx, &mut diag, src, pad, None);
-                out.push(diag);
-            }
-            continue;
+            ("disconnected_esd_clamp", None, false)
+        } else if matches!(ordinary, Reached(_))
+            && matches!(walk(&esd, &mcu, i64::MAX, LowerBound), Absent)
+        {
+            (
+                "clamp_after_receiver",
+                Some(walk(&esd, &empty, i64::MAX, Measured)),
+                false,
+            )
+        } else if matches!(walk(&esd, &mcu, limit, LowerBound), Absent) {
+            (
+                "distant_esd_clamp",
+                Some(walk(&esd, &mcu, i64::MAX, Measured)),
+                false,
+            )
+        } else {
+            ("unresolved_esd_placement", None, true)
         };
-        let behind = !blocked.is_empty()
-            && routes
-                .find_avoiding(src, |i| i == r.pad, r.length, u32::MAX, &blocked)
-                .is_none();
-        let mut diag = finding(
-            "EE-004",
-            if behind {
-                "clamp_after_receiver"
-            } else {
-                "distant_esd_clamp"
-            },
-            d.c,
-            &[net],
-            format!(
-                "{} reaches the ESD clamp on {net} after {:.3} mm of copper.",
-                d.c.reference,
-                boardproof_ir::nm_to_mm(r.length)
+        let route = route.and_then(|r| if let Reached(w) = r { Some(w) } else { None });
+        let pad = route
+            .as_ref()
+            .map(|w| w.pad)
+            .unwrap_or(*esd.first().unwrap());
+        let message = match sub {
+            "disconnected_esd_clamp" => format!(
+                "{} routes {net} to its receiver without a copper connection to the ESD clamp.",
+                d.c.reference
             ),
-        );
+            "clamp_after_receiver" => format!(
+                "Every connected route from {} to the clamp on {net} passes its receiver.",
+                d.c.reference
+            ),
+            "distant_esd_clamp" => format!(
+                "{} has no receiver-avoiding route to the clamp on {net} within the placement budget.",
+                d.c.reference
+            ),
+            _ => format!(
+                "The connected copper on {net} could not establish the ESD placement at {}.",
+                d.c.reference
+            ),
+        };
+        let mut diag = finding("EE-004", sub, d.c, &[net], message);
+        if unresolved {
+            diag.severity = Severity::Info;
+        }
         diag.refs
-            .push(c.g.footprints[c.g.pads[r.pad].footprint].reference.clone());
-        metric(
-            &mut diag,
-            "trace_distance_mm",
-            boardproof_ir::nm_to_mm(r.length),
-        );
-        layout::overlay(ctx, &mut diag, src, r.pad, Some(&r));
-        out.push(diag)
+            .push(c.g.footprints[c.g.pads[pad].footprint].reference.clone());
+        if let Some(w) = route {
+            metric(
+                &mut diag,
+                "trace_distance_mm",
+                boardproof_ir::nm_to_mm(w.length),
+            );
+            w.overlay(ctx, &mut diag);
+        } else if let Some(&src) = starts.first() {
+            layout::overlay(ctx, &mut diag, src, pad, None);
+        }
+        out.push(diag);
     }
 }
 fn bus_key(name: &str) -> Option<(String, bool)> {

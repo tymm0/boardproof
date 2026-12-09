@@ -5,7 +5,7 @@ use std::{cmp::Reverse, collections::BinaryHeap};
 
 type ContactTree = rstar::RTree<rstar::primitives::GeomWithData<[f64; 2], NodeIndex>>;
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PourSearch {
+pub(super) enum PourSearch {
     Measured,
     LowerBound,
 }
@@ -45,6 +45,7 @@ pub(super) struct Routes<'a> {
     measured_pairs: std::cell::Cell<usize>,
     pad_groups: BTreeMap<usize, BTreeSet<(usize, bool)>>,
 }
+#[derive(Clone)]
 pub(super) struct Route {
     pub pad: usize,
     pub length: i64,
@@ -454,6 +455,136 @@ impl<'a> Routes<'a> {
         }
     }
 }
+#[derive(Clone, Default)]
+pub(super) struct Walk {
+    pub length: i64,
+    pub pad: usize,
+    legs: Vec<(usize, Route)>,
+}
+impl Walk {
+    pub fn overlay(&self, ctx: &AnalysisContext<'_>, d: &mut Diagnostic) {
+        let mut first = None;
+        for (start, r) in &self.legs {
+            overlay(ctx, d, *start, r.pad, Some(r));
+            first.get_or_insert_with(|| d.location.clone());
+        }
+        if let Some(loc) = first {
+            d.location = loc;
+        }
+    }
+}
+pub(super) enum WalkResult {
+    Reached(Walk),
+    Absent,
+    Unresolved,
+}
+impl Routes<'_> {
+    /// Internal component connections have zero routed length. Keep distinct
+    /// copper legs so the overlay does not draw a trace across the package.
+    pub fn walk(
+        &self,
+        starts: &BTreeSet<usize>,
+        targets: &BTreeSet<usize>,
+        bridges: &[(usize, usize)],
+        blocked: &BTreeSet<usize>,
+        limit: i64,
+        mode: PourSearch,
+    ) -> WalkResult {
+        let mut queue = BinaryHeap::new();
+        let mut best = BTreeMap::new();
+        for &s in starts {
+            best.insert(
+                s,
+                Walk {
+                    pad: s,
+                    ..Walk::default()
+                },
+            );
+            queue.push(Reverse((0_i64, s)));
+        }
+        let mut uncertain = false;
+        let mut stops = bridges
+            .iter()
+            .flat_map(|&(a, b)| [a, b])
+            .collect::<BTreeSet<_>>();
+        stops.extend(targets);
+        while let Some(Reverse((dist, at))) = queue.pop() {
+            let walk = best[&at].clone();
+            if dist != walk.length {
+                continue;
+            }
+            if targets.contains(&at) {
+                return WalkResult::Reached(walk);
+            }
+            let net = &self.ctx.graph.pads[at].net;
+            let avoid = blocked
+                .iter()
+                .copied()
+                .filter(|&p| self.ctx.graph.pads[p].net == *net)
+                .collect();
+            let barriers = self.receiver_junctions(&avoid);
+            if self
+                .nodes
+                .get(&at)
+                .is_some_and(|ns| ns.iter().all(|n| barriers.contains(n)))
+            {
+                continue;
+            }
+            for &(a, b) in bridges {
+                let next = if a == at {
+                    b
+                } else if b == at {
+                    a
+                } else {
+                    continue;
+                };
+                if best.get(&next).is_none_or(|w| w.length > dist) {
+                    best.insert(
+                        next,
+                        Walk {
+                            pad: next,
+                            ..walk.clone()
+                        },
+                    );
+                    queue.push(Reverse((dist, next)));
+                }
+            }
+            for &end in &stops {
+                if !self.connected(at, end, false)
+                    || best.get(&end).is_some_and(|w| w.length <= dist)
+                {
+                    continue;
+                }
+                match self.search(at, |p| p == end, limit - dist, u32::MAX, &barriers, mode) {
+                    Search::Reached(r) => {
+                        let length = dist.saturating_add(r.length);
+                        if best.get(&end).is_none_or(|w| w.length > length) {
+                            let mut legs = walk.legs.clone();
+                            legs.push((at, r));
+                            best.insert(
+                                end,
+                                Walk {
+                                    length,
+                                    pad: end,
+                                    legs,
+                                },
+                            );
+                            queue.push(Reverse((length, end)));
+                        }
+                    }
+                    Search::Limited => uncertain = true,
+                    Search::Complete => {}
+                }
+            }
+        }
+        if uncertain {
+            WalkResult::Unresolved
+        } else {
+            WalkResult::Absent
+        }
+    }
+}
+
 fn center(ctx: &AnalysisContext<'_>, node: CopperNode) -> Option<PointNm> {
     match node {
         CopperNode::Pad(i) => Some(ctx.graph.pads[i].center),
