@@ -113,6 +113,7 @@ expression: results
       ]
     ]
   ],
+  "03/b7_pack_split/default": [],
   "03/ee003_generic_sense_ic/default": [
     [
       "invalid_cc_termination",
@@ -361,6 +362,34 @@ expression: results
           "width_mm": 0.15
         }
       ]
+    ]
+  ],
+  "05/b7_pack_common/default": [
+    [
+      "missing_pullup",
+      "error",
+      "high",
+      [
+        "U1"
+      ],
+      [
+        "SDA"
+      ],
+      {},
+      []
+    ],
+    [
+      "missing_pullup",
+      "error",
+      "high",
+      [
+        "U1"
+      ],
+      [
+        "SCL"
+      ],
+      {},
+      []
     ]
   ],
   "05/ee005_006_clean/default": [],

@@ -14,12 +14,15 @@ fn resistance(c: &Circuit<'_>, start: &str) -> Option<f64> {
     let mut edges = vec![];
     while let Some(n) = stack.pop() {
         for d in c.attached(n).filter(|d| d.c.role == Role::Resistor) {
-            if !seen.insert(&d.c.reference) {
+            let [a_pin, b_pin] = d.pins.as_slice() else {
                 continue;
-            }
+            };
             let (Some(r), Some(other)) = (d.c.value.resistance_ohm, d.other(n)) else {
                 continue;
             };
+            if !seen.insert((&d.c.reference, d.c.unit, &a_pin.number, &b_pin.number)) {
+                continue;
+            }
             let a = nodes[n];
             let b = if c.ground(other) {
                 0

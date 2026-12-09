@@ -94,6 +94,13 @@ fn semantic_fixtures() {
         ),
         (4, "ee004_clamp_at_port", None, &[]),
         (5, "ee005_missing_pullup", None, &["missing_pullup"]),
+        (
+            5,
+            "b7_pack_common",
+            None,
+            &["missing_pullup", "missing_pullup"],
+        ),
+        (3, "b7_pack_split", None, &[]),
         (5, "ee005_006_clean", None, &[]),
         (
             6,
@@ -393,6 +400,29 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
             "{source}: {r}"
         );
     }
+}
+
+#[test]
+fn fitted_resistor_elements_are_independent_in_split_and_single_unit_packs() {
+    for kind in ["split", "single", "discrete", "common"] {
+        let folder = format!("b7_pack_{kind}");
+        for id in [3, 5, 6, 10] {
+            let r = design_case(&folder, id, "", |_, _| {});
+            if kind != "common" || id == 3 {
+                assert_eq!(r["diagnostics"], json!([]), "{kind} {id}");
+            }
+        }
+        let r = design_case(&folder, 3, "", |sch, _| {
+            let at = sch.rfind(r#"global_label "CC2""#).unwrap();
+            sch.replace_range(at..at + 18, r#"global_label "ZZZ""#);
+        });
+        assert_eq!(r["diagnostics"][0]["subtype"], "invalid_cc_termination");
+    }
+    let r = design_case("b7_pack_single", 5, "", |sch, _| {
+        let pos = sch.rfind("(dnp no)").unwrap();
+        sch.replace_range(pos..pos + 8, "(dnp yes)");
+    });
+    assert_eq!(r["diagnostics"].as_array().unwrap().len(), 2);
 }
 
 #[test]

@@ -87,14 +87,63 @@ impl<'a> Circuit<'a> {
         let mut parts = vec![];
         let mut nets = BTreeMap::<&str, Vec<usize>>::new();
         for (_, group) in units {
+            if group[0].role == Role::Resistor {
+                for c in group {
+                    if c.pins.len() <= 2 {
+                        parts.push(Device {
+                            c,
+                            pins: c.pins.iter().collect(),
+                        });
+                        continue;
+                    }
+                    if let Some(common) = c
+                        .pins
+                        .iter()
+                        .find(|p| p.name.eq_ignore_ascii_case("common"))
+                    {
+                        for pin in c.pins.iter().filter(|p| p.number != common.number) {
+                            parts.push(Device {
+                                c,
+                                pins: vec![common, pin],
+                            });
+                        }
+                    } else {
+                        let mut elements = BTreeMap::<_, Vec<_>>::new();
+                        for p in &c.pins {
+                            if let Some((r, side)) = p.name.split_once('.')
+                                && r.strip_prefix('R').is_some_and(|s| {
+                                    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+                                })
+                                && matches!(side, "1" | "2")
+                            {
+                                elements.entry(r).or_default().push(p);
+                            }
+                        }
+                        for pins in elements
+                            .into_values()
+                            .filter(|pins| pins.len() == 2 && pins[0].name != pins[1].name)
+                        {
+                            parts.push(Device { c, pins });
+                        }
+                    }
+                }
+                continue;
+            }
             let c = group[0];
             let mut pins: Vec<_> = group.iter().flat_map(|u| &u.pins).collect();
             pins.sort_by_key(|p| (&p.number, &p.net));
             pins.dedup_by_key(|p| (&p.number, &p.net));
-            for n in pins.iter().map(|p| p.net.as_str()).collect::<BTreeSet<_>>() {
-                nets.entry(n).or_default().push(parts.len());
-            }
             parts.push(Device { c, pins })
+        }
+        for (i, part) in parts.iter().enumerate() {
+            for n in part
+                .pins
+                .iter()
+                .map(|p| p.net.as_str())
+                .collect::<BTreeSet<_>>()
+            {
+                nets.entry(n).or_default().push(i);
+            }
         }
         let mut pads = BTreeMap::<_, BTreeMap<_, Vec<_>>>::new();
         for (i, p) in g.pads.iter().enumerate() {
