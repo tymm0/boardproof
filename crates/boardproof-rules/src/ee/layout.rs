@@ -10,6 +10,18 @@ enum PourSearch {
     LowerBound,
 }
 
+#[derive(Debug, PartialEq)]
+enum PathResult<T> {
+    Witness(T),
+    ExceedsBudget,
+    Unresolved,
+}
+pub(super) enum RouteResult {
+    Within(Route),
+    ExceedsBudget,
+    Disconnected,
+    Unresolved(usize),
+}
 pub(super) struct Routes<'a> {
     ctx: &'a AnalysisContext<'a>,
     nodes: BTreeMap<usize, Vec<NodeIndex>>,
@@ -196,6 +208,31 @@ impl<'a> Routes<'a> {
     }
     /// Search from this specific pad. At a junction keep all nondominated
     /// (length, via count) labels; a longer path can still use fewer vias.
+    pub fn bounded(
+        &self,
+        start: usize,
+        targets: &BTreeSet<usize>,
+        limit: i64,
+        max_vias: u32,
+    ) -> RouteResult {
+        if let Some(r) = self.find(start, |p| targets.contains(&p), limit, max_vias) {
+            return RouteResult::Within(r);
+        }
+        if !targets.iter().any(|&p| self.connected(start, p, false)) {
+            return RouteResult::Disconnected;
+        }
+        if let Some(r) = self.search(
+            start,
+            |p| targets.contains(&p),
+            limit,
+            max_vias,
+            &BTreeSet::new(),
+            PourSearch::LowerBound,
+        ) {
+            return RouteResult::Unresolved(r.pad);
+        }
+        RouteResult::ExceedsBudget
+    }
     pub fn find(
         &self,
         start: usize,
@@ -310,12 +347,23 @@ impl<'a> Routes<'a> {
                         let Some(b) = self.point(g, exit) else {
                             continue;
                         };
-                        if pours == PourSearch::LowerBound {
-                            visit(exit, libm::round(distance(a, b)) as i64, 0, vec![]);
-                        } else if let Some((length, bends)) =
-                            plane.route(n, exit, a, b, limit - dist)
-                        {
-                            visit(exit, length, 0, bends);
+                        let straight = libm::round(distance(a, b)) as i64;
+                        match plane.route(n, exit, a, b, limit - dist) {
+                            PathResult::Witness((length, bends)) => {
+                                // Finite landings at a spoke or seam may give only an upper bound.
+                                let d = if pours == PourSearch::LowerBound
+                                    && !plane.exact(n, exit, a, b)
+                                {
+                                    straight
+                                } else {
+                                    length
+                                };
+                                visit(exit, d, 0, bends);
+                            }
+                            PathResult::Unresolved if pours == PourSearch::LowerBound => {
+                                visit(exit, straight, 0, vec![])
+                            }
+                            _ => {}
                         }
                     }
                 } else {
@@ -372,6 +420,13 @@ impl Plane<'_> {
         }
         false
     }
+    fn exact(&self, src: NodeIndex, dst: NodeIndex, a: PointNm, b: PointNm) -> bool {
+        self.surfaces.len() == 1
+            && self.landings[&src].len() == 1
+            && self.landings[&src].contains(&a)
+            && self.landings[&dst].len() == 1
+            && self.landings[&dst].contains(&b)
+    }
     fn route(
         &self,
         src: NodeIndex,
@@ -379,7 +434,11 @@ impl Plane<'_> {
         a: PointNm,
         b: PointNm,
         budget: i64,
-    ) -> Option<(i64, Vec<PointNm>)> {
+    ) -> PathResult<(i64, Vec<PointNm>)> {
+        if libm::round(distance(a, b)) as i64 > budget {
+            return PathResult::ExceedsBudget;
+        }
+        let mut unresolved = !self.exact(src, dst, a, b);
         let mut best = None;
         for &p in &self.landings[&src] {
             for &q in &self.landings[&dst] {
@@ -388,7 +447,15 @@ impl Plane<'_> {
                 if limit < 0 {
                     continue;
                 }
-                if let Some((l, bends)) = pour_path(self, p, q, limit) {
+                let (l, bends) = match pour_path(self, p, q, limit, 256) {
+                    PathResult::ExceedsBudget => continue,
+                    PathResult::Unresolved => {
+                        unresolved = true;
+                        continue;
+                    }
+                    PathResult::Witness(path) => path,
+                };
+                {
                     let points = std::iter::once(p)
                         .chain(bends)
                         .chain([q])
@@ -400,7 +467,11 @@ impl Plane<'_> {
                 }
             }
         }
-        best
+        match best {
+            Some(path) => PathResult::Witness(path),
+            None if unresolved => PathResult::Unresolved,
+            None => PathResult::ExceedsBudget,
+        }
     }
 }
 /// Use straight visibility inside the fill, including its boundary. Bound the
@@ -410,18 +481,19 @@ fn pour_path(
     a: PointNm,
     b: PointNm,
     budget: i64,
-) -> Option<(i64, Vec<PointNm>)> {
+    corner_limit: usize,
+) -> PathResult<(i64, Vec<PointNm>)> {
     let length = |p, q| libm::round(distance(p, q)) as i64;
     let visible = |p, q| plane.visible(p, q);
     let direct = length(a, b);
     if direct > budget {
-        return None;
+        return PathResult::ExceedsBudget;
     }
     if visible(a, b) {
-        return Some((direct, vec![]));
+        return PathResult::Witness((direct, vec![]));
     }
-    // Limit exploration even for callers requesting an unbounded track search.
-    let radius = budget.min(direct.saturating_mul(2).max(1_000_000));
+    // A detour can use the entire remaining budget, regardless of its direct length.
+    let radius = budget;
     let lo = PointNm::new(a.x.saturating_sub(radius), a.y.saturating_sub(radius));
     let hi = PointNm::new(a.x.saturating_add(radius), a.y.saturating_add(radius));
     let mut corners = BTreeSet::new();
@@ -429,8 +501,8 @@ fn pour_path(
         for v in [p, q] {
             if v != a && v != b && length(a, v).saturating_add(length(v, b)) <= radius {
                 corners.insert(v);
-                if corners.len() > 32 {
-                    return None;
+                if corners.len() > corner_limit {
+                    return PathResult::Unresolved;
                 }
             }
         }
@@ -452,7 +524,7 @@ fn pour_path(
                 j = previous[j];
             }
             bends.reverse();
-            return Some((dist, bends));
+            return PathResult::Witness((dist, bends));
         }
         for (j, &p) in points.iter().enumerate() {
             let d = dist.saturating_add(length(points[i], p));
@@ -464,7 +536,7 @@ fn pour_path(
             }
         }
     }
-    None
+    PathResult::ExceedsBudget
 }
 
 pub(super) struct CapPads {
@@ -534,29 +606,12 @@ impl CapPads {
             .filter(|e| distance(p.center, ctx.graph.pads[e.data].center) <= radius as f64)
             .map(|e| e.data)
             .collect();
-        if !candidates.is_empty()
-            && routes
-                .find(src, |i| candidates.contains(&i), trace, max_vias)
-                .is_some()
-        {
+        let status = routes.bounded(src, &candidates, trace, max_vias);
+        if let RouteResult::Within(route) = &status {
+            debug_assert!(candidates.contains(&route.pad));
             return None;
         }
-        let unresolved = candidates
-            .iter()
-            .any(|&i| routes.connected(src, i, true))
-            .then(|| {
-                routes.search(
-                    src,
-                    |i| candidates.contains(&i),
-                    trace,
-                    max_vias,
-                    &BTreeSet::new(),
-                    PourSearch::LowerBound,
-                )
-            })
-            .flatten();
-        if let Some(route) = unresolved {
-            let dst = route.pad;
+        if let RouteResult::Unresolved(dst) = status {
             let mut d = finding(
                 "EE-002",
                 "unresolved_pour_path",

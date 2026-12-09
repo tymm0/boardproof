@@ -153,7 +153,7 @@ fn semantic_fixtures() {
             &["reference_mismatch", "duplicate_footprint"],
         ),
         (2, "ee002_notched_pour", None, &[]),
-        (2, "ee002_detailed_notch", None, &["unresolved_pour_path"]),
+        (2, "ee002_detailed_notch", None, &[]),
         (3, "ee003_tolerance", None, &[]),
         (
             4,
@@ -393,6 +393,45 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
             "{source}: {r}"
         );
     }
+}
+
+#[test]
+fn a_notch_proves_excess_and_an_exhausted_search_preserves_uncertainty() {
+    let shaped = |pts: &str| {
+        design_case("ee002_solid_pour", 2, "", |_, pcb| {
+            *pcb = pcb.replace("(xy 0 0) (xy 5 0) (xy 5 2) (xy 0 2)", pts);
+        })
+    };
+    let pts = "(xy 0 -5) (xy 2 -5) (xy 2 5) (xy 3 5) (xy 3 -5) (xy 5 -5) (xy 5 6) (xy 0 6)";
+    let r = shaped(pts);
+    let d = &r["diagnostics"][0];
+    assert_eq!(d["subtype"], "decoupling_placement");
+    assert_eq!(d["metrics"]["trace_distance_mm"], 9.246212);
+    let teeth = (0..300)
+        .map(|i| {
+            format!(
+                "(xy {:.3} {})",
+                2.0 + i as f64 * 0.003,
+                if i % 2 == 0 { "1.5" } else { "1.501" }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let r = shaped(&pts.replace("(xy 2 5) (xy 3 5)", &teeth));
+    assert_eq!(r["diagnostics"][0]["subtype"], "unresolved_pour_path");
+    assert!(
+        r["diagnostics"][0]["metrics"]
+            .get("trace_distance_mm")
+            .is_none()
+    );
+    let circle = design_case("ee002_solid_pour", 2, "", |_, pcb| {
+        *pcb = format!(
+            "{} {} )",
+            pcb.trim_end().strip_suffix(')').unwrap(),
+            r#"(footprint "MountingHole:NPTH" (layer "F.Cu") (at 2.5 1) (property "Reference" "H1") (pad "" np_thru_hole circle (at 0 0) (size 0.8 0.8) (drill 0.8) (layers "*.Cu")))"#
+        );
+    });
+    assert_eq!(circle["diagnostics"], json!([]));
 }
 
 #[test]

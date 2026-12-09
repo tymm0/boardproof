@@ -62,42 +62,7 @@ expression: results
     ]
   ],
   "02/ee002_closer_2via_vs_valid_0via/default": [],
-  "02/ee002_detailed_notch/default": [
-    [
-      "unresolved_pour_path",
-      "info",
-      "medium",
-      [
-        "C1",
-        "U1"
-      ],
-      [
-        "VDD"
-      ],
-      {
-        "pin": "1",
-        "trace_distance_status": "unresolved"
-      },
-      [
-        {
-          "dashed": true,
-          "kind": "polyline",
-          "points_mm": [
-            [
-              1.0,
-              1.0
-            ],
-            [
-              4.0,
-              1.0
-            ]
-          ],
-          "style": "warning",
-          "width_mm": 0.15
-        }
-      ]
-    ]
-  ],
+  "02/ee002_detailed_notch/default": [],
   "02/ee002_ineligible_6mm_vs_4mm_7mm/default": [],
   "02/ee002_notched_pour/default": [],
   "02/ee002_solid_pour/default": [],
