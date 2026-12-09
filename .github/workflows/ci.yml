@@ -61,6 +61,10 @@ jobs:
       - name: Run workspace tests (including real-board smoke & mutations)
         run: cargo test --workspace --locked
 
+      - name: Verify HTML viewer interactions in Chrome
+        if: runner.os == 'Linux'
+        run: cargo test -p boardproof-cli --test html_viewer --locked -- --ignored
+
       - name: Smoke-test benchmark targets
         run: cargo test --workspace --benches --locked
 

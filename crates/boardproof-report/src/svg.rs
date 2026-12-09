@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use boardproof_ir::geometry::{Region, Ring, arc};
-use boardproof_ir::{CoordNm, DesignGraph, PointNm};
+use boardproof_ir::{CoordNm, DesignGraph, Feature, PointNm, SpatialIndex};
 use boardproof_rules::{Diagnostic, OverlayPrimitive, OverlayStyle, Severity};
 
 use crate::ReportV1;
@@ -526,7 +526,12 @@ fn compute_board_bbox(graph: &DesignGraph, all_diags: &[&Diagnostic]) -> (BBoxNm
         }
     }
     for via in &graph.vias {
-        let r = via.diameter_nm / 2;
+        let r = via
+            .layer_diameters
+            .values()
+            .copied()
+            .fold(via.diameter_nm.max(via.drill_nm), CoordNm::max)
+            / 2;
         bbox.include_xy(
             via.center.x.saturating_sub(r),
             via.center.y.saturating_sub(r),
@@ -595,8 +600,8 @@ fn render_copper_layer_group(
     layer: &str,
     color: &str,
     zone_opacity: &str,
-    visible: bool,
     graph: &DesignGraph,
+    spatial: Option<&SpatialIndex>,
 ) {
     let mut zone_paths = Vec::new();
     for zone in &graph.zones {
@@ -613,18 +618,28 @@ fn render_copper_layer_group(
     }
     let zone_d = join_sorted_paths(zone_paths);
 
-    let mut solid_paths = Vec::new();
-    for graphic in &graph.copper_graphics {
-        if graphic.layer == layer {
-            push_region_paths(&mut solid_paths, &graphic.copper, COPPER_SIMPLIFY_TOL_NM);
+    let stripped = |feature| spatial.is_some_and(|index| index.ring_was_stripped(feature, layer));
+    let graphics = graph
+        .copper_graphics
+        .iter()
+        .filter(|g| g.layer == layer)
+        .map(|g| &g.copper);
+    let pads = graph
+        .pads
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !stripped(Feature::Pad(*i)))
+        .filter_map(|(_, pad)| pad.copper_on(layer));
+    // Even-odd parity describes the holes of one object, not the union of distinct objects.
+    let mut solids = Vec::new();
+    for region in graphics.chain(pads) {
+        let mut rings = Vec::new();
+        push_region_paths(&mut rings, region, COPPER_SIMPLIFY_TOL_NM);
+        if !rings.is_empty() {
+            solids.push(join_sorted_paths(rings));
         }
     }
-    for pad in &graph.pads {
-        if let Some(region) = pad.copper_on(layer) {
-            push_region_paths(&mut solid_paths, region, COPPER_SIMPLIFY_TOL_NM);
-        }
-    }
-    let solid_d = join_sorted_paths(solid_paths);
+    solids.sort_unstable();
 
     // Group tracks by exact width (quantized to 1 µm), merge collinear straight
     // segments, and sort canonically for permutation & split invariance.
@@ -680,7 +695,7 @@ fn render_copper_layer_group(
         tracks_by_width.insert(width_key, join_sorted_paths(path_parts));
     }
 
-    let style_attr = if visible {
+    let style_attr = if matches!(layer, "F.Cu" | "B.Cu") {
         ""
     } else {
         " style=\"display:none\""
@@ -703,10 +718,40 @@ fn render_copper_layer_group(
             format_nm_mm(width_nm)
         );
     }
-    if !solid_d.is_empty() {
+    if !solids.is_empty() {
         let _ = writeln!(
             svg,
-            "  <path class=\"pad\" d=\"{solid_d}\" fill=\"{color}\" fill-opacity=\"0.92\" fill-rule=\"evenodd\"/>"
+            "  <g fill=\"{color}\" opacity=\"0.92\" fill-rule=\"evenodd\">"
+        );
+        for d in solids {
+            let _ = writeln!(svg, "    <path class=\"pad\" d=\"{d}\"/>");
+        }
+        svg.push_str("  </g>\n");
+    }
+    let mut rings = Vec::new();
+    for (i, via) in graph.vias.iter().enumerate() {
+        if via.layers.iter().any(|l| l == layer) && !stripped(Feature::Via(i)) {
+            let diameter = via
+                .layer_diameters
+                .get(layer)
+                .copied()
+                .unwrap_or(via.diameter_nm);
+            if diameter > via.drill_nm {
+                rings.push((via.center.x, via.center.y, diameter, via.drill_nm));
+            }
+        }
+    }
+    rings.sort_unstable();
+    for (x, y, diameter, drill) in rings {
+        let width = (diameter - drill) / 2;
+        let radius = drill / 2 + width / 2;
+        let _ = writeln!(
+            svg,
+            "  <circle class=\"via\" cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{}\"/>",
+            format_nm_mm(x),
+            format_nm_mm(y),
+            format_nm_mm(radius),
+            format_nm_mm(width)
         );
     }
     svg.push_str("</g>\n");
@@ -768,23 +813,18 @@ fn render_drills_group(svg: &mut String, graph: &DesignGraph) {
     }
     let hole_d = join_sorted_paths(hole_paths);
 
-    let mut vias: Vec<(CoordNm, CoordNm, CoordNm, CoordNm)> = graph
+    let mut vias: Vec<_> = graph
         .vias
         .iter()
-        .map(|v| (v.center.x, v.center.y, v.diameter_nm, v.drill_nm))
+        .map(|v| (v.center.x, v.center.y, v.drill_nm))
         .collect();
     vias.sort_unstable();
 
     svg.push_str("<g id=\"layer-drills\" data-layer=\"Drills\">\n");
-    for (x, y, diameter_nm, drill_nm) in vias {
+    for (x, y, drill_nm) in vias {
         let cx = format_nm_mm(x);
         let cy = format_nm_mm(y);
-        let outer_r = format_nm_mm((diameter_nm / 2).max(1_000));
-        let drill_r = format_nm_mm((drill_nm / 2).max(1_000));
-        let _ = writeln!(
-            svg,
-            "  <circle cx=\"{cx}\" cy=\"{cy}\" r=\"{outer_r}\" fill=\"#cbd5e1\" fill-opacity=\"0.88\"/>"
-        );
+        let drill_r = format_nm_mm(drill_nm / 2);
         let _ = writeln!(
             svg,
             "  <circle cx=\"{cx}\" cy=\"{cy}\" r=\"{drill_r}\" fill=\"#0b0f14\"/>"
@@ -1030,6 +1070,19 @@ fn render_overlays_group(
 /// diagnostic overlays from `report`.
 #[must_use]
 pub fn render_board_svg(report: &ReportV1, graph: &DesignGraph) -> SvgBoard {
+    let needs_connectivity = graph.vias.iter().any(|v| v.remove_unused_layers)
+        || graph.pads.iter().any(|p| p.remove_unused_layers);
+    let index = needs_connectivity
+        .then(|| SpatialIndex::build(graph).ok())
+        .flatten();
+    render_board_svg_with_index(report, graph, index.as_ref())
+}
+
+pub(crate) fn render_board_svg_with_index(
+    report: &ReportV1,
+    graph: &DesignGraph,
+    spatial: Option<&SpatialIndex>,
+) -> SvgBoard {
     let all_diags: Vec<(&Diagnostic, bool)> = report
         .diagnostics
         .iter()
@@ -1122,8 +1175,8 @@ pub fn render_board_svg(report: &ReportV1, graph: &DesignGraph) -> SvgBoard {
             "B.Cu",
             "#2563eb",
             "0.26",
-            true,
             graph,
+            spatial,
         );
         layers.push(LayerToggle {
             id: "layer-b-cu".to_owned(),
@@ -1135,7 +1188,7 @@ pub fn render_board_svg(report: &ReportV1, graph: &DesignGraph) -> SvgBoard {
         for (idx, inner) in inner_layers.iter().enumerate() {
             let dom_id = layer_dom_id(inner);
             let color = inner_layer_color(idx);
-            render_copper_layer_group(&mut svg, &dom_id, inner, color, "0.18", false, graph);
+            render_copper_layer_group(&mut svg, &dom_id, inner, color, "0.18", graph, spatial);
             layers.push(LayerToggle {
                 id: dom_id,
                 label: inner.clone(),
@@ -1150,8 +1203,8 @@ pub fn render_board_svg(report: &ReportV1, graph: &DesignGraph) -> SvgBoard {
             "F.Cu",
             "#dc2626",
             "0.26",
-            true,
             graph,
+            spatial,
         );
         layers.push(LayerToggle {
             id: "layer-f-cu".to_owned(),

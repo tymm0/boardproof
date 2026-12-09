@@ -11,17 +11,24 @@ expression: svg.markup
 <g id="layer-b-cu" data-layer="B.Cu">
   <path class="zone" d="M1 1h18v28h-18Z" fill="#2563eb" fill-opacity="0.26" fill-rule="evenodd"/>
   <path class="track" d="M10 5l0.02 0.39l0.06 0.39l0.09 0.38l0.13 0.37l0.17 0.36l0.2 0.33l0.24 0.32l0.26 0.29l0.29 0.26l0.32 0.24l0.33 0.2l0.36 0.17l0.37 0.13l0.38 0.09l0.39 0.06l0.39 0.02l0.39-0.02l0.39-0.06l0.38-0.09l0.37-0.13l0.36-0.17l0.33-0.2l0.32-0.24l0.29-0.26l0.26-0.29l0.24-0.32l0.2-0.33l0.17-0.36l0.13-0.37l0.09-0.38l0.06-0.39l0.02-0.39" fill="none" stroke="#2563eb" stroke-width="0.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <path class="pad" d="M4 11h2v2h-2Z" fill="#2563eb" fill-opacity="0.92" fill-rule="evenodd"/>
+  <g fill="#2563eb" opacity="0.92" fill-rule="evenodd">
+    <path class="pad" d="M4 11h2v2h-2Z"/>
+  </g>
+  <circle class="via" cx="35" cy="12" r="0.225" fill="none" stroke="#2563eb" stroke-width="0.15"/>
 </g>
 <g id="layer-in1-cu" data-layer="In1.Cu" style="display:none">
-  <path class="pad" d="M10 20h5v5h-5Z" fill="#d97706" fill-opacity="0.92" fill-rule="evenodd"/>
+  <g fill="#d97706" opacity="0.92" fill-rule="evenodd">
+    <path class="pad" d="M10 20h5v5h-5Z"/>
+  </g>
 </g>
 <g id="layer-f-cu" data-layer="F.Cu">
   <path class="track" d="M5 12h30" fill="none" stroke="#dc2626" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
-  <path class="pad" d="M4 11h2v2h-2Z" fill="#dc2626" fill-opacity="0.92" fill-rule="evenodd"/>
+  <g fill="#dc2626" opacity="0.92" fill-rule="evenodd">
+    <path class="pad" d="M4 11h2v2h-2Z"/>
+  </g>
+  <circle class="via" cx="35" cy="12" r="0.225" fill="none" stroke="#dc2626" stroke-width="0.15"/>
 </g>
 <g id="layer-drills" data-layer="Drills">
-  <circle cx="35" cy="12" r="0.3" fill="#cbd5e1" fill-opacity="0.88"/>
   <circle cx="35" cy="12" r="0.15" fill="#0b0f14"/>
   <path d="M4.6 11.6h0.8v0.8h-0.8Z" fill="#0b0f14" stroke="#94a3b8" stroke-width="0.06" fill-rule="evenodd"/>
 </g>

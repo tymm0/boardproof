@@ -205,6 +205,21 @@ fn applies(ctx: &AnalysisContext<'_>, p: &FabProfile) -> bool {
         || p.applicable_layers
             .contains(&ctx.graph.metadata.copper_layers)
 }
+impl DfmEngine {
+    /// Enabled fabrication checks that no selected profile can run on this stackup.
+    pub fn skipped_profile_rules(ctx: &AnalysisContext<'_>) -> impl Iterator<Item = &'static str> {
+        let applicable = ctx
+            .config
+            .resolved_fab_profiles
+            .iter()
+            .any(|p| applies(ctx, p));
+        [
+            "DFM-001", "DFM-002", "DFM-003", "DFM-004", "DFM-005", "DFM-006", "DFM-007", "DFM-011",
+        ]
+        .into_iter()
+        .filter(move |id| !applicable && ctx.config.is_rule_enabled(id, "dfm"))
+    }
+}
 impl VerificationEngine for DfmEngine {
     fn id(&self) -> &'static str {
         "dfm"

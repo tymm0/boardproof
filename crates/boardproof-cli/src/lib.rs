@@ -12,7 +12,8 @@ use boardproof_config::{CliOverrides, ConfigError, EffectiveConfig, IsoDate, dis
 use boardproof_kicad::{KicadLoadError, LoadMode, load_design, normalize_posix_path};
 use boardproof_report::{
     BoardStats, FailThreshold, HtmlReportOptions, ProjectSummary, RunStatus, TerminalOptions,
-    build_report_v1, render_html, render_json, render_markdown, render_sarif, render_terminal,
+    build_report_v1, render_html_with_index, render_json, render_markdown, render_sarif,
+    render_terminal,
 };
 use boardproof_rules::{
     AnalysisContext, DfmEngine, ReturnPathEngine, RuleDescriptor, RunMetadata, SemanticEngine,
@@ -762,6 +763,13 @@ fn run_check<WOut: Write, WErr: Write>(
                 .insert(rule.id.to_owned(), reason.into());
         }
     }
+    if graph.metadata.copper_layers > 0 {
+        for id in DfmEngine::skipped_profile_rules(&ctx) {
+            project
+                .skipped_rules
+                .insert(id.into(), "no applicable fab profile".into());
+        }
+    }
     let report = build_report_v1(project, diagnostics, args.fail_on.into());
     let board_stats = BoardStats::from_graph(&graph);
     let copper_oz = infer_copper_oz_label(&graph);
@@ -809,7 +817,7 @@ fn run_check<WOut: Write, WErr: Write>(
             copper_oz: copper_oz.clone(),
             executed_rules: executed_descriptors.clone(),
         };
-        let text = render_html(&report, &graph, &html_options);
+        let text = render_html_with_index(&report, &graph, &spatial, &html_options);
         if let Err(err) = write_output_file(html_path, &text) {
             let _ = writeln!(
                 stderr,

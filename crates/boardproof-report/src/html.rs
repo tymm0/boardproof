@@ -11,10 +11,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use boardproof_ir::DesignGraph;
+use boardproof_ir::{DesignGraph, SpatialIndex};
 use boardproof_rules::{Diagnostic, MetricValue, RuleDescriptor, Severity, WaiverSource};
 
-use crate::svg::{DiagFocus, format_f64_mm, render_board_svg};
+use crate::svg::{
+    DiagFocus, SvgBoard, format_f64_mm, render_board_svg, render_board_svg_with_index,
+};
 use crate::{BoardStats, ReportV1, RunStatus};
 
 /// Embedded vanilla JavaScript driving pan/zoom, layer toggles, sidebar
@@ -240,8 +242,15 @@ Object.keys(overlays).forEach(function(k){
 document.querySelectorAll(".jump-diag").forEach(function(btn){
   btn.addEventListener("click",function(){
     var idx=parseInt(btn.getAttribute("data-diag-idx"),10);
-    if(!isNaN(idx)){
+    var card=cards[idx];
+    if(card){
       switchTab("findings");
+      if(activeEngine!=="all"&&activeEngine!==card.dataset.engine)activeEngine="all";
+      if(activeSev!=="all"&&activeSev!=="waived")activeSev="waived";
+      if(searchEl&&card.dataset.search.indexOf(searchEl.value.trim().toLowerCase())===-1)searchEl.value="";
+      applyFilters();
+      var toggle=document.querySelector('[data-layer-toggle="layer-overlays"]');
+      if(toggle&&toggle.getAttribute("aria-pressed")==="false")toggle.click();
       selectDiag(idx,true,true);
     }
   });
@@ -262,6 +271,12 @@ document.querySelectorAll(".copy-waiver").forEach(function(btn){
 });
 
 function applyFilters(){
+  document.querySelectorAll("[data-filter-engine]").forEach(function(b){
+    b.classList.toggle("active",b.dataset.filterEngine===activeEngine);
+  });
+  document.querySelectorAll("[data-filter-sev]").forEach(function(b){
+    b.classList.toggle("active",b.dataset.filterSev===activeSev);
+  });
   var q=(searchEl?searchEl.value:"").trim().toLowerCase();
   var shown=0;
   for(var i=0;i<cards.length;i++){
@@ -285,9 +300,6 @@ function applyFilters(){
 document.querySelectorAll("[data-filter-engine]").forEach(function(btn){
   btn.addEventListener("click",function(){
     activeEngine=btn.getAttribute("data-filter-engine")||"all";
-    document.querySelectorAll("[data-filter-engine]").forEach(function(b){
-      b.classList.toggle("active",b===btn);
-    });
     applyFilters();
   });
 });
@@ -295,9 +307,6 @@ document.querySelectorAll("[data-filter-engine]").forEach(function(btn){
 document.querySelectorAll("[data-filter-sev]").forEach(function(btn){
   btn.addEventListener("click",function(){
     activeSev=btn.getAttribute("data-filter-sev")||"all";
-    document.querySelectorAll("[data-filter-sev]").forEach(function(b){
-      b.classList.toggle("active",b===btn);
-    });
     applyFilters();
   });
 });
@@ -444,11 +453,7 @@ fn render_rule_matrix(report: &ReportV1, executed: &[RuleDescriptor]) -> String 
             continue;
         }
         let (badge_cls, status_text) =
-            if let Some(reason) = report.project.skipped_rules.get(rule.id) {
-                ("skipped", format!("Skipped ({})", escape_html(reason)))
-            } else if rule.engine == "rp" && report.project.return_path_skip_reason.is_some() {
-                ("skipped", "Skipped (&gt;2L)".to_owned())
-            } else if let Some(&(errs, warns, infos)) = active_counts.get(rule.id) {
+            if let Some(&(errs, warns, infos)) = active_counts.get(rule.id) {
                 if errs > 0 {
                     ("error", format!("{errs} err"))
                 } else if warns > 0 {
@@ -458,10 +463,14 @@ fn render_rule_matrix(report: &ReportV1, executed: &[RuleDescriptor]) -> String 
                 }
             } else if let Some(&w) = waived_counts.get(rule.id) {
                 ("waived", format!("{w} waived"))
-            } else if executed_ids.is_empty() || executed_ids.contains(rule.id) {
-                ("pass", "Pass".to_owned())
-            } else {
+            } else if !executed_ids.contains(rule.id) {
                 ("skipped", "Disabled".to_owned())
+            } else if let Some(reason) = report.project.skipped_rules.get(rule.id) {
+                ("skipped", format!("Skipped ({})", escape_html(reason)))
+            } else if rule.engine == "rp" && report.project.return_path_skip_reason.is_some() {
+                ("skipped", "Skipped (&gt;2L)".to_owned())
+            } else {
+                ("pass", "Pass".to_owned())
             };
 
         let _ = writeln!(
@@ -672,6 +681,25 @@ fn render_diagnostic_cards(report: &ReportV1) -> String {
 /// viewer for `--html-out`.
 #[must_use]
 pub fn render_html(report: &ReportV1, graph: &DesignGraph, options: &HtmlReportOptions) -> String {
+    render_viewer(report, render_board_svg(report, graph), options)
+}
+
+/// Render using the connectivity already resolved during board verification.
+#[must_use]
+pub fn render_html_with_index(
+    report: &ReportV1,
+    graph: &DesignGraph,
+    spatial: &SpatialIndex,
+    options: &HtmlReportOptions,
+) -> String {
+    render_viewer(
+        report,
+        render_board_svg_with_index(report, graph, Some(spatial)),
+        options,
+    )
+}
+
+fn render_viewer(report: &ReportV1, board: SvgBoard, options: &HtmlReportOptions) -> String {
     let status_label = match report.summary.status {
         RunStatus::Pass => "PASS",
         RunStatus::Fail => "FAIL",
@@ -681,7 +709,6 @@ pub fn render_html(report: &ReportV1, graph: &DesignGraph, options: &HtmlReportO
         RunStatus::Fail => "fail",
     };
 
-    let board = render_board_svg(report, graph);
     let data_json = build_viewer_data_json(board.view_box, &board.diag_focus);
 
     let mut layer_buttons = String::new();

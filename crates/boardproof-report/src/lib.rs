@@ -16,7 +16,9 @@ use boardproof_rules::{Diagnostic, Severity, sort_diagnostics};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub use html::{HtmlReportOptions, VIEWER_JS, render_html, render_html_stub};
+pub use html::{
+    HtmlReportOptions, VIEWER_JS, render_html, render_html_stub, render_html_with_index,
+};
 pub use markdown::render_markdown;
 pub use sarif::render_sarif;
 pub use svg::{DiagFocus, LayerToggle, SvgBoard, render_board_svg};
