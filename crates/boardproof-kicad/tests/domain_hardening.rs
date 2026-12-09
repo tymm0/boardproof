@@ -47,7 +47,9 @@ fn explicit_paths_choose_the_right_footprint_in_either_order() {
             g.sync_issues,
             [SyncIssue::ReferenceMismatch {
                 board: "R99".into(),
-                schematic: "R1".into()
+                schematic: "R1".into(),
+                footprint: g.footprints.iter().position(|f| f.reference == "R99"),
+                component: g.components.iter().position(|c| c.reference == "R1")
             }]
         );
         for c in &g.components {

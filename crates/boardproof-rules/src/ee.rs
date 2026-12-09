@@ -272,7 +272,9 @@ fn parity(ctx: &AnalysisContext<'_>) -> Vec<Diagnostic> {
                     format!("Multiple PCB footprints match schematic component {r}."),
                     None,
                 ),
-                SyncIssue::ReferenceMismatch { board, schematic } => (
+                SyncIssue::ReferenceMismatch {
+                    board, schematic, ..
+                } => (
                     board,
                     "reference_mismatch",
                     format!("PCB footprint {board} links to schematic component {schematic}."),
@@ -300,20 +302,57 @@ fn parity(ctx: &AnalysisContext<'_>) -> Vec<Diagnostic> {
                     Some(number),
                 ),
             };
-            let location = if let Some(c) = comps.get(r.as_str()) {
-                Location::from_nm(&c.file, c.source_line, &c.instance_path, None, None)
-            } else {
+            let board_location = |fp: Option<&boardproof_ir::Footprint>| {
                 Location::from_nm(
                     std::path::Path::new(&g.metadata.entry)
                         .with_extension("kicad_pcb")
                         .to_string_lossy(),
-                    fps.get(r.as_str()).and_then(|f| f.source_line),
+                    fp.and_then(|f| f.source_line),
                     "board",
                     None,
                     None,
                 )
             };
+            let sch_location = |c: &Component| {
+                Location::from_nm(&c.file, c.source_line, &c.instance_path, None, None)
+            };
+            let mut refs = vec![r.clone()];
+            let mut related_locations = vec![];
+            let mut kicad_uuids = vec![];
             let mut metrics = BTreeMap::new();
+            let location = if let SyncIssue::ReferenceMismatch {
+                board,
+                schematic,
+                footprint,
+                component,
+            } = s
+            {
+                let fp = footprint
+                    .and_then(|i| g.footprints.get(i))
+                    .filter(|f| f.reference == *board)
+                    .or_else(|| fps.get(board.as_str()).copied());
+                if let Some(uuid) = fp.and_then(|f| f.uuid.as_ref()) {
+                    kicad_uuids.push(uuid.clone());
+                }
+                if let Some(c) = component
+                    .and_then(|i| g.components.get(i))
+                    .filter(|c| c.reference == *schematic)
+                    .or_else(|| comps.get(schematic.as_str()).copied())
+                {
+                    related_locations.push(RelatedLocation {
+                        label: format!("Linked schematic symbol {schematic}"),
+                        location: sch_location(c),
+                    });
+                }
+                refs.push(schematic.clone());
+                metrics.insert("board_ref".into(), MetricValue::Text(board.clone()));
+                metrics.insert("schematic_ref".into(), MetricValue::Text(schematic.clone()));
+                board_location(fp)
+            } else if let Some(c) = comps.get(r.as_str()) {
+                sch_location(c)
+            } else {
+                board_location(fps.get(r.as_str()).copied())
+            };
             if let Some(pin) = pin {
                 metrics.insert("pin".into(), MetricValue::Text(pin.clone()));
             }
@@ -329,10 +368,10 @@ fn parity(ctx: &AnalysisContext<'_>) -> Vec<Diagnostic> {
                 remediation: entry.remediation.into(),
                 location,
                 metrics,
-                refs: vec![r.clone()],
+                refs,
                 nets: vec![],
-                related_locations: vec![],
-                kicad_uuids: vec![],
+                related_locations,
+                kicad_uuids,
                 overlay_geometry: vec![],
                 waiver: None,
             }
@@ -367,7 +406,7 @@ impl VerificationEngine for SemanticEngine {
             d.nets.dedup();
             d.refs.sort();
             d.refs.dedup();
-            let keys = d
+            let mut keys = d
                 .metrics
                 .get("pin")
                 .and_then(|x| {
@@ -378,6 +417,11 @@ impl VerificationEngine for SemanticEngine {
                     }
                 })
                 .unwrap_or_default();
+            if let Some(MetricValue::Text(board)) = d.metrics.get("board_ref") {
+                keys.push(format!("board_ref={board}"));
+                keys.extend(d.kicad_uuids.iter().cloned());
+                keys.extend(d.related_locations.iter().map(|r| r.location.scope.clone()));
+            }
             d.fingerprint = compute_fingerprint(&FingerprintInput {
                 rule_id: &d.rule_id,
                 subtype: &d.subtype,

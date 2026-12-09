@@ -780,10 +780,14 @@ expression: results
       "error",
       "exact",
       [
+        "R2",
         "R9"
       ],
       [],
-      {},
+      {
+        "board_ref": "R9",
+        "schematic_ref": "R2"
+      },
       []
     ],
     [

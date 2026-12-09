@@ -403,6 +403,93 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn reference_mismatch_preserves_both_identities_lines_and_waiver() {
+    let folder = "b7_stale_reference";
+    let sch = fs::read_to_string(root().join(folder).join("main.kicad_sch")).unwrap();
+    let line = sch
+        .lines()
+        .position(|l| l.contains("(symbol (lib_id"))
+        .unwrap()
+        + 1;
+    let check = |mode, cfg: &str| {
+        design_case(folder, 12, cfg, |_, b| {
+            let first = b.find("  (footprint").unwrap();
+            let second = b[first + 1..].find("  (footprint").unwrap() + first + 1;
+            let stale = b[first..second].to_owned();
+            if mode != 0 {
+                b.replace_range(first..second, "");
+            }
+            if mode == 1 {
+                let end = b.rfind(')').unwrap();
+                b.insert_str(end, &stale);
+            }
+        })
+    };
+    let baseline = check(0, "");
+    let ds = baseline["diagnostics"].as_array().unwrap();
+    assert_eq!(ds.len(), 1);
+    let d = &ds[0];
+    assert_eq!(d["subtype"], "reference_mismatch");
+    assert_eq!(d["refs"], json!(["R1", "R99"]));
+    assert_eq!(d["location"]["file"], "main.kicad_pcb");
+    assert_eq!(d["location"]["line"], 3);
+    let related = &d["related_locations"][0]["location"];
+    assert_eq!(related["file"], "main.kicad_sch");
+    assert_eq!(related["line"], line);
+    let mut reordered = check(1, "")["diagnostics"][0].clone();
+    assert_eq!(reordered["location"]["line"], 13);
+    reordered["location"]["line"] = json!(3);
+    assert_eq!(&reordered, d);
+    assert_eq!(check(2, "")["diagnostics"], json!([]));
+    let cfg = format!(
+        "[[waivers]]\nrule='EE-012'\nfingerprint='{}'\nreason='Verified annotation mismatch'\n",
+        d["fingerprint"].as_str().unwrap()
+    );
+    let reversed = design_case(folder, 12, &cfg, |s, b| {
+        for data in [s, b] {
+            *data = data
+                .replace("\"R99\"", "\"TMP\"")
+                .replace("\"R1\"", "\"R99\"")
+                .replace("\"TMP\"", "\"R1\"");
+        }
+    });
+    assert_eq!(reversed["waived_diagnostics"], json!([]));
+    let opposite = reversed["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["subtype"] == "reference_mismatch")
+        .unwrap();
+    assert_eq!(opposite["refs"], d["refs"]);
+    assert_ne!(opposite["fingerprint"], d["fingerprint"]);
+    let waived = check(1, &cfg);
+    assert_eq!(waived["diagnostics"], json!([]));
+    assert_eq!(
+        waived["waived_diagnostics"][0]["fingerprint"],
+        d["fingerprint"]
+    );
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("report.sarif");
+    run(
+        folder,
+        12,
+        None,
+        "1",
+        &["--sarif-out", path.to_str().unwrap()],
+    );
+    let sarif: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let result = &sarif["runs"][0]["results"][0];
+    for (key, file, n) in [
+        ("locations", "main.kicad_pcb", 3),
+        ("relatedLocations", "main.kicad_sch", line),
+    ] {
+        let phys = &result[key][0]["physicalLocation"];
+        assert_eq!(phys["artifactLocation"]["uri"], file);
+        assert_eq!(phys["region"]["startLine"], n);
+    }
+}
+
+#[test]
 fn capacitor_decimal_derating_threshold_is_inclusive() {
     for (rated, factor, expected) in [
         ("6.3", 1.5, ""),

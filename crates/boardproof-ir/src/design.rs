@@ -179,8 +179,19 @@ pub enum SyncIssue {
     MissingFootprint(String),
     MissingSymbol(String),
     DuplicateFootprint(String),
-    ReferenceMismatch { board: String, schematic: String },
-    PinMismatch { reference: String, number: String },
+    ReferenceMismatch {
+        board: String,
+        schematic: String,
+        // Keep the exact pair chosen by path resolution when references collide.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        footprint: Option<usize>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        component: Option<usize>,
+    },
+    PinMismatch {
+        reference: String,
+        number: String,
+    },
 }
 
 /// Match complete paths first, then accept a root-relative suffix only when unique.
@@ -248,6 +259,8 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
                 issues.insert(SyncIssue::ReferenceMismatch {
                     board: fp.reference.clone(),
                     schematic: reference.clone(),
+                    footprint: Some(i),
+                    component: Some(id),
                 });
                 // This path already explains the missing binding. Keep the
                 // reference available for the correctly annotated footprint.

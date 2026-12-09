@@ -82,13 +82,13 @@ fn artifact_uri(path: &str) -> String {
     uri
 }
 
-fn build_sarif_result(diag: &Diagnostic, rule_index: i64) -> SarifResult {
+fn physical_location(location: &boardproof_rules::Location) -> PhysicalLocation {
     let artifact = ArtifactLocation::builder()
-        .uri(artifact_uri(&diag.location.file))
+        .uri(artifact_uri(&location.file))
         .build();
 
     // Only attach `region` when `location.line` is `Some(line)`. Omit cleanly when `None`.
-    let physical_location = match diag.location.line.filter(|line| *line > 0) {
+    match location.line.filter(|line| *line > 0) {
         Some(line) => PhysicalLocation::builder()
             .artifact_location(artifact)
             .region(Region::builder().start_line(i64::from(line)).build())
@@ -96,10 +96,11 @@ fn build_sarif_result(diag: &Diagnostic, rule_index: i64) -> SarifResult {
         None => PhysicalLocation::builder()
             .artifact_location(artifact)
             .build(),
-    };
-
+    }
+}
+fn build_sarif_result(diag: &Diagnostic, rule_index: i64) -> SarifResult {
     let location = SarifLocation::builder()
-        .physical_location(physical_location)
+        .physical_location(physical_location(&diag.location))
         .build();
 
     let mut partial_fingerprints = BTreeMap::new();
@@ -172,10 +173,26 @@ fn build_sarif_result(diag: &Diagnostic, rule_index: i64) -> SarifResult {
         .partial_fingerprints(partial_fingerprints)
         .properties(PropertyBag::builder().additional_properties(props).build());
 
-    match suppressions {
+    let mut result = match suppressions {
         Some(supps) => base.suppressions(supps).build(),
         None => base.build(),
+    };
+    if !diag.related_locations.is_empty() {
+        result.related_locations = Some(
+            diag.related_locations
+                .iter()
+                .enumerate()
+                .map(|(i, r)| {
+                    SarifLocation::builder()
+                        .id(i as i64 + 1)
+                        .physical_location(physical_location(&r.location))
+                        .message(Message::builder().text(r.label.clone()).build())
+                        .build()
+                })
+                .collect(),
+        );
     }
+    result
 }
 
 /// Render a [`ReportV1`] as a deterministic OASIS SARIF `2.1.0` JSON document.
