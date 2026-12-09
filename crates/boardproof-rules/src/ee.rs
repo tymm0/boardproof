@@ -120,12 +120,12 @@ impl<'a> Circuit<'a> {
                     } else {
                         let mut elements = BTreeMap::<_, Vec<_>>::new();
                         for p in &c.pins {
-                            if let Some((r, side)) = p.name.split_once('.')
-                                && r.strip_prefix('R').is_some_and(|s| {
-                                    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
-                                })
-                                && matches!(side, "1" | "2")
-                            {
+                            let Some((r, "1" | "2")) = p.name.split_once('.') else {
+                                continue;
+                            };
+                            if r.strip_prefix('R').is_some_and(|s| {
+                                !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+                            }) {
                                 elements.entry(r).or_default().push(p);
                             }
                         }

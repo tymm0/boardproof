@@ -513,6 +513,7 @@ fn a_local_pour_preserves_proven_drop_and_only_unresolved_budgets_get_an_advisor
     );
     assert_eq!(findings(wide, "[thermal]\nmax_ir_drop_mv=1500"), json!([]));
     let alone = wide
+        .replace("\r\n", "\n")
         .replace(
             r#"(net "PWR_2A")))
   (footprint "Test:U1" (layer "F.Cu") (at 100 0) (property "Reference" "U1")

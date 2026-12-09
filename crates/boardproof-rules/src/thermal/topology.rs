@@ -194,9 +194,10 @@ impl Network {
         let mut axes = BTreeMap::<_, Vec<_>>::new();
         let mut runs = BTreeMap::new();
         for i in raw.node_indices() {
-            if let CopperNode::TrackPoint { track, .. } = raw[i]
-                && runs.insert(track, track).is_none()
-            {
+            let CopperNode::TrackPoint { track, .. } = raw[i] else {
+                continue;
+            };
+            if runs.insert(track, track).is_none() {
                 let t = &ctx.graph.tracks[track];
                 if t.mid.is_none() && t.start != t.end {
                     let (dx, dy) = traces::direction(t.start, t.end);
@@ -227,12 +228,10 @@ impl Network {
                 && !matches!(raw[e.source()], CopperNode::Surface(_))
                 && !matches!(raw[e.target()], CopperNode::Surface(_))
             {
-                if let (
+                if matches!((raw[e.source()], raw[e.target()]), (
                     CopperNode::TrackPoint { track: t, at: a },
                     CopperNode::TrackPoint { track: u, at: b },
-                ) = (raw[e.source()], raw[e.target()])
-                    && a != b
-                    && runs[&t] == runs[&u]
+                ) if a != b && runs[&t] == runs[&u])
                 {
                     continue;
                 }
@@ -318,14 +317,18 @@ impl Network {
                     }
                     // Overlapping collinear declarations share stations at both
                     // overlap endpoints. The physical copper conducts only once.
-                    if ctx.graph.tracks[*track].mid.is_none()
-                        && let (
-                            CopperNode::TrackPoint { at: a, .. },
-                            CopperNode::TrackPoint { at: b, .. },
-                        ) = (raw[edge.source()], raw[edge.target()])
-                        && !straight_spans.insert((layer, a.min(b), a.max(b), *width_nm))
-                    {
-                        continue;
+                    if let (
+                        None,
+                        CopperNode::TrackPoint { at: a, .. },
+                        CopperNode::TrackPoint { at: b, .. },
+                    ) = (
+                        ctx.graph.tracks[*track].mid,
+                        raw[edge.source()],
+                        raw[edge.target()],
+                    ) {
+                        if !straight_spans.insert((layer, a.min(b), a.max(b), *width_nm)) {
+                            continue;
+                        }
                     }
                     let k = if matches!(layer.as_str(), "F.Cu" | "B.Cu") {
                         ctx.config.thermal.k_external

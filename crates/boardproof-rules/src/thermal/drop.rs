@@ -523,7 +523,7 @@ pub(super) fn check(
             refs.insert(i, p);
         }
         let known = !sources.is_empty() && !loads.is_empty();
-        let eff = if known_pair && let ([s], [t]) = (sources.as_slice(), loads.as_slice()) {
+        let eff = if let (true, [s], [t]) = (known_pair, sources.as_slice(), loads.as_slice()) {
             if s == t {
                 continue;
             }

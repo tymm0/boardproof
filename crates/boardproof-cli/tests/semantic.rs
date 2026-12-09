@@ -751,10 +751,10 @@ fn discrete_bridge_requires_each_directed_clamp_on_its_switch_rail() {
             let start = s[..end].rfind("(instances").unwrap();
             let mut labels = s[start..end].to_string();
             let terminal = if index < 2 { "OUT_A" } else { "OUT_B" };
-            let rail = if index.is_multiple_of(2) {
-                "12V_MOTOR"
+            let (rail, other_rail) = if index % 2 == 0 {
+                ("12V_MOTOR", "+5V")
             } else {
-                "GNDA"
+                ("GNDA", "VSSA")
             };
             labels = if mode == 2 {
                 labels
@@ -762,14 +762,7 @@ fn discrete_bridge_requires_each_directed_clamp_on_its_switch_rail() {
                     .replace(rail, terminal)
                     .replace("TEMP", rail)
             } else {
-                labels.replace(
-                    rail,
-                    if index.is_multiple_of(2) {
-                        "+5V"
-                    } else {
-                        "VSSA"
-                    },
-                )
+                labels.replace(rail, other_rail)
             };
             s.replace_range(start..end, &labels);
         })["diagnostics"]

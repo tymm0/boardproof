@@ -190,9 +190,7 @@ fn chains(c: &Rail<'_, '_>, pieces: &[Piece], ids: &[usize], same_width: bool) -
                 sets.union(i, j);
             }
         };
-        if degree[joint] == 2
-            && let &[i, j] = ends.as_slice()
-        {
+        if let (2, &[i, j]) = (degree[joint], ends.as_slice()) {
             join(i, j);
             continue;
         }
@@ -205,9 +203,10 @@ fn chains(c: &Rail<'_, '_>, pieces: &[Piece], ids: &[usize], same_width: bool) -
                 .push((i, other));
         }
         for pairs in axes.values() {
-            if let &[(i, a), (j, b)] = pairs.as_slice()
-                && (a < *at) != (b < *at)
-            {
+            let &[(i, a), (j, b)] = pairs.as_slice() else {
+                continue;
+            };
+            if (a < *at) != (b < *at) {
                 join(i, j);
             }
         }
@@ -446,9 +445,10 @@ pub(super) fn check(c: &Rail<'_, '_>, net: &Network, modes: &[Mode]) -> Vec<Diag
     let mut tracks = BTreeMap::<usize, Vec<_>>::new();
     let mut widths = BTreeMap::<i64, i64>::new();
     for (id, e) in net.links.iter().enumerate() {
-        if let Part::Trace { track, start } = e.part
-            && modes[id] != Mode::Tap
-        {
+        if modes[id] == Mode::Tap {
+            continue;
+        }
+        if let Part::Trace { track, start } = e.part {
             tracks.entry(track).or_default().push((start, id));
             *widths
                 .entry(c.ctx.graph.tracks[track].width_nm)
