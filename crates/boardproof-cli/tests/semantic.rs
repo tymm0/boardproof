@@ -403,6 +403,36 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn active_low_reset_names_and_external_gpio_drivers() {
+    for (name, driver, ty, warn) in [
+        ("/RESET", "PA7/SPI_MOSI", "bidirectional", false),
+        ("!EN", "P0.17", "bidirectional", false),
+        ("RESET_N", "GPIO23", "bidirectional", false),
+        ("RESET_B", "DATA", "input", true),
+        ("~{RESET}", "PA7", "passive", true),
+        ("/RESET", "DATA", "bidirectional", true),
+        ("!EN", "PGOOD", "output", false),
+        ("RESET_NC", "DATA", "input", false),
+    ] {
+        let ds = design_case("b7_gpio_reset", 10, "", |s, _| {
+            *s = s
+                .replace("name \"/RESET\"", &format!("name \"{name}\""))
+                .replace("PA7/SPI_MOSI", driver)
+                .replace("pin bidirectional", &format!("pin {ty}"))
+        })["diagnostics"]
+            .clone();
+        assert_eq!(
+            ds.as_array().unwrap().len(),
+            usize::from(warn),
+            "{name} {driver}"
+        );
+        if warn {
+            assert_eq!(ds[0]["refs"], json!(["U1"]));
+        }
+    }
+}
+
+#[test]
 fn boost_checks_rectified_output_and_buck_checks_inductor_output() {
     let run = |mode| {
         design_case("b7_boost", 9, "", |s, _| {

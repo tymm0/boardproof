@@ -117,28 +117,43 @@ fn regulator(c: &Circuit<'_>, dev: &Device<'_>, caps: &Caps<'_>, out: &mut Vec<D
         }
     }
 }
+fn reset_pin(raw: &str) -> bool {
+    let upper = raw
+        .trim_start_matches(['~', '{', '/', '!'])
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let base = upper
+        .strip_suffix("_N")
+        .or_else(|| upper.strip_suffix("_B"))
+        .unwrap_or(&upper);
+    matches!(
+        base,
+        "RST" | "NRST" | "RESET" | "NRESET" | "MR" | "EN" | "ENABLE" | "SHDN" | "CE" | "CHIP_EN"
+    )
+}
+fn gpio_output(pin: &Pin) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let name = pin.name.to_ascii_uppercase();
+    name.split('/').any(|part| {
+        if let Some(num) = part.strip_prefix("GPIO") {
+            return digits(num.trim_start_matches('_'));
+        }
+        if let Some(port) = part.strip_prefix('P') {
+            if let Some((bank, bit)) = port.split_once('.') {
+                return digits(bank) && digits(bit);
+            }
+            return port.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+                && digits(&port[1..]);
+        }
+        false
+    })
+}
 fn reset(c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<Diagnostic>) {
     for p in &d.pins {
-        let name = p
-            .name
-            .trim_start_matches(['~', '{'])
-            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-            .next()
-            .unwrap_or_default()
-            .to_ascii_uppercase();
-        if !matches!(
-            name.as_str(),
-            "RST"
-                | "NRST"
-                | "RESET"
-                | "NRESET"
-                | "MR"
-                | "EN"
-                | "ENABLE"
-                | "SHDN"
-                | "CE"
-                | "CHIP_EN"
-        ) || !matches!(p.electrical_type.as_str(), "input" | "bidirectional")
+        if !reset_pin(&p.name)
+            || !matches!(p.electrical_type.as_str(), "input" | "bidirectional")
             || p.no_connect
             || c.power(&p.net)
             || c.ground(&p.net)
@@ -153,7 +168,11 @@ fn reset(c: &Circuit<'_>, d: &Device<'_>, out: &mut Vec<Diagnostic>) {
                 || (other.c.reference != d.c.reference
                     && other.pins.iter().any(|q| {
                         q.net == p.net
-                            && matches!(q.electrical_type.as_str(), "output" | "power_out")
+                            && !q.no_connect
+                            && (matches!(q.electrical_type.as_str(), "output" | "power_out")
+                                || (other.c.role == Role::Ic
+                                    && q.electrical_type == "bidirectional"
+                                    && gpio_output(q)))
                     }))
         });
         if biased {
