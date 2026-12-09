@@ -403,6 +403,27 @@ fn bypass_routes_touch_native_spokes_and_drilled_lands() {
 }
 
 #[test]
+fn i2c_ports_combine_active_functions_and_honor_net_roles() {
+    let check =
+        |cfg: &str| design_case("b7_i2c_alternates", 5, cfg, |_, _| {})["diagnostics"].clone();
+    assert_eq!(check("").as_array().unwrap().len(), 2);
+    let one = check("[nets.CLK_A]\nrole='signal'");
+    assert_eq!(one.as_array().unwrap().len(), 1);
+    assert_eq!(one[0]["nets"], json!(["DATA_A"]));
+    let r = design_case(
+        "b7_i2c_alternates",
+        5,
+        "[nets.CLK_A]\nrole='i2c'\n[nets.DATA_A]\noffboard_pullups=true",
+        |s, _| {
+            *s = s
+                .replace("PB6/I2C1_SCL/TIM4_CH1", "PB6")
+                .replace(r#"name "SCL""#, r#"name "P0""#)
+        },
+    );
+    assert_eq!(r["diagnostics"][0]["nets"], json!(["CLK_A"]));
+}
+
+#[test]
 fn esd_distance_across_termination_counts_both_copper_legs() {
     let run = |end: &str| {
         design_case("b7_usb_flow",4,"",|sch,pcb|{

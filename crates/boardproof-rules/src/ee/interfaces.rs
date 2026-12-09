@@ -495,24 +495,45 @@ fn bus_key(name: &str) -> Option<(String, bool)> {
 fn i2c(ctx: &AnalysisContext<'_>, c: &Circuit<'_>, out: &mut Vec<Diagnostic>) {
     let mut buses = BTreeMap::<String, [Vec<_>; 2]>::new();
     for (&n, ids) in &c.nets {
-        let key = bus_key(n).or_else(|| {
-            let mut signals = BTreeMap::<_, BTreeSet<_>>::new();
-            for &i in ids {
-                let ic = &c.parts[i];
-                if ic.c.role == Role::Ic {
-                    for p in ic.pins.iter().filter(|p| p.net == n) {
-                        if let Some((k, sda)) = bus_key(&p.name) {
-                            signals.entry((k, sda)).or_default().insert(&ic.c.reference);
-                        }
-                    }
+        let override_role = ctx.config.nets.get(n).and_then(|o| o.role.as_ref());
+        let forced = matches!(override_role, Some(boardproof_config::NetRoleConfig::I2c));
+        if (!forced && override_role.is_some()) || n.starts_with("unconnected-(") {
+            continue;
+        }
+        let mut evidence = BTreeMap::<bool, BTreeSet<_>>::new();
+        for &i in ids {
+            let ic = &c.parts[i];
+            if ic.c.role != Role::Ic {
+                continue;
+            }
+            for p in ic.pins.iter().filter(|p| p.net == n && !p.no_connect) {
+                for (key, data) in p.name.split('/').filter_map(bus_key) {
+                    evidence
+                        .entry(data)
+                        .or_default()
+                        .insert((&ic.c.reference, key));
                 }
             }
-            signals
-                .into_iter()
-                .find(|(_, v)| v.len() >= 2)
-                .map(|((k, sda), devices)| (format!("{devices:?}/{k}"), sda))
+        }
+        let named = bus_key(n);
+        let inferred = evidence.iter().find(|(_, devices)| {
+            devices
+                .iter()
+                .map(|(r, _)| r)
+                .collect::<BTreeSet<_>>()
+                .len()
+                >= 2
+                || forced
         });
-        let Some((key, sda)) = key else { continue };
+        let assignment = named.or_else(|| {
+            inferred.map(|(&data, devices)| {
+                let scope = n.rsplit_once('/').map_or("", |(scope, _)| scope);
+                (format!("{scope}/{devices:?}"), data)
+            })
+        });
+        if assignment.is_none() && !forced {
+            continue;
+        }
         if ids.iter().all(|&i| {
             matches!(
                 c.parts[i].c.role,
@@ -576,7 +597,9 @@ fn i2c(ctx: &AnalysisContext<'_>, c: &Circuit<'_>, out: &mut Vec<Diagnostic>) {
             );
             out.push(diag)
         }
-        buses.entry(key).or_default()[usize::from(!sda)].push((n, rails, anchor));
+        if let Some((key, sda)) = assignment {
+            buses.entry(key).or_default()[usize::from(!sda)].push((n, rails, anchor));
+        }
     }
     for [data, clock] in buses.into_values() {
         for (a, ar, anchor) in data {
