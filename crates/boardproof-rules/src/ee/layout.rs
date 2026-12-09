@@ -16,6 +16,19 @@ enum PathResult<T> {
     ExceedsBudget,
     Unresolved,
 }
+enum Search {
+    Reached(Route),
+    Complete,
+    Limited,
+}
+impl Search {
+    fn witness(self) -> Option<Route> {
+        match self {
+            Self::Reached(r) => Some(r),
+            _ => None,
+        }
+    }
+}
 pub(super) enum RouteResult {
     Within(Route),
     ExceedsBudget,
@@ -28,6 +41,8 @@ pub(super) struct Routes<'a> {
     via_layers: BTreeMap<usize, Vec<NodeIndex>>,
     planes: BTreeMap<usize, Plane<'a>>,
     plane_of: BTreeMap<usize, usize>,
+    #[cfg(test)]
+    measured_pairs: std::cell::Cell<usize>,
     pad_groups: BTreeMap<usize, BTreeSet<(usize, bool)>>,
 }
 pub(super) struct Route {
@@ -75,6 +90,8 @@ impl<'a> Routes<'a> {
             via_layers: BTreeMap::new(),
             planes: BTreeMap::new(),
             plane_of: BTreeMap::new(),
+            #[cfg(test)]
+            measured_pairs: Default::default(),
             pad_groups: BTreeMap::new(),
         };
         if ["EE-002", "EE-004", "EE-008"]
@@ -221,17 +238,24 @@ impl<'a> Routes<'a> {
         if !targets.iter().any(|&p| self.connected(start, p, false)) {
             return RouteResult::Disconnected;
         }
-        if let Some(r) = self.search(
+        let optimistic = self.search(
             start,
             |p| targets.contains(&p),
             limit,
             max_vias,
             &BTreeSet::new(),
             PourSearch::LowerBound,
-        ) {
-            return RouteResult::Unresolved(r.pad);
+        );
+        match optimistic {
+            Search::Reached(r) => RouteResult::Unresolved(r.pad),
+            Search::Complete => RouteResult::ExceedsBudget,
+            Search::Limited => RouteResult::Unresolved(
+                *targets
+                    .iter()
+                    .find(|&&p| self.connected(start, p, false))
+                    .unwrap(),
+            ),
         }
-        RouteResult::ExceedsBudget
     }
     pub fn find(
         &self,
@@ -258,6 +282,7 @@ impl<'a> Routes<'a> {
             blocked,
             PourSearch::Measured,
         )
+        .witness()
     }
     fn search(
         &self,
@@ -267,16 +292,20 @@ impl<'a> Routes<'a> {
         max_vias: u32,
         blocked: &BTreeSet<NodeIndex>,
         pours: PourSearch,
-    ) -> Option<Route> {
-        let g = self
-            .ctx
-            .spatial
-            .physical_nets
-            .get(self.ctx.graph.pads[start].net.as_deref()?)?;
+    ) -> Search {
+        let Some((g, starts)) = self.ctx.graph.pads[start]
+            .net
+            .as_ref()
+            .and_then(|n| self.ctx.spatial.physical_nets.get(n))
+            .zip(self.nodes.get(&start))
+        else {
+            return Search::Complete;
+        };
+        let mut remaining = g.node_count().saturating_mul(16).max(64);
         let mut queue = BinaryHeap::new();
         let mut labels = BTreeMap::<NodeIndex, Vec<(i64, u32)>>::new();
-        let mut parent = BTreeMap::<_, (_, Vec<PointNm>)>::new();
-        for &n in self.nodes.get(&start)? {
+        let mut parent = BTreeMap::<_, (_, Vec<PointNm>, Option<usize>)>::new();
+        for &n in starts {
             queue.push(Reverse((0, 0, n)));
             labels.insert(n, vec![(0, 0)]);
         }
@@ -290,7 +319,7 @@ impl<'a> Routes<'a> {
                     let mut state = (dist, vias, n);
                     loop {
                         points.extend(self.point(g, state.2));
-                        let Some((prev, bends)) = parent.get(&state) else {
+                        let Some((prev, bends, _)) = parent.get(&state) else {
                             break;
                         };
                         points.extend(bends.iter().rev().copied());
@@ -298,7 +327,7 @@ impl<'a> Routes<'a> {
                     }
                     points.reverse();
                     points.dedup();
-                    return Some(Route {
+                    return Search::Reached(Route {
                         pad: p,
                         length: dist,
                         vias,
@@ -306,7 +335,14 @@ impl<'a> Routes<'a> {
                     });
                 }
             }
-            let mut visit = |next: NodeIndex, length: i64, count: u32, bends: Vec<PointNm>| {
+            let arrived = parent
+                .get(&(dist, vias, n))
+                .and_then(|(_, _, plane)| *plane);
+            let mut visit = |next: NodeIndex,
+                             length: i64,
+                             count: u32,
+                             bends: Vec<PointNm>,
+                             plane: Option<usize>| {
                 let d = dist.saturating_add(length);
                 let v = vias.saturating_add(count);
                 if d > limit || v > max_vias {
@@ -318,14 +354,14 @@ impl<'a> Routes<'a> {
                 }
                 front.retain(|&(l, k)| l < d || k < v);
                 front.push((d, v));
-                parent.insert((d, v, next), ((dist, vias, n), bends));
+                parent.insert((d, v, next), ((dist, vias, n), bends, plane));
                 queue.push(Reverse((d, v, next)));
             };
             // Crossing any number of internal annuli in one physical barrel uses one via.
             if let CopperNode::Via(v) = g[n] {
                 for &layer in self.via_layers.get(&v).into_iter().flatten() {
                     if layer != n {
-                        visit(layer, 0, 1, vec![])
+                        visit(layer, 0, 1, vec![], None)
                     }
                 }
             }
@@ -334,12 +370,22 @@ impl<'a> Routes<'a> {
                 if let CopperNode::Surface(i) = g[next] {
                     // Measure a path through the fill between the actual contacts.
                     let Some(a) = self.point(g, n) else { continue };
-                    let plane = &self.planes[&self.plane_of[&i]];
+                    let id = self.plane_of[&i];
+                    // The previous expansion already offered every exit on this sheet.
+                    // An intermediate contact cannot shorten a complete geodesic.
+                    if arrived == Some(id) {
+                        continue;
+                    }
+                    let plane = &self.planes[&id];
                     let radius = (limit - dist) as f64;
                     let at = [a.x as f64, a.y as f64];
                     let window =
                         rstar::AABB::from_corners(at.map(|x| x - radius), at.map(|x| x + radius));
                     for contact in plane.contacts.locate_in_envelope(&window) {
+                        if remaining == 0 {
+                            break;
+                        }
+                        remaining -= 1;
                         let exit = contact.data;
                         if exit == n {
                             continue;
@@ -348,6 +394,8 @@ impl<'a> Routes<'a> {
                             continue;
                         };
                         let straight = libm::round(distance(a, b)) as i64;
+                        #[cfg(test)]
+                        self.measured_pairs.set(self.measured_pairs.get() + 1);
                         match plane.route(n, exit, a, b, limit - dist) {
                             PathResult::Witness((length, bends)) => {
                                 // Finite landings at a spoke or seam may give only an upper bound.
@@ -358,10 +406,10 @@ impl<'a> Routes<'a> {
                                 } else {
                                     length
                                 };
-                                visit(exit, d, 0, bends);
+                                visit(exit, d, 0, bends, plane.exact(n, exit, a, b).then_some(id));
                             }
                             PathResult::Unresolved if pours == PourSearch::LowerBound => {
-                                visit(exit, straight, 0, vec![])
+                                visit(exit, straight, 0, vec![], None)
                             }
                             _ => {}
                         }
@@ -375,11 +423,15 @@ impl<'a> Routes<'a> {
                         } => continue,
                         CopperEdge::Barrel { .. } | CopperEdge::Contact => (0, 0),
                     };
-                    visit(next, length, count, vec![])
+                    visit(next, length, count, vec![], None)
                 }
             }
         }
-        None
+        if remaining == 0 {
+            Search::Limited
+        } else {
+            Search::Complete
+        }
     }
 }
 fn center(ctx: &AnalysisContext<'_>, node: CopperNode) -> Option<PointNm> {
@@ -672,5 +724,62 @@ impl CapPads {
         }
         overlay(ctx, &mut d, src, dst, measured.as_ref());
         Some(d)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn convex_plane_measures_each_exit_once_in_both_orders() {
+        let base = boardproof_kicad::load_target(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/fixtures/ee/ee002_solid_pour/main.kicad_sch"),
+        )
+        .unwrap();
+        let terminal = base
+            .pads
+            .iter()
+            .find(|p| p.net.as_deref() == Some("VDD"))
+            .unwrap();
+        for size in [8, 64, 256, 1024] {
+            let mut g = base.clone();
+            g.pads.clear();
+            for i in 0..size {
+                let mut p = terminal.clone();
+                let at = PointNm::new(50_000 + (i % 64) * 75_000, 50_000 + (i / 64) * 90_000);
+                for r in std::iter::once(&mut p.copper).chain(p.layer_copper.values_mut()) {
+                    for v in r.iter_mut().flatten() {
+                        v.x = at.x + (v.x - p.center.x) / 8;
+                        v.y = at.y + (v.y - p.center.y) / 8;
+                    }
+                }
+                p.center = at;
+                g.pads.push(p);
+            }
+            for reverse in [false, true] {
+                if reverse {
+                    g.pads.reverse();
+                }
+                let spatial = boardproof_ir::SpatialIndex::build(&g).unwrap();
+                let ctx = AnalysisContext {
+                    graph: &g,
+                    spatial: &spatial,
+                    config: &boardproof_config::EffectiveConfig::default_v1(),
+                    run: &RunMetadata::default(),
+                };
+                let routes = Routes::new(&ctx);
+                let end = g.pads.len() - 1;
+                let (src, dst) = if reverse { (end, 0) } else { (0, end) };
+                let found = routes.find(src, |p| p == dst, i64::MAX, u32::MAX).unwrap();
+                assert_eq!(
+                    found.length,
+                    libm::round(distance(g.pads[src].center, g.pads[dst].center)) as i64
+                );
+                assert_eq!((found.pad, found.vias), (dst, 0));
+                assert_eq!(found.points, [g.pads[src].center, g.pads[dst].center]);
+                assert!(routes.measured_pairs.get() <= g.pads.len());
+            }
+        }
     }
 }
