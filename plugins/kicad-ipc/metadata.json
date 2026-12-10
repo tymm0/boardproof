@@ -1,0 +1,48 @@
+{
+  "$schema": "https://go.kicad.org/pcm/schemas/v1",
+  "name": "BoardProof Verification",
+  "description": "Local-first deterministic EE, Multi-Fab DFM, Thermal, and 2-Layer Return-Path verification for KiCad.",
+  "description_full": "BoardProof is a 100% open-source (Apache-2.0), local-first, deterministic PCB and schematic verification suite for KiCad 8, 9, and 10. It complements KiCad's native ERC and DRC by catching cross-domain electrical engineering issues (decoupling placement, USB-C CC pull-downs and ESD, I2C pull-ups, flyback diodes, crystal load caps, regulator bypass, MLCC derating, schematic-PCB drift), multi-fab pre-flight DFM traps (JLCPCB, PCBWay, OSH Park, Eurocircuits), open-physics steady-state trace and via thermal bottlenecks, and 2-layer ground-pour return-path splits. All analysis executes locally via the Apache-2.0 boardproof Rust CLI with zero cloud uploads and zero runtime AI.",
+  "identifier": "org.boardproof.kicad-ipc",
+  "type": "plugin",
+  "author": {
+    "name": "BoardProof Contributors",
+    "contact": {
+      "github": "https://github.com/tymm0/boardproof"
+    }
+  },
+  "maintainer": {
+    "name": "BoardProof Contributors",
+    "contact": {
+      "github": "https://github.com/tymm0/boardproof"
+    }
+  },
+  "category": "verification",
+  "license": "Apache-2.0",
+  "resources": {
+    "homepage": "https://github.com/tymm0/boardproof",
+    "repository": "https://github.com/tymm0/boardproof",
+    "issues": "https://github.com/tymm0/boardproof/issues"
+  },
+  "tags": [
+    "drc",
+    "erc",
+    "dfm",
+    "thermal",
+    "return-path",
+    "verification"
+  ],
+  "versions": [
+    {
+      "version": "1.0.0",
+      "status": "stable",
+      "kicad_version": "9.0",
+      "runtime": "ipc",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ]
+    }
+  ]
+}

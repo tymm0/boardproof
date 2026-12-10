@@ -1,0 +1,28 @@
+{
+  "$schema": "https://go.kicad.org/api/schemas/v1",
+  "identifier": "org.boardproof.kicad-ipc",
+  "name": "BoardProof Verification",
+  "description": "Local-first deterministic EE, Multi-Fab DFM, Thermal, and 2-Layer Return-Path verification for KiCad.",
+  "runtime": {
+    "type": "python",
+    "min_version": "3.9"
+  },
+  "actions": [
+    {
+      "identifier": "run-check",
+      "name": "Run BoardProof Check",
+      "description": "Verify active board and linked schematic with BoardProof",
+      "show-button": true,
+      "scopes": [
+        "pcb"
+      ],
+      "entrypoint": "boardproof_kicad/main.py",
+      "icons-light": [
+        "resources/icon.png"
+      ],
+      "icons-dark": [
+        "resources/icon-dark.png"
+      ]
+    }
+  ]
+}
