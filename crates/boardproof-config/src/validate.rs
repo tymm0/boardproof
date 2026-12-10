@@ -184,6 +184,8 @@ const PROJECT_KEYS: &[&str] = &[
 ];
 
 const DFM_KEYS: &[&str] = &[
+    "fab",
+    "silkscreen",
     "fab_profile",
     "allow_layer_mismatch",
     "overrides",
@@ -732,8 +734,18 @@ fn validate_semantics(
         known_profiles.push(custom_id.as_str());
     }
 
-    let selected = cfg.dfm.fab_profile.as_vec();
-    if selected.is_empty() {
+    if cfg.dfm.fab.is_some() && cfg.dfm.fab_profile.is_some() {
+        return Err(make_diag(
+            source_name,
+            source,
+            locate_span(source, &["dfm"], None, "fab_profile", true),
+            "choose either fab or fab_profile",
+            "conflicting fabrication selections",
+            None,
+        ));
+    }
+    let selected = cfg.dfm.fab_profile.as_ref().map(|p| p.as_vec());
+    if selected.as_ref().is_some_and(Vec::is_empty) {
         return Err(make_diag(
             source_name,
             source,
@@ -743,7 +755,7 @@ fn validate_semantics(
             None,
         ));
     }
-    for profile_id in selected {
+    for profile_id in selected.into_iter().flatten() {
         if !known_profiles.contains(&profile_id.as_str()) {
             let span = locate_span(source, &["dfm"], None, "fab_profile", true);
             let (line, col) = byte_offset_to_line_col(source, span.start);

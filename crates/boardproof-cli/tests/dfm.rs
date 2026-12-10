@@ -780,3 +780,88 @@ fn board_level_findings_and_pinned_waivers_survive_fab_changes() {
         }
     }
 }
+
+#[test]
+fn manufacturer_selection_checks_the_detected_stackup_and_ordered_process() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/dfm/jlcpcb_4l");
+    let report = |file: &str, args: &[&str], threads: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_boardproof"))
+            .current_dir(&dir)
+            .env("RAYON_NUM_THREADS", threads)
+            .args([
+                "check",
+                file,
+                "--engines",
+                "dfm",
+                "--format",
+                "json",
+                "--fail-on",
+                "none",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    };
+    let auto = ["--fab", "jlcpcb"];
+    let standard = report("board.kicad_pcb", &auto, "1");
+    assert_eq!(standard, report("board.kicad_pcb", &auto, "8"));
+    let standard = common::checked_report(&standard);
+    assert_eq!(
+        standard["project"]["fab_profiles"],
+        json!(["jlcpcb-4l-1oz"])
+    );
+    assert_eq!(standard["project"]["silkscreen"], "standard");
+    let mut limits: Vec<_> = standard["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            assert_eq!(d["rule_id"], "DFM-008");
+            assert_eq!(d["metrics"]["silkscreen"], "standard");
+            (d["subtype"].as_str().unwrap(), &d["metrics"]["limit_mm"])
+        })
+        .collect();
+    limits.sort_by_key(|row| row.0);
+    insta::assert_json_snapshot!(limits, @r#"
+    [
+      [
+        "stroke_width",
+        0.15
+      ],
+      [
+        "text_height",
+        1.0
+      ]
+    ]
+    "#);
+    let high = common::checked_report(&report(
+        "board.kicad_pcb",
+        &["--fab", "jlcpcb", "--silkscreen", "high-precision"],
+        "8",
+    ));
+    assert_eq!(high["project"]["silkscreen"], "high-precision");
+    assert_eq!(high["diagnostics"], json!([]));
+    for args in [&[][..], &["--fab", "pcbway"][..]] {
+        let unmatched = common::checked_report(&report("board.kicad_pcb", args, "1"));
+        assert_eq!(unmatched["project"]["fab_profiles"], json!([]));
+        assert!(unmatched["project"]["fab_note"].is_string());
+        assert!(unmatched["project"]["skipped_rules"]["DFM-008"].is_string());
+        assert!(unmatched["project"]["skipped_rules"]["DFM-012"].is_null());
+    }
+    let holes = common::checked_report(&report("drill_spacing.kicad_pcb", &auto, "1"));
+    let spacing: Vec<_> = holes["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["rule_id"] == "DFM-006")
+        .collect();
+    assert_eq!(spacing.len(), 1);
+    assert_eq!(spacing[0]["metrics"]["limit_mm"], 0.45);
+    assert_eq!(spacing[0]["metrics"]["measured_mm"], 0.44);
+}

@@ -76,8 +76,9 @@ pub fn render_terminal(report: &ReportV1, opts: &TerminalOptions) -> String {
         if let Some(oz) = opts.copper_oz.as_deref() {
             meta_parts.push(oz.to_owned());
         }
-        if !report.project.fab_profiles.is_empty() {
-            meta_parts.push(format!("Fab: {}", report.project.fab_profiles.join(", ")));
+        let fabrication = report.project.fabrication_summary();
+        if !fabrication.is_empty() {
+            meta_parts.push(format!("Fab: {fabrication}"));
         }
         if report.project.variant != "default" && !report.project.variant.is_empty() {
             meta_parts.push(format!("Variant: {}", report.project.variant));

@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use boardproof_config::{CliOverrides, ConfigError, EffectiveConfig, IsoDate, discover_and_load};
+use boardproof_config::{
+    CliOverrides, ConfigError, EffectiveConfig, Fab, IsoDate, Silkscreen, discover_and_load,
+};
 use boardproof_kicad::{KicadLoadError, LoadMode, load_design, normalize_posix_path};
 use boardproof_report::{
     BoardStats, FailThreshold, HtmlReportOptions, ProjectSummary, RunStatus, TerminalOptions,
@@ -147,6 +149,14 @@ pub struct CheckArgs {
     #[arg(short = 'c', long = "config", value_name = "PATH")]
     pub config: Option<PathBuf>,
 
+    /// Manufacturer for layer matching (jlcpcb, pcbway, oshpark, eurocircuits).
+    #[arg(long, conflicts_with = "fab_profile")]
+    pub fab: Option<Fab>,
+
+    /// Silkscreen process (standard or high-precision for JLCPCB).
+    #[arg(long)]
+    pub silkscreen: Option<Silkscreen>,
+
     /// Comma-separated fabricator profile(s) overriding config (evaluated independently).
     #[arg(long = "fab-profile", value_name = "PROFILES", value_delimiter = ',')]
     pub fab_profile: Vec<String>,
@@ -235,6 +245,12 @@ pub enum Command {
         /// Target KiCad project directory or file (default: `.`).
         #[arg(default_value = ".")]
         target: PathBuf,
+        /// Save the manufacturer for automatic layer matching (jlcpcb, pcbway, oshpark, eurocircuits).
+        #[arg(long)]
+        fab: Option<Fab>,
+        /// Save the silkscreen process (standard or high-precision for JLCPCB).
+        #[arg(long, default_value = "standard")]
+        silkscreen: Silkscreen,
         /// Overwrite an existing `boardproof.toml`.
         #[arg(long = "force")]
         force: bool,
@@ -305,9 +321,12 @@ where
 
     match cli.command {
         Command::Check(args) => run_check(&args, stdout_is_tty, &mut stdout, &mut stderr),
-        Command::Init { target, force } => {
-            commands::run_init(&target, force, &mut stdout, &mut stderr)
-        }
+        Command::Init {
+            target,
+            force,
+            fab,
+            silkscreen,
+        } => commands::run_init(&target, force, fab, silkscreen, &mut stdout, &mut stderr),
         Command::ListRules { json, engine } => commands::run_list_rules(
             json,
             engine.map(EngineArg::as_str),
@@ -511,6 +530,8 @@ fn run_check<WOut: Write, WErr: Write>(
 
     // 4. Merge CLI overrides onto parsed config.
     let overrides = CliOverrides {
+        fab: args.fab,
+        silkscreen: args.silkscreen,
         fab_profiles: (!args.fab_profile.is_empty()).then(|| args.fab_profile.clone()),
         force_fab_profile: args.force_fab_profile,
         engines: (!args.engines.is_empty())
@@ -518,14 +539,6 @@ fn run_check<WOut: Write, WErr: Write>(
         enable_rules: args.enable_rule.clone(),
         disable_rules: args.disable_rule.clone(),
         variant: args.variant.clone(),
-    };
-
-    let config = match EffectiveConfig::resolve(&loaded_cfg.config, &overrides) {
-        Ok(cfg) => cfg,
-        Err(err) => {
-            render_config_error(&err, stderr);
-            return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
-        }
     };
 
     // 5. Enforce Read-Only Output Path Safety BEFORE opening or mutating any file.
@@ -570,7 +583,13 @@ fn run_check<WOut: Write, WErr: Write>(
     } else {
         LoadMode::All
     };
-    let mut graph = match load_design(&effective_target, mode, config.variant.as_deref()) {
+    let mut graph = match load_design(
+        &effective_target,
+        mode,
+        args.variant
+            .as_deref()
+            .or(loaded_cfg.config.project.variant.as_deref()),
+    ) {
         Ok(g) => g,
         Err(e) => {
             let _ = writeln!(stderr, "error: {e}");
@@ -582,6 +601,26 @@ fn run_check<WOut: Write, WErr: Write>(
             });
         }
     };
+    let outer_nm = graph
+        .stackup
+        .copper
+        .iter()
+        .filter(|(layer, cu)| matches!(layer.as_str(), "F.Cu" | "B.Cu") && !cu.inferred)
+        .map(|(_, cu)| cu.thickness_nm)
+        .max();
+    let config = match EffectiveConfig::resolve_for_board(
+        &loaded_cfg.config,
+        &overrides,
+        graph.metadata.copper_layers,
+        outer_nm,
+    ) {
+        Ok(cfg) => cfg,
+        Err(err) => {
+            render_config_error(&err, stderr);
+            return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
+        }
+    };
+
     for warning in &graph.warnings {
         let _ = writeln!(stderr, "warning: {warning}");
     }
@@ -740,6 +779,11 @@ fn run_check<WOut: Write, WErr: Write>(
 
     // 9. Build canonical ReportV1.
     let mut project = ProjectSummary::from_metadata(&graph.metadata, config.fab_profiles.clone());
+    project.fab = config.fab.map(|fab| fab.as_str().to_owned());
+    project.fab_note.clone_from(&config.fab_note);
+    if !config.fab_profiles.is_empty() || config.fab.is_some() {
+        project.silkscreen = Some(config.silkscreen.as_str().to_owned());
+    }
     for rule in boardproof_rules::all_rule_catalog()
         .iter()
         .filter(|r| !r.is_meta())

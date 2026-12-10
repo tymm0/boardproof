@@ -5,8 +5,6 @@ use std::collections::BTreeMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::profiles::DEFAULT_FAB_PROFILE;
-
 pub use crate::catalog::SELECTABLE_IDS as ALL_RULE_IDS;
 
 /// Canonical list of all 4 core verification engine IDs.
@@ -184,12 +182,6 @@ pub enum FabProfileSelection {
     Multiple(Vec<String>),
 }
 
-impl Default for FabProfileSelection {
-    fn default() -> Self {
-        Self::Multiple(vec![DEFAULT_FAB_PROFILE.to_owned()])
-    }
-}
-
 impl FabProfileSelection {
     /// Normalize selection into an ordered list of profile IDs.
     #[must_use]
@@ -210,13 +202,71 @@ impl FabProfileSelection {
     }
 }
 
+/// Manufacturer whose built-in profiles can be matched to a board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Fab {
+    Jlcpcb,
+    Pcbway,
+    Oshpark,
+    Eurocircuits,
+}
+
+impl Fab {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Jlcpcb => "jlcpcb",
+            Self::Pcbway => "pcbway",
+            Self::Oshpark => "oshpark",
+            Self::Eurocircuits => "eurocircuits",
+        }
+    }
+}
+
+impl std::str::FromStr for Fab {
+    type Err = serde::de::value::Error;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::deserialize(serde::de::value::StrDeserializer::new(s))
+    }
+}
+
+/// Ordered legend printing process. Standard uses the profile's native limits.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Silkscreen {
+    #[default]
+    Standard,
+    HighPrecision,
+}
+
+impl Silkscreen {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::HighPrecision => "high-precision",
+        }
+    }
+}
+
+impl std::str::FromStr for Silkscreen {
+    type Err = serde::de::value::Error;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::deserialize(serde::de::value::StrDeserializer::new(s))
+    }
+}
+
 /// `[dfm]` section of `boardproof.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DfmConfig {
-    /// Active fabricator profile ID or list of profile IDs (default: `["jlcpcb-2l-1oz"]`).
+    /// Manufacturer for automatic stackup matching.
+    pub fab: Option<Fab>,
+    /// Silkscreen process selected for the order.
     #[serde(default)]
-    pub fab_profile: FabProfileSelection,
+    pub silkscreen: Silkscreen,
+    /// Explicit profile or list, mutually exclusive with fab.
+    #[serde(default)]
+    pub fab_profile: Option<FabProfileSelection>,
     /// Force fab-tier DFM checks even when board layer count mismatches profile `applicable_layers`.
     #[serde(default)]
     pub allow_layer_mismatch: bool,

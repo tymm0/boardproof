@@ -768,11 +768,7 @@ fn render_viewer(report: &ReportV1, board: SvgBoard, options: &HtmlReportOptions
             }
         })
         .unwrap_or_else(|| "—".to_owned());
-    let fabs = if report.project.fab_profiles.is_empty() {
-        "—".to_owned()
-    } else {
-        report.project.fab_profiles.join(", ")
-    };
+    let fabs = report.project.fabrication_summary();
 
     let viewport_banner = if board.has_pcb {
         String::new()
@@ -1074,7 +1070,7 @@ footer{{margin-top:2rem;font-size:0.85rem;color:#4b5563;}}\n\
         kicad = escape_html(&report.project.kicad_version_detected),
         layers = report.project.copper_layers,
         variant = escape_html(&report.project.variant),
-        fabs = escape_html(&report.project.fab_profiles.join(", ")),
+        fabs = escape_html(&report.project.fabrication_summary()),
         errors = report.summary.errors,
         warnings = report.summary.warnings,
         info = report.summary.info,

@@ -12,12 +12,26 @@ fn check_json_reports_outline_and_profile_applicability_deterministically() {
 
     let run1 = boardproof_bin()
         .env("RAYON_NUM_THREADS", "1")
-        .args(["check", pcb_path, "--format", "json"])
+        .args([
+            "check",
+            pcb_path,
+            "--format",
+            "json",
+            "--fab-profile",
+            "jlcpcb-2l-1oz",
+        ])
         .output()
         .expect("run boardproof 1");
     let run2 = boardproof_bin()
         .env("RAYON_NUM_THREADS", "8")
-        .args(["check", pcb_path, "--format", "json"])
+        .args([
+            "check",
+            pcb_path,
+            "--format",
+            "json",
+            "--fab-profile",
+            "jlcpcb-2l-1oz",
+        ])
         .output()
         .expect("run boardproof 2");
 

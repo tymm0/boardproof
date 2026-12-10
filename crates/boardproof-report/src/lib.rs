@@ -117,6 +117,13 @@ pub struct ProjectSummary {
     pub copper_layers: u8,
     /// Active fabricator profiles evaluated.
     pub fab_profiles: Vec<String>,
+    /// Manufacturer selected for automatic profile matching.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fab: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub silkscreen: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fab_note: Option<String>,
     /// True when stackup copper thickness was inferred.
     pub stackup_inferred: bool,
     /// Unfilled copper zones detected.
@@ -134,6 +141,19 @@ pub struct ProjectSummary {
 }
 
 impl ProjectSummary {
+    /// Human-readable selection and coverage for report headers.
+    pub fn fabrication_summary(&self) -> String {
+        let mut parts = self.fab_profiles.clone();
+        if parts.is_empty() {
+            parts.extend(self.fab.clone());
+        }
+        if let Some(process) = &self.silkscreen {
+            parts.push(format!("{process} silkscreen"));
+        }
+        parts.extend(self.fab_note.clone());
+        parts.join(" · ")
+    }
+
     /// Build a [`ProjectSummary`] from IR [`ProjectMetadata`] and active fab profiles.
     #[must_use]
     pub fn from_metadata(meta: &ProjectMetadata, fab_profiles: Vec<String>) -> Self {
@@ -143,6 +163,9 @@ impl ProjectSummary {
             variant: meta.variant.clone(),
             copper_layers: meta.copper_layers,
             fab_profiles,
+            fab: None,
+            silkscreen: None,
+            fab_note: None,
             stackup_inferred: meta.stackup_inferred,
             unfilled_zones: meta.unfilled_zones.clone(),
             stale_zones: meta.stale_zones.clone(),

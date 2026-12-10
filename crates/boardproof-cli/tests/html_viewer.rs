@@ -46,7 +46,14 @@ fn matrix_uses_applicable_profiles_and_honors_rule_selection() {
     // Applicability is independent of whether the user wants the profile notice.
     let skipped = report(
         case,
-        &["--engines", "dfm", "--disable-rule", "DFM-PROFILE"],
+        &[
+            "--fab-profile",
+            "jlcpcb-2l-1oz",
+            "--engines",
+            "dfm",
+            "--disable-rule",
+            "DFM-PROFILE",
+        ],
         &path,
     );
     for n in [1, 2, 3, 4, 5, 6, 7, 11] {
@@ -56,7 +63,11 @@ fn matrix_uses_applicable_profiles_and_honors_rule_selection() {
         );
     }
     assert_eq!(rule_status(&skipped, "DFM-008"), "Pass");
-    let forced = report(case, &["--force-fab-profile"], &path);
+    let forced = report(
+        case,
+        &["--fab-profile", "jlcpcb-2l-1oz", "--force-fab-profile"],
+        &path,
+    );
     assert_eq!(rule_status(&forced, "DFM-001"), "1 err");
     let mixed = report(
         case,
@@ -140,7 +151,7 @@ fn browser_displays_reported_copper_and_reveals_filtered_waivers() {
         "#,
         ),
     ] {
-        let html = report(case, &[], &path);
+        let html = report(case, &["--fab", "jlcpcb"], &path);
         let probe = format!(
             r#"<script>
             function check(ok, message) {{ if (!ok) throw Error(message); }}

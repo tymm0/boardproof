@@ -85,6 +85,18 @@ impl<'a> Site<'a> {
         let mut metrics = BTreeMap::from([("layer".into(), MetricValue::Text(self.scope.into()))]);
         let message = if let Some(p) = profile {
             self.keys.push(p.id.clone());
+            if id == "DFM-008" {
+                metrics.insert(
+                    "silkscreen".into(),
+                    MetricValue::Text(ctx.config.silkscreen.as_str().into()),
+                );
+                if ctx.config.silkscreen == boardproof_config::Silkscreen::HighPrecision {
+                    metrics.insert(
+                        "silkscreen_spec_revision".into(),
+                        MetricValue::Text("2026-12-08".into()),
+                    );
+                }
+            }
             metrics.insert("fab_profile".into(), MetricValue::Text(p.id.clone()));
             metrics.insert(
                 "fab_spec_revision".into(),
@@ -217,6 +229,12 @@ impl DfmEngine {
             "DFM-001", "DFM-002", "DFM-003", "DFM-004", "DFM-005", "DFM-006", "DFM-007", "DFM-011",
         ]
         .into_iter()
+        .chain(
+            ctx.config
+                .resolved_fab_profiles
+                .is_empty()
+                .then_some("DFM-008"),
+        )
         .filter(move |id| !applicable && ctx.config.is_rule_enabled(id, "dfm"))
     }
 }
@@ -237,6 +255,18 @@ impl VerificationEngine for DfmEngine {
         }
         let mut out = vec![];
         let profiles = &ctx.config.resolved_fab_profiles;
+        if profiles.is_empty() && ctx.config.fab.is_some() {
+            if let Some(reason) = &ctx.config.fab_note {
+                out.push(Site::new("stackup", None).finding(
+                    ctx,
+                    None,
+                    "DFM-PROFILE",
+                    "no_matching_profile",
+                    Severity::Info,
+                    reason.clone(),
+                ));
+            }
+        }
         let mut tied_pads = std::collections::BTreeSet::new();
         for group in &ctx.graph.net_ties {
             for (k, &a) in group.iter().enumerate() {
@@ -246,7 +276,6 @@ impl VerificationEngine for DfmEngine {
             }
         }
         fabrication::spacing(ctx, &mut out, &tied_pads);
-        let mask = assembly::MaskIndex::new(ctx.graph);
         if ctx.config.is_rule_enabled("DFM-009", "dfm") {
             assembly::junctions(ctx, &mut out);
         }
@@ -256,6 +285,10 @@ impl VerificationEngine for DfmEngine {
         if ctx.config.is_rule_enabled("DFM-012", "dfm") {
             fabrication::outline(ctx, &mut out);
         }
+        if profiles.is_empty() {
+            return out;
+        }
+        let mask = assembly::MaskIndex::new(ctx.graph);
         for p in profiles {
             let mut check = Check {
                 ctx,

@@ -20,6 +20,7 @@ DEFAULT_AS_OF = "2026-12-01"
 
 CASES = [
     ("compat_kicad9_crossing", "tests/fixtures/compat/v01_same_board_kicad9_vs_10/kicad9/board.kicad_pcb", []),
+    ("dfm_4l_precision", "tests/fixtures/dfm/jlcpcb_4l/board.kicad_pcb", ["--fab", "jlcpcb", "--silkscreen", "high-precision"]),
     ("dfm_multifab", "tests/fixtures/dfm/dfm004_multifab_independent/board.kicad_pcb", ["--fab-profile", "jlcpcb-2l-1oz,eurocircuits-2l-class6"]),
     ("thm_parallel_drop", "tests/fixtures/thm/thm002_parallel_nodal_drop/parallel.kicad_pcb", []),
     ("ee_usbc_shared_cc", "tests/fixtures/ee/ee003_usbc_shared_cc/main.kicad_sch", []),

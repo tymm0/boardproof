@@ -49,7 +49,7 @@ fn rule_counts(report: &Value) -> BTreeMap<String, usize> {
 fn run_json(target: &Path, extra_args: &[&str]) -> (i32, Value, Vec<u8>) {
     let out = boardproof_bin()
         .env("RAYON_NUM_THREADS", "1")
-        .arg("check")
+        .args(["check", "--fab", "jlcpcb"])
         .arg(target)
         .args(["--format", "json", "--as-of", "2026-12-01"])
         .args(extra_args)
@@ -170,9 +170,10 @@ fn real_boards_parse_cleanly_deterministically_and_match_rule_baselines() {
         (
             "plant133",
             BTreeMap::from([
+                ("DFM-005", 17),
                 ("DFM-008", 312),
                 ("DFM-009", 30),
-                ("DFM-PROFILE", 1),
+                ("DFM-011", 7),
                 ("EE-004", 2),
                 ("THM-005", 1),
             ]),
@@ -180,10 +181,14 @@ fn real_boards_parse_cleanly_deterministically_and_match_rule_baselines() {
         (
             "bldc_motor",
             BTreeMap::from([
+                ("DFM-002", 4),
+                ("DFM-004", 12),
+                ("DFM-006", 1),
+                ("DFM-007", 13),
                 ("DFM-008", 315),
                 ("DFM-009", 20),
                 ("DFM-010", 27),
-                ("DFM-PROFILE", 1),
+                ("DFM-011", 9),
                 ("EE-002", 2),
                 ("EE-003", 1),
                 ("THM-005", 1),
@@ -194,7 +199,7 @@ fn real_boards_parse_cleanly_deterministically_and_match_rule_baselines() {
             BTreeMap::from([
                 ("DFM-008", 594),
                 ("DFM-009", 18),
-                ("DFM-PROFILE", 1),
+                ("DFM-011", 6),
                 ("EE-002", 1),
                 ("EE-010", 1),
             ]),
@@ -202,9 +207,10 @@ fn real_boards_parse_cleanly_deterministically_and_match_rule_baselines() {
         (
             "guitarpedalstm32",
             BTreeMap::from([
+                ("DFM-004", 16),
                 ("DFM-008", 508),
                 ("DFM-009", 73),
-                ("DFM-PROFILE", 1),
+                ("DFM-011", 4),
                 ("EE-002", 1),
                 ("EE-010", 1),
                 ("THM-003", 12),
@@ -231,7 +237,7 @@ fn real_boards_parse_cleanly_deterministically_and_match_rule_baselines() {
             for (threads, dir) in [("1", &out_dir_1), ("8", &out_dir_8)] {
                 let run = boardproof_bin()
                     .env("RAYON_NUM_THREADS", threads)
-                    .args(["check", entry.to_str().unwrap()])
+                    .args(["check", "--fab", "jlcpcb", entry.to_str().unwrap()])
                     .args(["--format", "terminal", "--color", "never"])
                     .args(["--as-of", "2026-12-01"])
                     .args(["--json-out", dir.join("report.json").to_str().unwrap()])

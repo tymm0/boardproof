@@ -169,11 +169,11 @@ fn explicit_fab_selection_requires_nonempty_members() {
         assert!(load_config_from_str("config", &source).is_err(), "{source}");
     }
     let raw = load_config_from_str("config", "").unwrap();
-    assert_eq!(
+    assert!(
         EffectiveConfig::resolve(&raw, &Default::default())
             .unwrap()
-            .fab_profiles,
-        ["jlcpcb-2l-1oz"]
+            .fab_profiles
+            .is_empty()
     );
     for ids in [
         vec![],
@@ -576,4 +576,53 @@ fn detour_search_bound_covers_twice_the_length_budget() {
             format!("[return_path]\nmax_detour_length_mm=10.0\nmax_detour_search_mm={bound}");
         assert_eq!(load_config_from_str("limits.toml", &source).is_ok(), valid);
     }
+}
+
+#[test]
+fn manufacturer_matching_and_process_precedence() {
+    use boardproof_config::{Fab, Silkscreen};
+    let project = load_config_from_str("config", "[dfm]\nfab='jlcpcb'\nsilkscreen='high-precision'\n[dfm.overrides]\nmin_silkscreen_stroke_mm=0.12").unwrap();
+    for (layers, copper, id) in [
+        (2, None, Some("jlcpcb-2l-1oz")),
+        (2, Some(70_000), Some("jlcpcb-2l-2oz")),
+        (4, None, Some("jlcpcb-4l-1oz")),
+        (4, Some(70_000), None),
+        (6, None, None),
+        (0, None, None),
+    ] {
+        let cfg = EffectiveConfig::resolve_for_board(&project, &Default::default(), layers, copper)
+            .unwrap();
+        assert_eq!(cfg.fab_profiles.first().map(String::as_str), id);
+        if let Some(p) = cfg.resolved_fab_profiles.first() {
+            assert_eq!(p.min_silkscreen_text_height_nm, 800_000);
+            assert_eq!(p.min_silkscreen_stroke_nm, 120_000);
+            assert_eq!(p.min_silkscreen_to_pad_nm, 150_000);
+        }
+    }
+    let mut cli = CliOverrides {
+        fab_profiles: Some(vec!["pcbway-2l-1oz".into()]),
+        ..Default::default()
+    };
+    assert!(EffectiveConfig::resolve_for_board(&project, &cli, 2, None).is_err());
+    cli.silkscreen = Some(Silkscreen::Standard);
+    assert_eq!(
+        EffectiveConfig::resolve_for_board(&project, &cli, 2, None)
+            .unwrap()
+            .fab_profiles,
+        ["pcbway-2l-1oz"]
+    );
+    let pinned = load_config_from_str("config", "[dfm]\nfab_profile='jlcpcb-2l-1oz'").unwrap();
+    let cli = CliOverrides {
+        fab: Some(Fab::Jlcpcb),
+        ..Default::default()
+    };
+    assert_eq!(
+        EffectiveConfig::resolve_for_board(&pinned, &cli, 4, None)
+            .unwrap()
+            .fab_profiles,
+        ["jlcpcb-4l-1oz"]
+    );
+    assert!(
+        load_config_from_str("config", "[dfm]\nfab='jlcpcb'\nfab_profile='jlcpcb-2l-1oz'").is_err()
+    );
 }

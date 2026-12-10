@@ -131,6 +131,12 @@ export function renderActionMarkdown(report, options = {}) {
     "",
   ];
 
+  if (project.silkscreen) {
+    lines.push(`Silkscreen: ${escapeMdCell(project.silkscreen)}`, "");
+  }
+  if (project.fab_note) {
+    lines.push(escapeMdCell(project.fab_note), "");
+  }
   if (project.return_path_skip_reason) {
     lines.push(`> **Note:** ${escapeMdCell(project.return_path_skip_reason)}`, "");
   }

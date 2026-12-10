@@ -1,19 +1,18 @@
-//! Versioned built-in 2-layer fabricator capability profiles and custom profile resolution.
+//! Versioned built-in fabricator capability profiles and custom profile resolution.
 //!
 //! All physical dimensions are stored in exact integer nanometers (`1 mm = 1_000_000 nm`).
 
 use serde::{Deserialize, Serialize};
 
-use crate::schema::{CustomFabProfile, DfmOverrides};
-
-/// Default built-in fabricator profile identifier.
-pub const DEFAULT_FAB_PROFILE: &str = "jlcpcb-2l-1oz";
+use crate::schema::{CustomFabProfile, DfmOverrides, Fab};
 
 /// Resolved fabricator capability profile in exact integer nanometers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FabProfile {
     /// Stable profile identifier (e.g. `"jlcpcb-2l-1oz"`).
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fab: Option<Fab>,
     /// Human-readable fabricator and tier name.
     pub display_name: String,
     /// True for built-in profiles shipped with BoardProof.
@@ -74,6 +73,9 @@ pub struct FabProfile {
     pub min_copper_to_edge_nm: i64,
     /// Minimum hole-to-hole drill edge spacing (nm).
     pub min_hole_to_hole_nm: i64,
+    /// Distinct spacing for two pad holes when published by the manufacturer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_pad_hole_to_hole_nm: Option<i64>,
     /// Minimum solder mask dam / sliver width (nm).
     pub min_solder_mask_dam_nm: i64,
     /// Minimum silkscreen stroke width (nm).
@@ -138,6 +140,7 @@ impl FabProfile {
         }
         if let Some(v) = overrides.min_hole_to_hole_mm {
             p.min_hole_to_hole_nm = mm_to_nm(v);
+            p.min_pad_hole_to_hole_nm = None;
         }
         if let Some(v) = overrides.min_solder_mask_dam_mm {
             p.min_solder_mask_dam_nm = mm_to_nm(v);
@@ -196,6 +199,8 @@ impl FabProfile {
     pub fn from_custom(id: String, custom: &CustomFabProfile) -> Self {
         let base = jlcpcb_2l_1oz();
         Self {
+            fab: None,
+            min_pad_hole_to_hole_nm: None,
             display_name: format!("Custom ({id})"),
             id,
             builtin: false,
@@ -278,16 +283,28 @@ pub fn mm_to_nm(mm: f64) -> i64 {
     try_mm_to_nm(mm).expect("validated millimeter dimension must fit in i64 nanometers")
 }
 
-/// Return all 5 versioned built-in 2-layer fabricator profiles in canonical order.
+impl Fab {
+    /// Select the lightest supported outer copper tier that covers this stackup.
+    pub fn matching_profile(self, layers: u8, thickness_nm: i64) -> Option<String> {
+        builtin_fab_profiles()
+            .into_iter()
+            .filter(|p| p.fab == Some(self) && p.applicable_layers.contains(&layers))
+            .filter_map(|p| {
+                let capacity_nm = (p.applicable_copper_oz? * 35_000.0).round() as i64;
+                (capacity_nm >= thickness_nm).then_some((capacity_nm, p.id))
+            })
+            .min()
+            .map(|(_, id)| id)
+    }
+}
+
+/// Built-in profiles in canonical catalog order.
 #[must_use]
 pub fn builtin_fab_profiles() -> Vec<FabProfile> {
-    vec![
-        jlcpcb_2l_1oz(),
-        jlcpcb_2l_2oz(),
-        pcbway_2l_1oz(),
-        oshpark_2l_1oz(),
-        eurocircuits_2l_class6(),
-    ]
+    BUILTIN_FAB_PROFILE_IDS
+        .iter()
+        .map(|id| find_builtin_profile(id).expect("catalog entry"))
+        .collect()
 }
 
 /// Look up a built-in fabricator profile by its exact identifier.
@@ -296,6 +313,7 @@ pub fn find_builtin_profile(id: &str) -> Option<FabProfile> {
     match id {
         "jlcpcb-2l-1oz" => Some(jlcpcb_2l_1oz()),
         "jlcpcb-2l-2oz" => Some(jlcpcb_2l_2oz()),
+        "jlcpcb-4l-1oz" => Some(jlcpcb_4l_1oz()),
         "pcbway-2l-1oz" => Some(pcbway_2l_1oz()),
         "oshpark-2l-1oz" => Some(oshpark_2l_1oz()),
         "eurocircuits-2l-class6" => Some(eurocircuits_2l_class6()),
@@ -303,18 +321,57 @@ pub fn find_builtin_profile(id: &str) -> Option<FabProfile> {
     }
 }
 
-/// Canonical list of all built-in fabricator profile IDs.
-pub const BUILTIN_FAB_PROFILE_IDS: [&str; 5] = [
+pub const BUILTIN_FAB_PROFILE_IDS: [&str; 6] = [
     "jlcpcb-2l-1oz",
     "jlcpcb-2l-2oz",
+    "jlcpcb-4l-1oz",
     "pcbway-2l-1oz",
     "oshpark-2l-1oz",
     "eurocircuits-2l-class6",
 ];
 
+fn jlcpcb_4l_1oz() -> FabProfile {
+    FabProfile {
+        id: "jlcpcb-4l-1oz".into(),
+        fab: Some(Fab::Jlcpcb),
+        display_name: "JLCPCB 4-layer FR-4 (1 oz, green mask, routed edges)".into(),
+        builtin: true,
+        applicable_layers: vec![4],
+        applicable_copper_oz: Some(1.0),
+        source: "JLCPCB rigid PCB capabilities (general features, small vias may cost extra)"
+            .into(),
+        source_url: Some("https://jlcpcb.com/capabilities/Capabilities".into()),
+        spec_revision_date: "2026-12-09".into(),
+        min_trace_width_nm: 90_000,
+        recommended_trace_width_nm: None,
+        min_copper_spacing_nm: 90_000,
+        recommended_copper_spacing_nm: None,
+        min_pth_drill_nm: 150_000,
+        recommended_pth_drill_nm: None,
+        min_npth_drill_nm: 500_000,
+        min_slot_width_nm: 350_000,
+        min_npth_slot_width_nm: 1_000_000,
+        min_pth_annular_ring_nm: 150_000,
+        recommended_pth_annular_ring_nm: Some(200_000),
+        min_via_annular_ring_nm: 50_000,
+        recommended_via_annular_ring_nm: Some(75_000),
+        drill_toolsize_offset_nm: 0,
+        min_copper_to_edge_nm: 200_000,
+        min_hole_to_hole_nm: 200_000,
+        min_pad_hole_to_hole_nm: Some(450_000),
+        min_solder_mask_dam_nm: 100_000,
+        min_silkscreen_stroke_nm: 150_000,
+        min_silkscreen_text_height_nm: 1_000_000,
+        min_silkscreen_to_pad_nm: 150_000,
+        allow_via_in_pad: false,
+    }
+}
+
 fn jlcpcb_2l_1oz() -> FabProfile {
     FabProfile {
         id: "jlcpcb-2l-1oz".to_owned(),
+        fab: Some(Fab::Jlcpcb),
+        min_pad_hole_to_hole_nm: None,
         display_name: "JLCPCB 2-Layer Standard (1 oz)".to_owned(),
         builtin: true,
         applicable_layers: vec![2],
@@ -349,6 +406,8 @@ fn jlcpcb_2l_1oz() -> FabProfile {
 fn jlcpcb_2l_2oz() -> FabProfile {
     FabProfile {
         id: "jlcpcb-2l-2oz".to_owned(),
+        fab: Some(Fab::Jlcpcb),
+        min_pad_hole_to_hole_nm: None,
         display_name: "JLCPCB 2-Layer Standard (2 oz)".to_owned(),
         builtin: true,
         applicable_layers: vec![2],
@@ -383,6 +442,8 @@ fn jlcpcb_2l_2oz() -> FabProfile {
 fn pcbway_2l_1oz() -> FabProfile {
     FabProfile {
         id: "pcbway-2l-1oz".to_owned(),
+        fab: Some(Fab::Pcbway),
+        min_pad_hole_to_hole_nm: None,
         display_name: "PCBWay 2-Layer Standard (1 oz)".to_owned(),
         builtin: true,
         applicable_layers: vec![2],
@@ -417,6 +478,8 @@ fn pcbway_2l_1oz() -> FabProfile {
 fn oshpark_2l_1oz() -> FabProfile {
     FabProfile {
         id: "oshpark-2l-1oz".to_owned(),
+        fab: Some(Fab::Oshpark),
+        min_pad_hole_to_hole_nm: None,
         display_name: "OSH Park 2-Layer Prototype (1 oz)".to_owned(),
         builtin: true,
         applicable_layers: vec![2],
@@ -451,6 +514,8 @@ fn oshpark_2l_1oz() -> FabProfile {
 fn eurocircuits_2l_class6() -> FabProfile {
     FabProfile {
         id: "eurocircuits-2l-class6".to_owned(),
+        fab: Some(Fab::Eurocircuits),
+        min_pad_hole_to_hole_nm: None,
         display_name: "Eurocircuits 2-Layer Pool Class 6 (1 oz)".to_owned(),
         builtin: true,
         applicable_layers: vec![2],

@@ -34,7 +34,8 @@ jobs:
       - uses: tymm0/boardproof/action@v1
         with:
           target: hardware/controller.kicad_pro
-          fab-profile: jlcpcb-2l-1oz
+          fab: jlcpcb
+          silkscreen: standard
           # Explicit opt-in publishing flags (leave false for strict runner-local mode):
           log-findings: true
           write-step-summary: true
@@ -55,7 +56,7 @@ Subsequent commits update the matching comment in place, and matrix jobs checkin
 
 ## Inputs & Outputs
 
-See [action.yml](./action.yml) for the full list of inputs (`target`, `config`, `fab-profile`, `engines`, `variant`, `as-of`, `fail-on`, `version`, `log-findings`, `write-step-summary`, `post-pr-comment`, `upload-sarif`, `upload-html-artifact`, `artifact-name`) and outputs (`status`, `errors`, `warnings`, `waived`, `json-path`, `sarif-path`, `html-path`).
+See [action.yml](./action.yml) for the full list of inputs (`target`, `config`, `fab`, `silkscreen`, `fab-profile`, `engines`, `variant`, `as-of`, `fail-on`, `version`, `log-findings`, `write-step-summary`, `post-pr-comment`, `upload-sarif`, `upload-html-artifact`, `artifact-name`) and outputs (`status`, `errors`, `warnings`, `waived`, `json-path`, `sarif-path`, `html-path`).
 
 ## License
 

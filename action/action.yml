@@ -14,6 +14,14 @@ inputs:
     description: Optional explicit path to boardproof.toml
     required: false
     default: ""
+  fab:
+    description: Manufacturer for automatic layer matching (jlcpcb, pcbway, oshpark, eurocircuits)
+    required: false
+    default: ""
+  silkscreen:
+    description: Silkscreen process (standard or high-precision for JLCPCB)
+    required: false
+    default: ""
   fab-profile:
     description: Optional override fab profile(s), e.g. jlcpcb-2l-1oz
     required: false
@@ -104,6 +112,8 @@ runs:
         BOARDPROOF_BIN: ${{ steps.install.outputs.binary-path }}
         INPUT_TARGET: ${{ inputs.target }}
         INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_FAB: ${{ inputs.fab }}
+        INPUT_SILKSCREEN: ${{ inputs.silkscreen }}
         INPUT_FAB_PROFILE: ${{ inputs.fab-profile }}
         INPUT_ENGINES: ${{ inputs.engines }}
         INPUT_VARIANT: ${{ inputs.variant }}

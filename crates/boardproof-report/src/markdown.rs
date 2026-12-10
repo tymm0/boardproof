@@ -111,6 +111,12 @@ pub fn render_markdown(report: &ReportV1) -> String {
         code_span(&report.project.variant)
     );
     let _ = writeln!(out, "| **Fab Profiles** | {fabs} |");
+    if let Some(process) = &report.project.silkscreen {
+        let _ = writeln!(out, "| **Silkscreen** | {} |", code_span(process));
+    }
+    if let Some(note) = &report.project.fab_note {
+        let _ = writeln!(out, "| **Fabrication settings** | {} |", code_span(note));
+    }
     let _ = writeln!(
         out,
         "| **BoardProof** | {} ({}) |",

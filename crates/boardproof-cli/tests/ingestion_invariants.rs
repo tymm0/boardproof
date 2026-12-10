@@ -22,7 +22,16 @@ fn run(dir: &Path, entry: &str, source: &str, threads: &str) -> Reports {
     command
         .current_dir(dir)
         .env("RAYON_NUM_THREADS", threads)
-        .args(["check", entry, "--color", "never", "--format", "terminal"]);
+        .args([
+            "check",
+            entry,
+            "--fab-profile",
+            "jlcpcb-2l-1oz",
+            "--color",
+            "never",
+            "--format",
+            "terminal",
+        ]);
     let outputs = [
         ("--json-out", "report.json"),
         ("--sarif-out", "report.sarif"),

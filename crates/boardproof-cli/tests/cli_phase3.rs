@@ -116,7 +116,7 @@ fn version_list_rules_explain_fab_profiles_and_schema_subcommands() {
         .unwrap();
     assert_eq!(fabs.status.code(), Some(0));
     let parsed_fabs: serde_json::Value = serde_json::from_slice(&fabs.stdout).unwrap();
-    assert_eq!(parsed_fabs.as_array().unwrap().len(), 5);
+    assert_eq!(parsed_fabs.as_array().unwrap().len(), 6);
 
     // schema (Draft 2020-12 & deterministic)
     let s1 = boardproof_bin().arg("schema").output().unwrap();
@@ -997,4 +997,44 @@ fn ancestor_project_reports_are_checkout_independent() {
             );
         }
     }
+}
+
+#[test]
+fn init_saves_manufacturer_and_check_can_preview_another_process() {
+    let temp = TempDir::new("fab");
+    let board = temp.path().join("board.kicad_pcb");
+    fs::copy(fixture_path("dfm/jlcpcb_4l/board.kicad_pcb"), &board).unwrap();
+    let init = boardproof_bin()
+        .args(["init", "--fab", "jlcpcb", "--silkscreen", "high-precision"])
+        .arg(&board)
+        .output()
+        .unwrap();
+    assert!(init.status.success());
+    let saved = fs::read_to_string(temp.path().join("boardproof.toml")).unwrap();
+    for (args, expected) in [
+        (&[][..], "high-precision"),
+        (&["--silkscreen", "standard"][..], "standard"),
+    ] {
+        let run = boardproof_bin()
+            .args(["check", "--format", "json", "--html-out"])
+            .arg(temp.path().join("report.html"))
+            .args(args)
+            .arg(&board)
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let report: serde_json::Value = serde_json::from_slice(&run.stdout).unwrap();
+        assert_eq!(report["project"]["silkscreen"], expected);
+        assert_eq!(report["project"]["fab_profiles"][0], "jlcpcb-4l-1oz");
+        let html = fs::read_to_string(temp.path().join("report.html")).unwrap();
+        assert!(html.contains(&format!("jlcpcb-4l-1oz · {expected} silkscreen")));
+    }
+    assert_eq!(
+        fs::read_to_string(temp.path().join("boardproof.toml")).unwrap(),
+        saved
+    );
 }

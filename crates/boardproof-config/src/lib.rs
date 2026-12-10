@@ -20,14 +20,13 @@ pub use discover::{
     DiscoveredConfig, discover_config_path, resolve_project_entry, search_dir_for_target,
 };
 pub use profiles::{
-    BUILTIN_FAB_PROFILE_IDS, DEFAULT_FAB_PROFILE, FabProfile, builtin_fab_profiles,
-    find_builtin_profile, mm_to_nm,
+    BUILTIN_FAB_PROFILE_IDS, FabProfile, builtin_fab_profiles, find_builtin_profile, mm_to_nm,
 };
 pub use schema::{
     ALL_ENGINE_IDS, ALL_RULE_IDS, BoardProofConfig, ComponentConfig, CustomFabProfile, DfmConfig,
-    DfmOverrides, DiffPairConfig, FabProfileSelection, NetClassConfig, NetConfig, NetRoleConfig,
-    ProjectConfig, ReturnPathTomlConfig, RuleOverrideConfig, RuleSeveritySetting,
-    SUPPORTED_SCHEMA_VERSION, ThermalConfig, UsbCRole, WaiverRule,
+    DfmOverrides, DiffPairConfig, Fab, FabProfileSelection, NetClassConfig, NetConfig,
+    NetRoleConfig, ProjectConfig, ReturnPathTomlConfig, RuleOverrideConfig, RuleSeveritySetting,
+    SUPPORTED_SCHEMA_VERSION, Silkscreen, ThermalConfig, UsbCRole, WaiverRule,
 };
 pub use validate::{
     ConfigDiagnostic, byte_offset_to_line_col, edit_distance, parse_and_validate_toml,
@@ -150,6 +149,8 @@ impl From<&ReturnPathTomlConfig> for ReturnPathConfig {
 /// CLI override flags merged on top of `boardproof.toml` (highest precedence).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CliOverrides {
+    pub fab: Option<Fab>,
+    pub silkscreen: Option<Silkscreen>,
     /// Override active fabricator profile IDs (`--fab-profile`).
     pub fab_profiles: Option<Vec<String>>,
     /// Force fab-tier DFM rules on mismatched layer counts (`--force-fab-profile`).
@@ -169,6 +170,12 @@ pub struct CliOverrides {
 pub struct EffectiveConfig {
     /// Schema version (`1`).
     pub schema_version: u32,
+    #[serde(default)]
+    pub fab: Option<Fab>,
+    #[serde(default)]
+    pub silkscreen: Silkscreen,
+    #[serde(default)]
+    pub fab_note: Option<String>,
     /// Active fabricator profile IDs evaluated independently by the DFM engine.
     pub fab_profiles: Vec<String>,
     /// Resolved fabricator capability profiles (in exact integer nanometers, with `[dfm.overrides]` applied).
@@ -210,15 +217,16 @@ impl Default for EffectiveConfig {
 }
 
 impl EffectiveConfig {
-    /// Construct the default v1 configuration (`jlcpcb-2l-1oz`, all 4 engines enabled).
+    /// Construct the default v1 configuration (independent checks, all four engines enabled).
     #[must_use]
     pub fn default_v1() -> Self {
-        let default_profile = find_builtin_profile(DEFAULT_FAB_PROFILE)
-            .expect("built-in default fab profile must exist");
         Self {
             schema_version: SUPPORTED_SCHEMA_VERSION,
-            fab_profiles: vec![DEFAULT_FAB_PROFILE.to_owned()],
-            resolved_fab_profiles: vec![default_profile],
+            fab: None,
+            silkscreen: Silkscreen::Standard,
+            fab_note: None,
+            fab_profiles: vec![],
+            resolved_fab_profiles: vec![],
             allow_layer_mismatch: false,
             variant: None,
             ambient_temp_c: 25.0,
@@ -236,11 +244,82 @@ impl EffectiveConfig {
         }
     }
 
-    /// Resolve a validated [`BoardProofConfig`] plus highest-precedence [`CliOverrides`] into [`EffectiveConfig`].
+    /// Resolve without a PCB. Use [`Self::resolve_for_board`] for board verification.
     pub fn resolve(raw: &BoardProofConfig, cli: &CliOverrides) -> Result<Self, ConfigError> {
-        let selected_profile_ids: Vec<String> = match &cli.fab_profiles {
-            Some(ids) => ids.clone(),
-            _ => raw.dfm.fab_profile.as_vec(),
+        Self::resolve_for_board(raw, cli, 0, None)
+    }
+
+    /// Resolve manufacturer profiles after KiCad ingestion. Only explicit outer copper
+    /// thickness participates in matching. Absent stackup data uses the 1 oz tier.
+    pub fn resolve_for_board(
+        raw: &BoardProofConfig,
+        cli: &CliOverrides,
+        layers: u8,
+        outer_nm: Option<i64>,
+    ) -> Result<Self, ConfigError> {
+        let invalid = |msg: &str| ConfigError::InvalidOverride {
+            message: msg.to_owned(),
+            help: None,
+        };
+        if cli.fab.is_some() && cli.fab_profiles.is_some() {
+            return Err(invalid("choose either --fab or --fab-profile"));
+        }
+        let fab = cli
+            .fab
+            .or(raw.dfm.fab)
+            .filter(|_| cli.fab_profiles.is_none());
+        let pinned = cli
+            .fab_profiles
+            .clone()
+            .or_else(|| {
+                raw.dfm
+                    .fab_profile
+                    .as_ref()
+                    .map(FabProfileSelection::as_vec)
+            })
+            .filter(|_| fab.is_none());
+        let silkscreen = cli.silkscreen.unwrap_or(raw.dfm.silkscreen);
+        let mut fab_note = None;
+        let selected_profile_ids = if let Some(ids) = pinned {
+            if ids.is_empty() || ids.iter().any(|id| id.trim().is_empty()) {
+                return Err(invalid(
+                    "fab_profile requires at least one profile and each ID must be nonblank",
+                ));
+            }
+            ids
+        } else if let Some(manufacturer) = fab {
+            if silkscreen == Silkscreen::HighPrecision && manufacturer != Fab::Jlcpcb {
+                return Err(invalid(
+                    "high-precision silkscreen requires a JLCPCB profile",
+                ));
+            }
+            let thickness = outer_nm.unwrap_or(35_000);
+            let matched = manufacturer.matching_profile(layers, thickness);
+            if layers > 0 {
+                if matched.is_none() {
+                    fab_note = Some(format!(
+                        "No matching {} profile for {layers} copper layers and {} µm outer copper. Fabricator checks skipped.",
+                        manufacturer.as_str(),
+                        thickness as f64 / 1000.0
+                    ));
+                } else if outer_nm.is_none() {
+                    fab_note = Some("Assumed 1 oz outer copper for profile selection.".into());
+                }
+            }
+            matched.into_iter().collect()
+        } else {
+            if silkscreen == Silkscreen::HighPrecision {
+                return Err(invalid(
+                    "choose JLCPCB with --fab or [dfm].fab to use high-precision silkscreen",
+                ));
+            }
+            if layers > 0 {
+                fab_note = Some(
+                    "Choose a manufacturer with --fab or [dfm].fab to enable fabricator checks."
+                        .into(),
+                );
+            }
+            vec![]
         };
 
         let mut known_profiles: Vec<&str> = BUILTIN_FAB_PROFILE_IDS.to_vec();
@@ -248,15 +327,6 @@ impl EffectiveConfig {
             known_profiles.push(custom_id.as_str());
         }
 
-        if selected_profile_ids.is_empty()
-            || selected_profile_ids.iter().any(|id| id.trim().is_empty())
-        {
-            return Err(ConfigError::InvalidOverride {
-                message: "fab_profile requires at least one profile and each ID must be nonblank"
-                    .into(),
-                help: None,
-            });
-        }
         let mut resolved_fab_profiles = Vec::with_capacity(selected_profile_ids.len());
         let mut dedup_ids = Vec::with_capacity(selected_profile_ids.len());
         let mut seen = BTreeSet::new();
@@ -265,7 +335,7 @@ impl EffectiveConfig {
             if !seen.insert(trimmed.to_owned()) {
                 continue;
             }
-            let base = if let Some(builtin) = find_builtin_profile(trimmed) {
+            let mut base = if let Some(builtin) = find_builtin_profile(trimmed) {
                 builtin
             } else if let Some(custom) = raw.dfm.custom_profiles.get(trimmed) {
                 FabProfile::from_custom(trimmed.to_owned(), custom)
@@ -278,6 +348,16 @@ impl EffectiveConfig {
                     help,
                 });
             };
+            if silkscreen == Silkscreen::HighPrecision {
+                if base.fab != Some(Fab::Jlcpcb) {
+                    return Err(invalid(
+                        "high-precision silkscreen requires a JLCPCB profile for every selection",
+                    ));
+                }
+                // JLCPCB character-design-specifications, revised 2026-12-08.
+                base.min_silkscreen_stroke_nm = 100_000;
+                base.min_silkscreen_text_height_nm = 800_000;
+            }
             let profile = base.with_overrides(&raw.dfm.overrides);
             if let Some(field) = profile.inverted_recommendation() {
                 return Err(ConfigError::InvalidOverride {
@@ -330,6 +410,9 @@ impl EffectiveConfig {
 
         Ok(Self {
             schema_version: raw.schema_version,
+            fab,
+            fab_note,
+            silkscreen,
             fab_profiles: dedup_ids,
             resolved_fab_profiles,
             allow_layer_mismatch: raw.dfm.allow_layer_mismatch || cli.force_fab_profile,
@@ -497,12 +580,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_v1_uses_jlcpcb_2l_1oz_and_all_engines() {
+    fn default_v1_has_no_fabricator_and_enables_all_engines() {
         let cfg = EffectiveConfig::default_v1();
         assert_eq!(cfg.schema_version, 1);
-        assert_eq!(cfg.fab_profiles, vec!["jlcpcb-2l-1oz"]);
-        assert_eq!(cfg.resolved_fab_profiles.len(), 1);
-        assert_eq!(cfg.resolved_fab_profiles[0].min_trace_width_nm, 127_000);
+        assert!(cfg.fab_profiles.is_empty() && cfg.resolved_fab_profiles.is_empty());
         assert_eq!(cfg.enabled_engines.len(), 4);
     }
 
@@ -691,7 +772,7 @@ expires = "2027-02-30"
     #[test]
     fn builtin_profiles_match_exact_nanometer_specs() {
         let profiles = builtin_fab_profiles();
-        assert_eq!(profiles.len(), 5);
+        assert_eq!(profiles.len(), 6);
 
         let jlc1 = find_builtin_profile("jlcpcb-2l-1oz").unwrap();
         assert_eq!(jlc1.min_trace_width_nm, 127_000);

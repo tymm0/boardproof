@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use boardproof_config::{
-    DEFAULT_FAB_PROFILE, FabProfile, builtin_fab_profiles, export_json_schema_string,
+    Fab, FabProfile, Silkscreen, builtin_fab_profiles, export_json_schema_string,
 };
 use boardproof_kicad::load_target;
 use boardproof_rules::{all_rule_catalog, find_rule_catalog, suggest_rule_id};
@@ -208,7 +208,7 @@ pub fn run_fab_profiles<WOut: Write, WErr: Write>(
     use std::fmt::Write as _;
     let _ = writeln!(
         out,
-        "Built-in Standard 2-Layer Fabricator Capability Profiles (values in mm, Error / Warn):\n"
+        "Built-in Fabricator Capability Profiles (values in mm, Error / Warn):\n"
     );
     let _ = writeln!(
         out,
@@ -232,16 +232,10 @@ pub fn run_fab_profiles<WOut: Write, WErr: Write>(
 
     let _ = writeln!(out, "\nAdditional Limits & Provenance:");
     for p in &profiles {
-        let default_tag = if p.id == DEFAULT_FAB_PROFILE {
-            " (default)"
-        } else {
-            ""
-        };
         let _ = writeln!(
             out,
-            "  - {}{}: NPTH drill >= {} mm, Hole-to-Hole >= {} mm, Mask Dam >= {} mm, Silk stroke/height/pad >= {}/{}/{} mm, VIPPO: {}",
+            "  - {}: NPTH drill >= {} mm, Hole-to-Hole >= {} mm, Mask Dam >= {} mm, Silk stroke/height/pad >= {}/{}/{} mm, VIPPO: {}",
             p.id,
-            default_tag,
             format_mm(p.min_npth_drill_nm),
             format_mm(p.min_hole_to_hole_nm),
             format_mm(p.min_solder_mask_dam_nm),
@@ -259,6 +253,10 @@ pub fn run_fab_profiles<WOut: Write, WErr: Write>(
         );
     }
 
+    let _ = writeln!(
+        out,
+        "\nJLCPCB optional high-precision silkscreen: stroke >= 0.10 mm, height >= 0.8 mm. Select with --silkscreen high-precision.\n    Source: https://jlcpcb.com/blog/character-design-specifications (2026-12-08)"
+    );
     if let Err(err) = stdout.write_all(out.as_bytes()) {
         let _ = writeln!(stderr, "error: failed to write output: {err}");
         return exit_code::as_exit_code(exit_code::IO_OR_PARSE);
@@ -326,9 +324,18 @@ fn toml_string(value: &str) -> String {
 pub fn run_init<WOut: Write, WErr: Write>(
     target: &Path,
     force: bool,
+    fab: Option<Fab>,
+    silkscreen: Silkscreen,
     stdout: &mut WOut,
     stderr: &mut WErr,
 ) -> ExitCode {
+    if silkscreen == Silkscreen::HighPrecision && fab != Some(Fab::Jlcpcb) {
+        let _ = writeln!(
+            stderr,
+            "error: high-precision silkscreen requires --fab jlcpcb"
+        );
+        return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
+    }
     let target_dir = if target.is_dir() {
         target.to_path_buf()
     } else if target.is_file() {
@@ -361,16 +368,12 @@ pub fn run_init<WOut: Write, WErr: Write>(
     let mut detected_power_nets = BTreeSet::new();
     let mut detected_ref_nets = BTreeSet::new();
     let mut detected_hs_nets = BTreeSet::new();
-    let mut copper_layers = 2u8;
 
     if let Ok(graph) = load_target(target) {
         if !graph.metadata.entry.is_empty() && target.is_file() {
             if let Some(file_name) = target.file_name().and_then(|n| n.to_str()) {
                 detected_entry = Some(file_name.to_owned());
             }
-        }
-        if graph.metadata.copper_layers > 0 {
-            copper_layers = graph.metadata.copper_layers;
         }
         use boardproof_kicad::NetRole;
         for (name, net) in &graph.nets {
@@ -433,15 +436,18 @@ pub fn run_init<WOut: Write, WErr: Write>(
     let _ = writeln!(content, "[dfm]");
     let _ = writeln!(
         content,
-        "# Built-in 2-layer profiles: jlcpcb-2l-1oz, jlcpcb-2l-2oz, pcbway-2l-1oz, oshpark-2l-1oz, eurocircuits-2l-class6"
+        "# Manufacturer for automatic layer matching: jlcpcb, pcbway, oshpark, eurocircuits"
     );
-    let _ = writeln!(content, "fab_profile = [\"{DEFAULT_FAB_PROFILE}\"]");
-    if copper_layers > 2 {
-        let _ = writeln!(
-            content,
-            "# Note: detected {copper_layers}-layer board; define [dfm.custom_profiles.*] with applicable_layers = [{copper_layers}] for fab-tier rules."
-        );
+    if let Some(fab) = fab {
+        let _ = writeln!(content, "fab = \"{}\"", fab.as_str());
+    } else {
+        let _ = writeln!(content, "# fab = \"jlcpcb\"");
     }
+    let _ = writeln!(
+        content,
+        "silkscreen = \"{}\" # standard or high-precision (JLCPCB)",
+        silkscreen.as_str()
+    );
     let _ = writeln!(content, "allow_layer_mismatch = false\n");
 
     let _ = writeln!(content, "[thermal]");

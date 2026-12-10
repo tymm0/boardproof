@@ -290,10 +290,11 @@ fn holes(c: &mut Check<'_, '_>) {
         if !c.enabled("DFM-006") {
             continue;
         }
+        let pad_gap = p.min_pad_hole_to_hole_nm.unwrap_or(p.min_hole_to_hole_nm);
         let [lo, hi] = bounds(
             [axis.a, axis.b],
             (r.ceil() as i64)
-                .saturating_add(p.min_hole_to_hole_nm)
+                .saturating_add(p.min_hole_to_hole_nm.max(pad_gap))
                 .saturating_add(5000),
         )
         .unwrap();
@@ -316,7 +317,11 @@ fn holes(c: &mut Check<'_, '_>) {
                 },
                 site,
                 nm,
-                p.min_hole_to_hole_nm,
+                if matches!((f, other), (Feature::Pad(_), Feature::Pad(_))) {
+                    pad_gap
+                } else {
+                    p.min_hole_to_hole_nm
+                },
                 None,
             ) {
                 if nm <= 0.0 {

@@ -40,6 +40,12 @@ export function buildCheckArgs(inputs, outPaths) {
   if (inputs.config) {
     args.push("--config", inputs.config);
   }
+  if (inputs.fab) {
+    args.push("--fab", inputs.fab);
+  }
+  if (inputs.silkscreen) {
+    args.push("--silkscreen", inputs.silkscreen);
+  }
   if (inputs.fabProfile) {
     args.push("--fab-profile", inputs.fabProfile);
   }
@@ -72,6 +78,8 @@ export function runCheck(options = {}) {
   const inputs = {
     target: (env.INPUT_TARGET || ".").trim() || ".",
     config: (env.INPUT_CONFIG || "").trim(),
+    fab: (env.INPUT_FAB || "").trim(),
+    silkscreen: (env.INPUT_SILKSCREEN || "").trim(),
     fabProfile: (env.INPUT_FAB_PROFILE || "").trim(),
     engines: (env.INPUT_ENGINES || "ee,dfm,thm,rp").trim(),
     variant: (env.INPUT_VARIANT || "").trim(),

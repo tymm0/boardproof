@@ -59,11 +59,13 @@ function parseGitHubOutputFile(filePath) {
 // 1. action.yml contract & runner-local defaults
 // ---------------------------------------------------------------------------
 
-test("action.yml declares all 14 spec inputs (all publishing flags default false) and 7 outputs", () => {
+test("action.yml declares all 16 spec inputs (all publishing flags default false) and 7 outputs", () => {
   const yml = fs.readFileSync(ACTION_YML_PATH, "utf8");
   const expectedInputs = [
     "target",
     "config",
+    "fab",
+    "silkscreen",
     "fab-profile",
     "engines",
     "variant",
@@ -550,6 +552,8 @@ test("runCheck enforces strict runner-local privacy by default and opt-in publis
   assert.equal(parseBool("false", true), false);
   assert.throws(() => parseBool("maybe"), /Invalid boolean/);
 
+  const selected = buildCheckArgs({ fab: "jlcpcb", silkscreen: "high-precision" }, {});
+  assert.deepEqual(selected.slice(-4), ["--fab", "jlcpcb", "--silkscreen", "high-precision"]);
   const args = buildCheckArgs(
     {
       target: "board.kicad_pro",
