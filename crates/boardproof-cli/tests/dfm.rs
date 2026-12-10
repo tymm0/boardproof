@@ -78,6 +78,8 @@ fn fabrication_and_assembly_fixtures() {
         ("dfm002_arc_within_5um_threshold", "board", JLC, &[2], 1),
         ("dfm002_arc_within_5um_threshold", "clean", JLC, &[2], 0),
         ("dfm002_zone_boundary", "board", JLC, &[2], 1),
+        ("jlcpcb_4l", "smd_spacing", "jlcpcb-4l-1oz", &[2], 1),
+        ("jlcpcb_4l", "spacing_clean", "jlcpcb-4l-1oz", &[2], 0),
         ("dfm003_round_and_slotted_drills", "board", JLC, &[3], 3),
         ("dfm004_jlcpcb_1oz_pth_0_16mm_fail", "board", JLC, &[4], 2),
         ("dfm004_padstack_fcu_ok_bcu_fail", "board", JLC, &[4], 1),

@@ -17,7 +17,7 @@ import {
 import { installBinary, resolveVersion } from "../scripts/install.mjs";
 import { buildCommentMarker, renderActionMarkdown } from "../scripts/markdown.mjs";
 import { upsertPrComment } from "../scripts/pr-comment.mjs";
-import { buildCheckArgs, parseBool, runCheck } from "../scripts/run.mjs";
+import { buildCheckArgs, defaultArtifactName, parseBool, runCheck } from "../scripts/run.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -61,6 +61,11 @@ function parseGitHubOutputFile(filePath) {
 
 test("action.yml declares all 16 spec inputs (all publishing flags default false) and 7 outputs", () => {
   const yml = fs.readFileSync(ACTION_YML_PATH, "utf8");
+  const versionBlock = yml.slice(yml.indexOf("  version:"), yml.indexOf("  log-findings:"));
+  assert.match(versionBlock, /default: "source"/);
+  assert.doesNotMatch(yml.slice(yml.indexOf("id: install"), yml.indexOf("id: run")), /GITHUB_TOKEN/);
+  assert.match(yml, /^        name: \$\{\{ steps.run.outputs.artifact-name \}\}/m);
+  assert.match(yml, /^        INPUT_ARTIFACT_NAME: \$\{\{ steps.run.outputs.artifact-name \}\}/m);
   const expectedInputs = [
     "target",
     "config",
@@ -163,6 +168,35 @@ test("resolveVersion resolves manifest aliases and blocks path traversal tags", 
 // 3. Binary install: download, SHA-256 verification, cache hit, tamper reject
 // ---------------------------------------------------------------------------
 
+test("release mirrors receive no GitHub credentials, even over HTTPS", async (t) => {
+  const target = resolveTarget(process.platform, process.arch);
+  const tmp = makeTempDir("bp-mirror-");
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, { headers }) => {
+    requests.push({ url, headers: new Headers(headers) });
+    return new Response("", { status: 404 });
+  });
+  try {
+    const pins = { sha256: "a".repeat(64), binary_sha256: "b".repeat(64) };
+    await assert.rejects(installBinary({
+      env: {
+        INPUT_VERSION: "v1.0.0",
+        RUNNER_TOOL_CACHE: tmp,
+        GITHUB_TOKEN: "secret",
+        BOARDPROOF_RELEASE_BASE_URL: "https://mirror.example",
+      },
+      manifest: { releases: { "v1.0.0": { [target.triple]: pins } } },
+    }), /HTTP 404/);
+    assert.equal(requests.length, 2);
+    for (const { url, headers } of requests) {
+      assert.equal(new URL(url).origin, "https://mirror.example");
+      assert.equal(headers.has("authorization"), false);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("installBinary verifies SHA-256 over HTTP, caches in RUNNER_TOOL_CACHE, and rejects tampering", async () => {
   const tmp = makeTempDir("bp-install-");
   const target = resolveTarget(process.platform, process.arch);
@@ -200,6 +234,7 @@ test("installBinary verifies SHA-256 over HTTP, caches in RUNNER_TOOL_CACHE, and
 
   const archiveBytes = fs.readFileSync(archivePath);
   const goodSha = computeFileSha256(archivePath);
+  const binarySha = computeFileSha256(dummyExe);
   let serveTampered = false;
   let downloads = 0;
 
@@ -237,7 +272,7 @@ test("installBinary verifies SHA-256 over HTTP, caches in RUNNER_TOOL_CACHE, and
       aliases: { v1: version },
       releases: {
         [version]: {
-          [target.triple]: { asset, sha256: goodSha },
+          [target.triple]: { asset, sha256: goodSha, binary_sha256: binarySha },
         },
       },
     };
@@ -250,6 +285,16 @@ test("installBinary verifies SHA-256 over HTTP, caches in RUNNER_TOOL_CACHE, and
       BOARDPROOF_RELEASE_BASE_URL: baseUrl,
     };
 
+    const withPins = (pins) => ({
+      aliases: manifest.aliases,
+      releases: { [version]: { [target.triple]: pins } },
+    });
+    for (const pins of [undefined, { sha256: goodSha }, { binary_sha256: binarySha },
+      { sha256: "invalid", binary_sha256: binarySha }]) {
+      await assert.rejects(installBinary({ env, manifest: withPins(pins) }), /Missing pinned/);
+    }
+    assert.equal(downloads, 0);
+
     // 1. Tampered archive MUST be rejected before extraction/caching.
     serveTampered = true;
     await assert.rejects(
@@ -260,23 +305,19 @@ test("installBinary verifies SHA-256 over HTTP, caches in RUNNER_TOOL_CACHE, and
 
     // 2. Pinned manifest mismatch MUST be rejected.
     serveTampered = false;
-    const badManifest = {
-      aliases: { v1: version },
-      releases: {
-        [version]: {
-          [target.triple]: { asset, sha256: "0".repeat(64) },
-        },
-      },
-    };
+    const badManifest = withPins({ sha256: "0".repeat(64), binary_sha256: binarySha });
     await assert.rejects(
       () => installBinary({ env, manifest: badManifest }),
       /does not match Action pinned manifest/,
     );
+    const wrongBinary = withPins({ sha256: goodSha, binary_sha256: "0".repeat(64) });
+    await assert.rejects(installBinary({ env, manifest: wrongBinary }), /checksum mismatch/);
 
     // 3. Valid download succeeds and populates cache.
     const first = await installBinary({ env, manifest });
     assert.equal(first.cached, false);
     assert.equal(first.version, version);
+    assert.equal(first.verifiedSha256, binarySha);
     assert.equal(fs.existsSync(first.binaryPath), true);
     const downloadsAfterFirst = downloads;
 
@@ -284,6 +325,12 @@ test("installBinary verifies SHA-256 over HTTP, caches in RUNNER_TOOL_CACHE, and
     const second = await installBinary({ env, manifest });
     assert.equal(second.cached, true);
     assert.equal(second.binaryPath, first.binaryPath);
+    await assert.rejects(installBinary({ env, manifest: withPins({}) }), /Missing pinned/);
+    await assert.rejects(installBinary({ env, manifest: wrongBinary }), /checksum mismatch/);
+    fs.writeFileSync(first.binaryPath, "replaced after verification");
+    fs.writeFileSync(path.join(path.dirname(first.binaryPath), ".verified.sha256"),
+      computeFileSha256(first.binaryPath));
+    await assert.rejects(installBinary({ env, manifest }), /checksum mismatch/);
     assert.equal(downloads, downloadsAfterFirst);
   } finally {
     server.close();
@@ -364,6 +411,7 @@ test("renderActionMarkdown emits variant marker, top-25 + <details>, waivers, an
   assert.ok(md.includes("QFN thermal vias approved by fab"));
   assert.ok(md.includes("[boardproof-report](https://github.com/example/repo/actions/runs/1/artifacts/2)"));
   assert.ok(md.includes("Engineering screening aid disclaimer."));
+  assert.doesNotMatch(md, /\*\*PASS\*\*/); // Older reports lack engine coverage.
   assert.ok(md.includes("&#124; pipe &lt;tag&gt; &#96;code&#96;"));
 
   // Stress-test GitHub 65 KB ceiling with 1,200 verbose findings.
@@ -491,6 +539,20 @@ test("upsertPrComment updates same (target, variant) in place and isolates disti
     assert.equal(skipped.skipped, true);
     assert.equal(requests.length, 0);
 
+    for (const pr of [
+      { head: { repo: { full_name: "contributor/hw" } } },
+      { user: { login: "dependabot[bot]" } },
+    ]) {
+      fs.writeFileSync(eventPath, JSON.stringify({ pull_request: { number: 42, ...pr } }));
+      const result = await upsertPrComment({ env: { ...baseEnv, GITHUB_TOKEN: "" } });
+      assert.equal(result.skipped, true);
+      assert.match(result.reason, /read-only/);
+      assert.equal(requests.length, 0);
+    }
+    fs.writeFileSync(eventPath, JSON.stringify({
+      pull_request: { number: 42, head: { repo: { full_name: "acme/hw" } } },
+    }));
+
     // 2. First run for `default` creates comment #100.
     const r1 = await upsertPrComment({
       env: {
@@ -539,6 +601,88 @@ test("upsertPrComment updates same (target, variant) in place and isolates disti
 // ---------------------------------------------------------------------------
 // 6. End-to-end run.mjs execution against real compiled `boardproof` binary
 // ---------------------------------------------------------------------------
+
+test("matrix artifact names distinguish variants, paths and sanitized labels", () => {
+  const name = defaultArtifactName("hardware/main.kicad_pro", "A:B");
+  assert.equal(name, defaultArtifactName(".\\hardware\\main.kicad_pro", "A:B"));
+  assert.match(name, /^boardproof-report-main\.kicad_pro-A-B-[a-f0-9]{12}$/);
+  assert.notEqual(name, defaultArtifactName("hardware/main.kicad_pro", "A/B"));
+  assert.notEqual(name, defaultArtifactName("other/main.kicad_pro", "A:B"));
+});
+
+test("variant jobs use each resolved artifact name in both outputs and summaries", (t) => {
+  const bin = locateBoardproofBin();
+  if (!bin) return t.skip("Build boardproof to run CLI integration tests");
+  const tmp = makeTempDir("bp-variants-");
+  const target = "tests/fixtures/compat/kicad10_variants_dnp_board/main.kicad_pro";
+  try {
+    const names = new Set();
+    for (const variant of ["default", "Prototype"]) {
+      const env = {
+        RUNNER_TEMP: tmp,
+        GITHUB_OUTPUT: path.join(tmp, variant + ".txt"),
+        GITHUB_STEP_SUMMARY: path.join(tmp, variant + ".md"),
+        GITHUB_SERVER_URL: "https://github.com",
+        GITHUB_REPOSITORY: "acme/hw",
+        GITHUB_RUN_ID: "123",
+        INPUT_TARGET: target,
+        INPUT_VARIANT: variant,
+        INPUT_FAIL_ON: "none",
+        INPUT_WRITE_STEP_SUMMARY: "true",
+        INPUT_UPLOAD_HTML_ARTIFACT: "true",
+      };
+      const result = runCheck({ binaryPath: bin, cwd: REPO_ROOT, env });
+      assert.equal(result.exitCode, 0);
+      const name = parseGitHubOutputFile(env.GITHUB_OUTPUT)["artifact-name"];
+      assert.equal(name, defaultArtifactName(target, variant));
+      assert.ok(fs.readFileSync(env.GITHUB_STEP_SUMMARY, "utf8").includes(name));
+      names.add(name);
+    }
+    assert.equal(names.size, 2);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("runCheck reports checkout paths and distinguishes disabled, skipped and partial engines", (t) => {
+  const bin = locateBoardproofBin();
+  if (!bin) return t.skip("Build boardproof to run CLI integration tests");
+  const tmp = makeTempDir("bp-coverage-");
+  try {
+    const run = (target, engines) => {
+      const result = runCheck({
+        binaryPath: bin,
+        cwd: path.join(REPO_ROOT, "tests"),
+        env: {
+          GITHUB_WORKSPACE: REPO_ROOT,
+          RUNNER_TEMP: tmp,
+          INPUT_TARGET: target,
+          INPUT_ENGINES: engines,
+          INPUT_FAIL_ON: "none",
+        },
+      });
+      assert.equal(result.exitCode, 0);
+      const report = JSON.parse(fs.readFileSync(result.outPaths.jsonPath, "utf8"));
+      const sarif = JSON.parse(fs.readFileSync(result.outPaths.sarifPath, "utf8"));
+      return { report, sarif, md: renderActionMarkdown(report) };
+    };
+    const file = "fixtures/ee/ee003_pd_controller_cc_short/main.kicad_sch";
+    const sch = run(file, "ee");
+    assert.equal(sch.report.project.entry, "tests/" + file);
+    assert.equal(sch.sarif.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri,
+      "tests/" + file);
+    assert.match(sch.md, /Semantic EE .*\(PARTIAL\)/);
+    assert.match(sch.md, /Multi-Fab DFM .*\*\*DISABLED\*\*/);
+    assert.doesNotMatch(sch.md, /\*\*PASS\*\*/);
+
+    const pcb = run("fixtures/dfm/jlcpcb_4l/board.kicad_pcb", "dfm,rp");
+    assert.match(pcb.md, /Multi-Fab DFM .*\*\*PARTIAL\*\*/);
+    assert.match(pcb.md, /2L Return Path .*\*\*SKIPPED\*\*/);
+    assert.match(pcb.md, /Thermal .*\*\*DISABLED\*\*/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
 
 test("runCheck enforces strict runner-local privacy by default and opt-in publishing when enabled", (t) => {
   const bin = locateBoardproofBin();
@@ -649,6 +793,9 @@ test("runCheck enforces strict runner-local privacy by default and opt-in publis
     assert.ok(fs.existsSync(outputs["html-path"]));
     const sarif = JSON.parse(fs.readFileSync(outputs["sarif-path"], "utf8"));
     assert.equal(sarif.version, "2.1.0");
+    assert.equal(sarif.runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri,
+      "tests/fixtures/rp/rp002_long_slot_detour/board.kicad_pcb");
+    assert.equal(outputs["artifact-name"], defaultArtifactName(failingFixture, outputs["resolved-variant"]));
     const html = fs.readFileSync(outputs["html-path"], "utf8");
     assert.ok(html.includes('<svg id="bp-svg"'));
 
@@ -664,6 +811,11 @@ test("runCheck enforces strict runner-local privacy by default and opt-in publis
         RUNNER_TEMP: tmp,
         GITHUB_OUTPUT: ghOutOpt,
         GITHUB_STEP_SUMMARY: ghSumOpt,
+        GITHUB_SERVER_URL: "https://github.com",
+        GITHUB_REPOSITORY: "acme/hw",
+        GITHUB_RUN_ID: "123",
+        INPUT_UPLOAD_HTML_ARTIFACT: "true",
+        INPUT_ARTIFACT_NAME: "custom-report",
         INPUT_TARGET: failingFixture,
         INPUT_ENGINES: "rp",
         INPUT_FAIL_ON: "error",
@@ -673,6 +825,8 @@ test("runCheck enforces strict runner-local privacy by default and opt-in publis
     });
     assert.equal(optRes.exitCode, 1);
     const summaryMd = fs.readFileSync(ghSumOpt, "utf8");
+    assert.equal(parseGitHubOutputFile(ghOutOpt)["artifact-name"], "custom-report");
+    assert.ok(summaryMd.includes("custom-report"));
     assert.ok(summaryMd.includes("<!-- boardproof-ci-report:"));
     assert.ok(summaryMd.includes("RP-002"));
     assert.ok(optRes.stdoutLines.join("\n").includes("RP-002"));
@@ -704,6 +858,8 @@ test("runCheck enforces strict runner-local privacy by default and opt-in publis
     assert.equal(passRes.exitCode, 0);
     assert.equal(passRes.status, "pass");
     assert.equal(passRes.errors, 0);
+    const clean = JSON.parse(fs.readFileSync(passRes.outPaths.jsonPath, "utf8"));
+    assert.match(renderActionMarkdown(clean), /2L Return Path .*\*\*PASS\*\*/);
 
     // D. Missing target returns exit code 3 cleanly.
     const ghOutMissing = path.join(tmp, "out-missing.txt");

@@ -1,11 +1,21 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { writeGitHubOutput } from "./install.mjs";
-import { renderActionMarkdown } from "./markdown.mjs";
+import { normalizeMarkerToken, renderActionMarkdown } from "./markdown.mjs";
+
+export function defaultArtifactName(target, variant) {
+  const entry = normalizeMarkerToken(target, ".");
+  const label = entry === "." ? "project" : path.posix.basename(entry);
+  const slug = (s) => s.replace(/[^a-zA-Z0-9._-]+/g, "-").slice(0, 60);
+  // Retain identity when paths share a basename or sanitization merges two labels.
+  const hash = createHash("sha256").update(JSON.stringify([entry, variant])).digest("hex");
+  return `boardproof-report-${slug(label)}-${slug(variant)}-${hash.slice(0, 12)}`;
+}
 
 export function parseBool(raw, defaultValue = false) {
   if (raw === undefined || raw === null || String(raw).trim() === "") {
@@ -37,6 +47,9 @@ export function buildCheckArgs(inputs, outPaths) {
     outPaths.htmlPath,
   ];
 
+  if (inputs.reportRoot) {
+    args.push("--report-root", inputs.reportRoot);
+  }
   if (inputs.config) {
     args.push("--config", inputs.config);
   }
@@ -77,6 +90,7 @@ export function runCheck(options = {}) {
 
   const inputs = {
     target: (env.INPUT_TARGET || ".").trim() || ".",
+    reportRoot: env.GITHUB_WORKSPACE || ".",
     config: (env.INPUT_CONFIG || "").trim(),
     fab: (env.INPUT_FAB || "").trim(),
     silkscreen: (env.INPUT_SILKSCREEN || "").trim(),
@@ -89,7 +103,7 @@ export function runCheck(options = {}) {
     writeStepSummary: parseBool(env.INPUT_WRITE_STEP_SUMMARY, false),
     postPrComment: parseBool(env.INPUT_POST_PR_COMMENT, false),
     uploadHtmlArtifact: parseBool(env.INPUT_UPLOAD_HTML_ARTIFACT, false),
-    artifactName: (env.INPUT_ARTIFACT_NAME || "boardproof-report").trim() || "boardproof-report",
+    artifactName: (env.INPUT_ARTIFACT_NAME || "").trim(),
   };
 
   const tempBase = (env.RUNNER_TEMP || "").trim() || os.tmpdir();
@@ -143,6 +157,7 @@ export function runCheck(options = {}) {
   const warnings = Number(summary.warnings || 0);
   const waived = Number(summary.waived || 0);
   const resolvedVariant = report.project?.variant || inputs.variant || "default";
+  const artifactName = inputs.artifactName || defaultArtifactName(inputs.target, resolvedVariant);
 
   // Strict runner-local logging: when log-findings is false, emit ONLY concise counts.
   const summaryLine = `BoardProof: ${status.toUpperCase()} (${errors} errors, ${warnings} warnings, ${waived} waived)`;
@@ -173,7 +188,7 @@ export function runCheck(options = {}) {
     const md = renderActionMarkdown(report, {
       target: inputs.target,
       variant: resolvedVariant,
-      artifactName: inputs.uploadHtmlArtifact ? inputs.artifactName : "",
+      artifactName: inputs.uploadHtmlArtifact ? artifactName : "",
       runUrl,
     });
     fs.appendFileSync(summaryPath, md, "utf8");
@@ -188,6 +203,7 @@ export function runCheck(options = {}) {
     "sarif-path": outPaths.sarifPath,
     "html-path": outPaths.htmlPath,
     "resolved-variant": resolvedVariant,
+    "artifact-name": artifactName,
     "exit-code": exitCode,
   });
 

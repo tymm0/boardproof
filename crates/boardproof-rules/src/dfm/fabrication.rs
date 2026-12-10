@@ -41,6 +41,7 @@ pub(super) fn spacing(
             p.recommended_copper_spacing_nm
                 .unwrap_or(0)
                 .max(p.min_copper_spacing_nm)
+                .max(p.min_smd_pad_spacing_nm.unwrap_or(0))
         })
         .max()
     else {
@@ -131,11 +132,14 @@ pub(super) fn spacing(
             if (a.net.is_some() && a.net == b.net) || tied.contains(&(i, j)) {
                 continue;
             }
-            if let (Feature::Pad(p), Feature::Pad(q)) = (a.feature, b.feature) {
+            let smd_pair = if let (Feature::Pad(p), Feature::Pad(q)) = (a.feature, b.feature) {
                 if declared.contains(&(p.min(q), p.max(q))) {
                     continue;
                 }
-            }
+                ctx.graph.pads[p].kind == "smd" && ctx.graph.pads[q].kind == "smd"
+            } else {
+                false
+            };
             let Some(sb) = copper(ctx.graph, b) else {
                 continue;
             };
@@ -154,7 +158,11 @@ pub(super) fn spacing(
                     "copper_spacing",
                     site,
                     gap.nm,
-                    p.min_copper_spacing_nm,
+                    if smd_pair {
+                        p.min_smd_pad_spacing_nm.unwrap_or(p.min_copper_spacing_nm)
+                    } else {
+                        p.min_copper_spacing_nm
+                    },
                     p.recommended_copper_spacing_nm,
                 ) {
                     overlay(d, gap)

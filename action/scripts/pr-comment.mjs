@@ -4,15 +4,6 @@ import { pathToFileURL } from "node:url";
 
 import { buildCommentMarker, renderActionMarkdown } from "./markdown.mjs";
 
-function parsePrNumber(eventPath) {
-  if (!eventPath || !fs.existsSync(eventPath)) {
-    return null;
-  }
-  const payload = JSON.parse(fs.readFileSync(eventPath, "utf8"));
-  const num = payload?.pull_request?.number ?? payload?.number;
-  return Number.isInteger(num) && num > 0 ? num : null;
-}
-
 async function githubRequest(url, options) {
   const res = await fetch(url, options);
   if (!res.ok) {
@@ -57,9 +48,27 @@ export async function upsertPrComment(options = {}) {
     return { skipped: true, reason: `event_name=${eventName || "(empty)"}` };
   }
 
-  const prNumber = options.prNumber ?? parsePrNumber(env.GITHUB_EVENT_PATH);
-  if (!prNumber) {
+  const eventPath = env.GITHUB_EVENT_PATH;
+  const payload = eventPath && fs.existsSync(eventPath)
+    ? JSON.parse(fs.readFileSync(eventPath, "utf8"))
+    : {};
+  const pr = payload.pull_request;
+  const prNumber = options.prNumber ?? pr?.number ?? payload.number;
+  if (!Number.isInteger(prNumber) || prNumber <= 0) {
     return { skipped: true, reason: "no pull_request number in event payload" };
+  }
+
+  const repo = (env.GITHUB_REPOSITORY || "").trim();
+  const head = pr?.head?.repo;
+  const baseName = pr?.base?.repo?.full_name || repo;
+  const fromFork = head?.full_name
+    ? head.full_name.toLowerCase() !== baseName.toLowerCase()
+    : head?.fork || head === null;
+  if (eventName === "pull_request" && fromFork) {
+    return { skipped: true, reason: "read-only fork pull request" };
+  }
+  if (env.GITHUB_ACTOR === "dependabot[bot]" || pr?.user?.login === "dependabot[bot]") {
+    return { skipped: true, reason: "read-only Dependabot pull request" };
   }
 
   const token = (env.GITHUB_TOKEN || "").trim();
@@ -67,7 +76,6 @@ export async function upsertPrComment(options = {}) {
     throw new Error("GITHUB_TOKEN is required when post-pr-comment is enabled");
   }
 
-  const repo = (env.GITHUB_REPOSITORY || "").trim();
   if (!repo || !repo.includes("/")) {
     throw new Error(`Invalid GITHUB_REPOSITORY: "${repo}"`);
   }

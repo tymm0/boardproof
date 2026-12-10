@@ -6,7 +6,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   archiveFileName,
-  computeFileSha256,
   parseSha256Sums,
   resolveTarget,
   verifyFileSha256,
@@ -25,21 +24,18 @@ export function loadReleaseManifest(manifestPath = DEFAULT_MANIFEST_PATH) {
  * validate tag syntax to prevent URL/path traversal.
  */
 export function resolveVersion(requested, manifest) {
-  const raw = (requested || "v1").trim();
+  const raw = (requested || "").trim();
   const aliased = manifest?.aliases?.[raw] || raw;
   if (!/^v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/.test(aliased)) {
     throw new Error(
-      `Invalid BoardProof release version "${requested}" (resolved: "${aliased}"). Expected a pinned tag such as "v1" or "v1.0.0".`,
+      `Invalid BoardProof release version "${requested}". Use "source" or a tag pinned in the Action manifest.`,
     );
   }
   return aliased;
 }
 
-async function fetchBuffer(url, token) {
+async function fetchBuffer(url) {
   const headers = { "User-Agent": "boardproof-github-action" };
-  if (token && url.startsWith("https://")) {
-    headers.Authorization = `Bearer ${token}`;
-  }
   const res = await fetch(url, { headers, redirect: "follow" });
   if (!res.ok) {
     throw new Error(`Failed to download ${url}: HTTP ${res.status} ${res.statusText}`);
@@ -144,7 +140,6 @@ function findBinaryRecursive(rootDir, exeName) {
  */
 export async function installBinary(options = {}) {
   const env = options.env || process.env;
-  const manifest = options.manifest || loadReleaseManifest(options.manifestPath);
 
   // Explicit prebuilt binary override (used by local E2E workflows and air-gapped runners).
   const overridePath = (env.BOARDPROOF_BINARY_PATH || "").trim();
@@ -160,21 +155,43 @@ export async function installBinary(options = {}) {
     env.RUNNER_OS || process.platform,
     env.RUNNER_ARCH || process.arch,
   );
-  const version = resolveVersion(env.INPUT_VERSION || "v1", manifest);
+  const requested = (env.INPUT_VERSION || "").trim() || "source";
+  if (requested === "source") {
+    // Build from the Action revision, independent of the consumer's checkout.
+    const root = path.resolve(__dirname, "../..");
+    const targetDir = path.join(root, "target");
+    const build = spawnSync(
+      "cargo",
+      ["build", "--locked", "--release", "--bin", "boardproof", "--target-dir", targetDir],
+      { cwd: root, stdio: "inherit" },
+    );
+    const binaryPath = path.join(targetDir, "release", target.exe);
+    if (build.status !== 0 || !fs.existsSync(binaryPath)) {
+      throw new Error(`BoardProof source build failed. ${build.error || "See Cargo output above."}`);
+    }
+    return { binaryPath, cached: false, version: "source", verifiedSha256: null };
+  }
+
+  const manifest = options.manifest || loadReleaseManifest(options.manifestPath);
+  const version = resolveVersion(requested, manifest);
+  const pins = manifest.releases?.[version]?.[target.triple];
+  const validDigest = (value) => typeof value === "string" && /^[a-f0-9]{64}$/i.test(value);
+  if (!validDigest(pins?.sha256) || !validDigest(pins?.binary_sha256)) {
+    throw new Error(
+      `Missing pinned archive or binary SHA-256 for ${version} (${target.triple}). ` +
+      "Use version: source or an Action revision with release pins.",
+    );
+  }
   const cacheRoot =
     (env.RUNNER_TOOL_CACHE || "").trim() || path.join(os.tmpdir(), "boardproof-tool-cache");
   const cacheDir = path.join(cacheRoot, "boardproof", version, target.triple);
   const cachedBin = path.join(cacheDir, target.exe);
-  const verifiedMarker = path.join(cacheDir, ".verified.sha256");
-
-  if (fs.existsSync(cachedBin) && fs.existsSync(verifiedMarker)) {
-    const recordedHash = fs.readFileSync(verifiedMarker, "utf8").trim();
-    verifyFileSha256(cachedBin, recordedHash, cachedBin);
+  if (fs.existsSync(cachedBin)) {
     return {
       binaryPath: cachedBin,
       cached: true,
       version,
-      verifiedSha256: recordedHash,
+      verifiedSha256: verifyFileSha256(cachedBin, pins.binary_sha256),
     };
   }
 
@@ -186,15 +203,14 @@ export async function installBinary(options = {}) {
   const asset = archiveFileName(version, target);
   const archiveUrl = `${baseUrl}/${asset}`;
   const sumsUrl = `${baseUrl}/SHA256SUMS.txt`;
-  const token = (env.GITHUB_TOKEN || "").trim();
 
   const tempRoot = fs.mkdtempSync(
     path.join((env.RUNNER_TEMP || "").trim() || os.tmpdir(), "boardproof-dl-"),
   );
   try {
     const [sumsBuf, archiveBuf] = await Promise.all([
-      fetchBuffer(sumsUrl, token),
-      fetchBuffer(archiveUrl, token),
+      fetchBuffer(sumsUrl),
+      fetchBuffer(archiveUrl),
     ]);
     const sums = parseSha256Sums(sumsBuf.toString("utf8"));
     const releaseExpected = sums.get(asset);
@@ -202,10 +218,8 @@ export async function installBinary(options = {}) {
       throw new Error(`SHA256SUMS.txt does not contain an entry for ${asset}`);
     }
 
-    // If the Action's pinned manifest includes a checksum for this version/target,
-    // require an exact match against the pinned digest as well.
-    const pinnedExpected = manifest?.releases?.[version]?.[target.triple]?.sha256;
-    if (pinnedExpected && pinnedExpected.toLowerCase() !== releaseExpected.toLowerCase()) {
+    const pinnedExpected = pins.sha256.toLowerCase();
+    if (pinnedExpected !== releaseExpected) {
       throw new Error(
         `Release SHA256SUMS.txt digest for ${asset} (${releaseExpected}) does not match Action pinned manifest (${pinnedExpected})`,
       );
@@ -213,7 +227,7 @@ export async function installBinary(options = {}) {
 
     const archivePath = path.join(tempRoot, asset);
     fs.writeFileSync(archivePath, archiveBuf);
-    verifyFileSha256(archivePath, pinnedExpected || releaseExpected, asset);
+    verifyFileSha256(archivePath, pinnedExpected, asset);
 
     const extractDir = path.join(tempRoot, "extracted");
     extractArchiveSafely(archivePath, extractDir, target.ext);
@@ -223,18 +237,28 @@ export async function installBinary(options = {}) {
     }
 
     fs.mkdirSync(cacheDir, { recursive: true });
-    fs.copyFileSync(extractedBin, cachedBin);
-    if (target.ext !== "zip") {
-      fs.chmodSync(cachedBin, 0o755);
+    // Stage on the cache volume so concurrent readers only see complete binaries.
+    const stage = fs.mkdtempSync(path.join(cacheDir, "install-"));
+    try {
+      const stagedBin = path.join(stage, target.exe);
+      fs.copyFileSync(extractedBin, stagedBin);
+      verifyFileSha256(stagedBin, pins.binary_sha256);
+      if (target.ext !== "zip") fs.chmodSync(stagedBin, 0o755);
+      try {
+        fs.renameSync(stagedBin, cachedBin);
+      } catch (err) {
+        // Windows may deny replacement of a running binary installed by another job.
+        if (!fs.existsSync(cachedBin)) throw err;
+      }
+    } finally {
+      fs.rmSync(stage, { recursive: true, force: true });
     }
-    const binHash = computeFileSha256(cachedBin);
-    fs.writeFileSync(verifiedMarker, `${binHash}\n`, "utf8");
 
     return {
       binaryPath: cachedBin,
       cached: false,
       version,
-      verifiedSha256: binHash,
+      verifiedSha256: verifyFileSha256(cachedBin, pins.binary_sha256),
     };
   } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
@@ -263,9 +287,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
         "binary-path": res.binaryPath,
         "resolved-version": res.version,
       });
-      console.log(
-        `BoardProof binary ready (${res.version}, ${res.cached ? "cached" : "verified download"})`,
-      );
+      console.log(`BoardProof binary ready (${res.version})`);
     })
     .catch((err) => {
       console.error(`BoardProof install failed: ${err.message}`);

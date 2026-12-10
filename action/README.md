@@ -4,7 +4,8 @@ Local-first, deterministic KiCad 8/9/10 PCB & schematic verification directly on
 
 ## Security & Privacy Model
 
-- **100% Runner-Local Execution:** Downloads a SHA-256-verified prebuilt `boardproof` binary into `RUNNER_TOOL_CACHE` and verifies your KiCad project completely offline on the runner. No design files are ever sent to any external service.
+- **Runner-local verification.** The default `version: source` builds the CLI from the selected Action revision with stable Rust and `cargo build --locked --release`. Cargo may download build dependencies. BoardProof checks your design offline.
+- **Release verification.** This revision ships with an empty release manifest. For a prebuilt release, select an Action revision that pins both the archive and executable SHA-256 digests for your runner. The installer checks each cache hit against the executable pin. For an offline runner, set `BOARDPROOF_BINARY_PATH` to a trusted, compatible local binary.
 - **Runner-Local Default Mode:** All publishing inputs (`log-findings`, `write-step-summary`, `post-pr-comment`, `upload-sarif`, `upload-html-artifact`) default to `false`. By default, nothing is posted to Pull Requests, `$GITHUB_STEP_SUMMARY` stays empty, no artifacts or SARIF are uploaded, and run logs print only concise pass/fail counts while full reports remain on the runner filesystem at `json-path`, `sarif-path`, and `html-path`.
 
 ## Example Workflow
@@ -30,9 +31,11 @@ jobs:
   boardproof:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: tymm0/boardproof/action@v1
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: tymm0/boardproof/action@main
         with:
+          version: source
           target: hardware/controller.kicad_pro
           fab: jlcpcb
           silkscreen: standard
@@ -44,7 +47,13 @@ jobs:
           upload-sarif: true
 ```
 
-## Multi-Variant PR Comments
+For reproducible builds, replace `@main` with a reviewed commit SHA. The Action uses the checkout root for report paths, including projects with a nested `boardproof.toml`.
+
+## Matrix jobs and PR comments
+
+The default artifact name includes the target, resolved variant and a short hash. Set a unique `artifact-name` per job when running the same target and variant across additional matrix dimensions.
+
+For `pull_request` events from forks and for Dependabot PRs, the Action skips commenting so a read-only token can still run verification. The summary shows disabled, skipped and partially evaluated engines alongside the finding counts.
 
 When `post-pr-comment: true` is enabled, each comment embeds a variant-scoped marker:
 

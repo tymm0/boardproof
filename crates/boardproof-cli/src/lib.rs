@@ -149,6 +149,10 @@ pub struct CheckArgs {
     #[arg(short = 'c', long = "config", value_name = "PATH")]
     pub config: Option<PathBuf>,
 
+    /// Base directory for paths in reports, such as the repository root in CI.
+    #[arg(long, value_name = "DIR")]
+    pub report_root: Option<PathBuf>,
+
     /// Manufacturer for layer matching (jlcpcb, pcbway, oshpark, eurocircuits).
     #[arg(long, conflicts_with = "fab_profile")]
     pub fab: Option<Fab>,
@@ -634,14 +638,23 @@ fn run_check<WOut: Write, WErr: Write>(
         }
     };
     // Keep actual input paths through the output-identity checks above.
-    let report_root = loaded_cfg
-        .source
-        .path()
-        .map(|p| {
-            p.parent()
-                .filter(|dir| !dir.as_os_str().is_empty())
-                .unwrap_or(Path::new("."))
-        })
+    if let Some(root) = args.report_root.as_ref().filter(|root| !root.is_dir()) {
+        let _ = writeln!(
+            stderr,
+            "error: --report-root must be a directory: {}",
+            root.display()
+        );
+        return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
+    }
+    let config_dir = loaded_cfg.source.path().map(|p| {
+        p.parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."))
+    });
+    let report_root = args
+        .report_root
+        .as_deref()
+        .or(config_dir)
         .unwrap_or_else(|| {
             if effective_target.is_absolute() {
                 if effective_target.is_dir() {
@@ -814,6 +827,7 @@ fn run_check<WOut: Write, WErr: Write>(
                 .insert(id.into(), "no applicable fab profile".into());
         }
     }
+    project.record_engine_coverage(&executed_descriptors);
     let report = build_report_v1(project, diagnostics, args.fail_on.into());
     let board_stats = BoardStats::from_graph(&graph);
     let copper_oz = infer_copper_oz_label(&graph);

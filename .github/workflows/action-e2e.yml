@@ -38,25 +38,18 @@ jobs:
       - name: Build local boardproof binary for E2E verification
         id: build
         shell: bash
-        run: |
-          cargo build --bin boardproof --locked
-          BIN="${PWD}/target/debug/boardproof"
-          if [ "${RUNNER_OS}" = "Windows" ]; then
-            BIN="${PWD}/target/debug/boardproof.exe"
-          fi
-          echo "bin=${BIN}" >> "${GITHUB_OUTPUT}"
+        run: node action/scripts/install.mjs
 
       - name: Run Action unit & HTTP upsert/checksum integration tests
         shell: bash
         env:
-          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.binary-path }}
         run: node --test action/tests/action.test.mjs
 
       - name: Test ./action on passing fixture (runner-local defaults)
         id: pass_check
         uses: ./action
         env:
-          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
           BOARDPROOF_STEP_SUMMARY_FILE: ${{ runner.temp }}/pass-summary.md
         with:
           target: tests/fixtures/rp/rp001_external_fillet_not_stale/fillet.kicad_pro
@@ -88,7 +81,7 @@ jobs:
         continue-on-error: true
         uses: ./action
         env:
-          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.binary-path }}
           BOARDPROOF_STEP_SUMMARY_FILE: ${{ runner.temp }}/private-summary.md
         with:
           target: tests/fixtures/rp/rp002_long_slot_detour/board.kicad_pcb
@@ -127,7 +120,7 @@ jobs:
         continue-on-error: true
         uses: ./action
         env:
-          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.binary-path }}
           BOARDPROOF_STEP_SUMMARY_FILE: ${{ runner.temp }}/publish-summary.md
         with:
           target: tests/fixtures/rp/rp002_long_slot_detour/board.kicad_pcb
@@ -164,7 +157,7 @@ jobs:
         continue-on-error: true
         uses: ./action
         env:
-          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.binary-path }}
           BOARDPROOF_STEP_SUMMARY_FILE: ${{ runner.temp }}/variants-summary.md
         with:
           target: tests/fixtures/compat/kicad10_variants_dnp_board/main.kicad_pro
@@ -177,7 +170,7 @@ jobs:
         continue-on-error: true
         uses: ./action
         env:
-          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.bin }}
+          BOARDPROOF_BINARY_PATH: ${{ steps.build.outputs.binary-path }}
           BOARDPROOF_STEP_SUMMARY_FILE: ${{ runner.temp }}/variants-summary.md
         with:
           target: tests/fixtures/compat/kicad10_variants_dnp_board/main.kicad_pro

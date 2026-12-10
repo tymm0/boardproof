@@ -12,7 +12,7 @@ pub mod terminal;
 use std::collections::BTreeMap;
 
 use boardproof_ir::{DesignGraph, ProjectMetadata};
-use boardproof_rules::{Diagnostic, Severity, sort_diagnostics};
+use boardproof_rules::{Diagnostic, RuleDescriptor, Severity, find_rule_catalog, sort_diagnostics};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -104,6 +104,16 @@ impl Default for ToolInfo {
     }
 }
 
+/// Coverage of the enabled analysis rules, independent of diagnostic counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EngineCoverage {
+    Disabled,
+    Skipped,
+    Partial,
+    Executed,
+}
+
 /// Project metadata block serialized inside `boardproof.report.v1`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectSummary {
@@ -138,9 +148,36 @@ pub struct ProjectSummary {
     pub return_path_skip_reason: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub skipped_rules: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub engine_coverage: BTreeMap<String, EngineCoverage>,
 }
 
 impl ProjectSummary {
+    /// Call after recording rules skipped for missing inputs or unsupported profiles.
+    pub fn record_engine_coverage(&mut self, enabled: &[RuleDescriptor]) {
+        for engine in CORE_ENGINE_IDS {
+            let mut executed = false;
+            let mut skipped = false;
+            for rule in enabled.iter().filter(|rule| rule.engine == engine) {
+                if find_rule_catalog(rule.id).is_some_and(|entry| entry.is_meta()) {
+                    continue;
+                }
+                if self.skipped_rules.contains_key(rule.id) {
+                    skipped = true;
+                } else {
+                    executed = true;
+                }
+            }
+            let coverage = match (executed, skipped) {
+                (false, false) => EngineCoverage::Disabled,
+                (false, true) => EngineCoverage::Skipped,
+                (true, true) => EngineCoverage::Partial,
+                (true, false) => EngineCoverage::Executed,
+            };
+            self.engine_coverage.insert(engine.into(), coverage);
+        }
+    }
+
     /// Human-readable selection and coverage for report headers.
     pub fn fabrication_summary(&self) -> String {
         let mut parts = self.fab_profiles.clone();
@@ -172,6 +209,7 @@ impl ProjectSummary {
             zone_fills_cached_unverified: meta.zone_fills_cached_unverified,
             zone_fill_states: meta.zone_fill_states.clone(),
             skipped_rules: BTreeMap::new(),
+            engine_coverage: BTreeMap::new(),
             return_path_skip_reason: (meta.copper_layers > 2).then(|| {
                 format!(
                     "Two-layer return-path analysis skipped on a {}-copper-layer board.",

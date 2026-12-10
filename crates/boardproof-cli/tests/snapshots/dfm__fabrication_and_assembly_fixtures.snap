@@ -626,5 +626,24 @@ expression: summaries
       [],
       []
     ]
-  ]
+  ],
+  "jlcpcb_4l/smd_spacing": [
+    [
+      "DFM-002",
+      "copper_spacing",
+      "error",
+      "F.Cu",
+      "jlcpcb-4l-1oz",
+      0.12,
+      0.15,
+      [
+        "U1"
+      ],
+      [
+        "A",
+        "B"
+      ]
+    ]
+  ],
+  "jlcpcb_4l/spacing_clean": []
 }

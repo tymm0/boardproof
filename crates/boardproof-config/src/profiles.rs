@@ -37,6 +37,9 @@ pub struct FabProfile {
 
     /// Minimum copper-to-copper spacing (error threshold, nm).
     pub min_copper_spacing_nm: i64,
+    /// Minimum spacing between two different-net SMD pads, when specified separately.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_smd_pad_spacing_nm: Option<i64>,
     /// Optional recommended copper-to-copper spacing (warning threshold, nm).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recommended_copper_spacing_nm: Option<i64>,
@@ -101,6 +104,7 @@ impl FabProfile {
         }
         if let Some(v) = overrides.min_copper_spacing_mm {
             p.min_copper_spacing_nm = mm_to_nm(v);
+            p.min_smd_pad_spacing_nm = None;
         }
         if let Some(v) = overrides.recommended_copper_spacing_mm {
             p.recommended_copper_spacing_nm = Some(mm_to_nm(v));
@@ -223,6 +227,7 @@ impl FabProfile {
             min_trace_width_nm: mm_to_nm(custom.min_trace_width_mm),
             recommended_trace_width_nm: custom.recommended_trace_width_mm.map(mm_to_nm),
             min_copper_spacing_nm: mm_to_nm(custom.min_copper_spacing_mm),
+            min_smd_pad_spacing_nm: None,
             recommended_copper_spacing_nm: custom.recommended_copper_spacing_mm.map(mm_to_nm),
             min_pth_drill_nm: mm_to_nm(custom.min_pth_drill_mm),
             recommended_pth_drill_nm: custom.recommended_pth_drill_mm.map(mm_to_nm),
@@ -345,6 +350,7 @@ fn jlcpcb_4l_1oz() -> FabProfile {
         min_trace_width_nm: 90_000,
         recommended_trace_width_nm: None,
         min_copper_spacing_nm: 90_000,
+        min_smd_pad_spacing_nm: Some(150_000),
         recommended_copper_spacing_nm: None,
         min_pth_drill_nm: 150_000,
         recommended_pth_drill_nm: None,
@@ -382,6 +388,7 @@ fn jlcpcb_2l_1oz() -> FabProfile {
         min_trace_width_nm: 127_000,
         recommended_trace_width_nm: None,
         min_copper_spacing_nm: 127_000,
+        min_smd_pad_spacing_nm: None,
         recommended_copper_spacing_nm: None,
         min_pth_drill_nm: 300_000,
         recommended_pth_drill_nm: None,
@@ -418,6 +425,7 @@ fn jlcpcb_2l_2oz() -> FabProfile {
         min_trace_width_nm: 160_000,
         recommended_trace_width_nm: None,
         min_copper_spacing_nm: 160_000,
+        min_smd_pad_spacing_nm: None,
         recommended_copper_spacing_nm: None,
         min_pth_drill_nm: 300_000,
         recommended_pth_drill_nm: None,
@@ -454,6 +462,7 @@ fn pcbway_2l_1oz() -> FabProfile {
         min_trace_width_nm: 100_000,
         recommended_trace_width_nm: Some(152_000),
         min_copper_spacing_nm: 100_000,
+        min_smd_pad_spacing_nm: None,
         recommended_copper_spacing_nm: Some(152_000),
         min_pth_drill_nm: 200_000,
         recommended_pth_drill_nm: Some(300_000),
@@ -490,6 +499,7 @@ fn oshpark_2l_1oz() -> FabProfile {
         min_trace_width_nm: 152_400,
         recommended_trace_width_nm: None,
         min_copper_spacing_nm: 152_400,
+        min_smd_pad_spacing_nm: None,
         recommended_copper_spacing_nm: None,
         min_pth_drill_nm: 254_000,
         recommended_pth_drill_nm: None,
@@ -526,6 +536,7 @@ fn eurocircuits_2l_class6() -> FabProfile {
         min_trace_width_nm: 125_000,
         recommended_trace_width_nm: Some(150_000),
         min_copper_spacing_nm: 125_000,
+        min_smd_pad_spacing_nm: None,
         recommended_copper_spacing_nm: Some(150_000),
         min_pth_drill_nm: 250_000,
         recommended_pth_drill_nm: None,

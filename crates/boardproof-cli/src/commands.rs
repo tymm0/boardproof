@@ -244,6 +244,13 @@ pub fn run_fab_profiles<WOut: Write, WErr: Write>(
             format_mm(p.min_silkscreen_to_pad_nm),
             p.allow_via_in_pad
         );
+        if let Some(gap) = p.min_smd_pad_spacing_nm {
+            let _ = writeln!(
+                out,
+                "    Different-net SMD pad spacing >= {} mm",
+                format_mm(gap)
+            );
+        }
         let _ = writeln!(
             out,
             "    Source: {} (rev. {}) {}",

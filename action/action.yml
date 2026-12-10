@@ -43,9 +43,9 @@ inputs:
     required: false
     default: "error"
   version:
-    description: Pinned boardproof binary release version (e.g. v1.0.0 or major tag v1)
+    description: Build from this Action revision (source) or use a release pinned in its manifest
     required: false
-    default: "v1"
+    default: "source"
   log-findings:
     description: "Opt-in: print full terminal findings (refs, nets, coordinates) to the Actions run log"
     required: false
@@ -67,9 +67,9 @@ inputs:
     required: false
     default: "false"
   artifact-name:
-    description: Workflow artifact name for the HTML/SVG & JSON reports
+    description: Optional artifact name override (defaults to a name scoped to target and variant)
     required: false
-    default: "boardproof-report"
+    default: ""
 
 outputs:
   status:
@@ -97,12 +97,11 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Install verified BoardProof binary
+    - name: Install BoardProof
       id: install
       shell: bash
       env:
         INPUT_VERSION: ${{ inputs.version }}
-        GITHUB_TOKEN: ${{ github.token }}
       run: node "${GITHUB_ACTION_PATH}/scripts/install.mjs"
 
     - name: Run BoardProof verification
@@ -131,7 +130,7 @@ runs:
       if: ${{ inputs.upload-html-artifact == 'true' && (steps.run.outputs.exit-code == '0' || steps.run.outputs.exit-code == '1') }}
       uses: actions/upload-artifact@v4
       with:
-        name: ${{ inputs.artifact-name }}
+        name: ${{ steps.run.outputs.artifact-name }}
         path: |
           ${{ steps.run.outputs.html-path }}
           ${{ steps.run.outputs.json-path }}
@@ -139,7 +138,7 @@ runs:
 
     - name: Upload SARIF to GitHub Code Scanning
       if: ${{ inputs.upload-sarif == 'true' && (steps.run.outputs.exit-code == '0' || steps.run.outputs.exit-code == '1') }}
-      uses: github/codeql-action/upload-sarif@v3
+      uses: github/codeql-action/upload-sarif@v4
       with:
         sarif_file: ${{ steps.run.outputs.sarif-path }}
 
@@ -154,7 +153,7 @@ runs:
         INPUT_TARGET: ${{ inputs.target }}
         INPUT_VARIANT: ${{ inputs.variant }}
         INPUT_UPLOAD_HTML_ARTIFACT: ${{ inputs.upload-html-artifact }}
-        INPUT_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        INPUT_ARTIFACT_NAME: ${{ steps.run.outputs.artifact-name }}
       run: node "${GITHUB_ACTION_PATH}/scripts/pr-comment.mjs"
 
     - name: Enforce verification exit code

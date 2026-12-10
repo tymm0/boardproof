@@ -168,12 +168,15 @@ export function renderActionMarkdown(report, options = {}) {
   );
   for (const eng of orderedEngines) {
     const counts = byEngine[eng] || { errors: 0, warnings: 0, info: 0 };
-    const status =
-      counts.errors > 0
-        ? "FAIL"
-        : counts.warnings > 0
-          ? "WARN"
-          : "PASS";
+    const coverage = project.engine_coverage?.[eng];
+    let status = "—";
+    if (counts.errors > 0) status = "FAIL";
+    else if (counts.warnings > 0) status = "WARN";
+    else if (coverage === "executed") status = "PASS";
+    if (["disabled", "skipped", "partial"].includes(coverage)) {
+      const label = coverage.toUpperCase();
+      status = status === "—" ? label : `${status} (${label})`;
+    }
     lines.push(
       `| ${engineLabel(eng)} | ${counts.errors} | ${counts.warnings} | ${counts.info} | **${status}** |`,
     );
