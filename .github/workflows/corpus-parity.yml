@@ -7,11 +7,6 @@ on:
     # Run nightly at 05:17 UTC
     - cron: "17 5 * * *"
   workflow_dispatch:
-    inputs:
-      require_release:
-        description: Require complete production review and per-rule evidence
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -50,14 +45,10 @@ jobs:
             --markdown-out corpus-summary.md
 
       - name: Check labels, independent width audit and seeded defects
-        env:
-          REQUIRE_RELEASE: ${{ inputs.require_release }}
         run: |
-          flags=()
-          if [[ "$REQUIRE_RELEASE" == true ]]; then flags+=(--require-release); fi
           python3 tests/corpus/accuracy.py --bin target/release/boardproof \
             --cache "$RUNNER_TEMP/boardproof-snapshots" --reports "$RUNNER_TEMP/boardproof-reports" \
-            --aggregate-only --out accuracy.json "${flags[@]}"
+            --require-release --aggregate-only --out accuracy.json
 
       - name: Publish corpus summary to workflow summary
         if: always()

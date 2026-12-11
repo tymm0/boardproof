@@ -402,7 +402,9 @@ fn expanded_text(raw: &str, variables: &BTreeMap<String, String>, span: Span) ->
 }
 
 fn expanded_label(raw: &str, variables: &BTreeMap<String, String>, span: Span) -> Result<String> {
-    Ok(net_text(&expanded_text(raw, variables, span)?))
+    Ok(crate::syntax::net_text(&expanded_text(
+        raw, variables, span,
+    )?))
 }
 
 fn sheet_property(n: Node<'_, '_>, name: &str, vars: &BTreeMap<String, String>) -> Result<String> {
@@ -426,14 +428,6 @@ fn sheet_file(
         .join(sheet_property(n, "Sheetfile", vars)?))
 }
 
-fn net_text(raw: &str) -> String {
-    raw.replace("{slash}", "/")
-        .replace("{backslash}", "\\")
-        .replace("{colon}", ":")
-        .replace("{space}", " ")
-        .replace("{lbrace}", "{")
-        .replace("{rbrace}", "}")
-}
 // KiCad qualifies a blank local label with the sheet path and this sentinel.
 // Keep the raw name for connectivity and for non-label paths such as sheet names.
 fn scoped_label(sheet_name: &str, label: &str) -> String {

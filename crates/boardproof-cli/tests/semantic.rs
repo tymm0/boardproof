@@ -1196,3 +1196,13 @@ fn pour_routes_require_a_continuous_seam_and_at_least_one_spoke() {
         );
     }
 }
+
+#[test]
+fn cc_termination_uses_nominal_value_with_attached_tolerance() {
+    for (value, expected) in [("5.1K(1%)", 0), ("1K(1%)", 1)] {
+        let report = design_case("ee003_usbc_independent_cc", 3, "", |sch, _| {
+            *sch = sch.replace("5.1k", value);
+        });
+        assert_eq!(report["diagnostics"].as_array().unwrap().len(), expected);
+    }
+}

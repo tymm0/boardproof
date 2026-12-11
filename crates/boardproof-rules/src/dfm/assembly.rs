@@ -94,7 +94,10 @@ fn mask_dams(c: &mut Check<'_, '_>, index: &MaskIndex, tied_pads: &BTreeSet<(usi
                 .filter(|&j| j > i)
             {
                 let q = &g.pads[j];
-                if (p.net.is_some() && p.net == q.net) || tied_pads.contains(&(i, j)) {
+                if (p.net.is_some() && p.net == q.net)
+                    || same_terminal(p, q)
+                    || tied_pads.contains(&(i, j))
+                {
                     continue;
                 }
                 let Some(gap) = mask_shape(p, side).gap(&mask_shape(q, side), limit) else {

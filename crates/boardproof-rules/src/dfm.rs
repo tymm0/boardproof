@@ -344,3 +344,9 @@ impl VerificationEngine for DfmEngine {
         out
     }
 }
+
+// KiCad footprints can build one terminal out of several superimposed
+// lands. A missing net alone never joins unrelated pads.
+fn same_terminal(p: &boardproof_ir::Pad, q: &boardproof_ir::Pad) -> bool {
+    p.footprint == q.footprint && !p.number.is_empty() && p.number == q.number && p.net == q.net
+}

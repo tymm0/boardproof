@@ -47,6 +47,39 @@ class Snapshots(TemporaryTest):
             with self.assertRaises(ValueError):
                 pins.load_manifest(clone, full=body == first)
 
+    def test_production_cases_are_bound_to_board_and_readme(self):
+        rows, _ = pins.load_manifest()
+        path = pins.MANIFEST.with_name("labels.json")
+        evidence = accuracy.load_evidence(path, rows)
+        self.assertEqual(len(evidence["production"]), 25)
+        self.assertTrue(all(any(case["repository"] == name for case in evidence["cases"])
+                            for name in evidence["production"]))
+        labels = json.loads(path.read_bytes())
+        review = json.loads(path.with_name("review_cohort.json").read_bytes())
+        target = self.root / "labels.json"
+        cohort = self.root / "review_cohort.json"
+        cohort.write_text(json.dumps(review))
+        name = next(iter(labels["production"]))
+        proof = labels["production"][name]
+        for field in ("revision", "entry", "sha256", "readme_sha256", "readme_line"):
+            original = proof[field]
+            proof[field] = 0 if field == "readme_line" else "incorrect"
+            target.write_text(json.dumps(labels))
+            with self.assertRaisesRegex(ValueError, "stale"):
+                accuracy.load_evidence(target, rows)
+            proof[field] = original
+
+        target.write_text(json.dumps(labels))
+        cases = next(iter(review["boards"][name].values()))
+        cases[next(iter(cases))] = "invalid"
+        cohort.write_text(json.dumps(review))
+        with self.assertRaisesRegex(ValueError, "invalid production case"):
+            accuracy.load_evidence(target, rows)
+        del review["boards"][name]
+        cohort.write_text(json.dumps(review))
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            accuracy.load_evidence(target, rows)
+
     def test_apache_license_matches_published_text(self):
         # https://www.apache.org/licenses/LICENSE-2.0.txt
         license_file = pins.MANIFEST.parents[2] / "LICENSE"
@@ -268,6 +301,22 @@ class Audit(TemporaryTest):
         self.labels["cases"].pop()
         self.assertIn("1 unreviewed production findings", self.score()["blockers"])
 
+    def test_production_summary_distinguishes_findings_from_defects(self):
+        self.labels["production"]["host"] = {"reviewer": "review", "evidence": "build"}
+        self.label(1, severity="error")
+        self.label(2)
+        self.label(3, "clean")
+        self.labels["cases"][0]["fingerprints"].extend(self.labels["cases"].pop(1)["fingerprints"])
+        self.assertEqual(self.score()["production_summary"],
+                         dict(boards=1, findings=3, unreviewed=0, tp=1, fp=1, tn=0, fn=0))
+        self.assertEqual(self.score()["production"]["error"]["tp"], 1)
+        for finding in self.reports["host"]["diagnostics"]:
+            finding["severity"] = "info"
+        result = self.score()
+        self.assertEqual(result["production_summary"],
+                         dict(boards=1, findings=0, unreviewed=0, tp=0, fp=0, tn=1, fn=1))
+        self.assertIn("DFM-001 recall below threshold", result["blockers"])
+
     def test_recall_threshold_depends_on_confidence(self):
         for i in range(7):
             self.label(i)
@@ -285,8 +334,11 @@ class Audit(TemporaryTest):
         self.assertEqual(accuracy.width_audit(pcb, report)["fn"], [uid])
         report["project"]["fab_profiles"] = ["jlcpcb-4l-1oz"]
         self.assertEqual(accuracy.width_audit(pcb, report)["fn"], [])
-        lines = ['\t(gr_text "X"', '\t\t(layer "F.SilkS")', '\t\t(size 1 0.8)', '\t)']
+        lines = ['\t(gr_text "X"', '\t\t(layer "F.SilkS")', '\t\t(size 0.8 1)', '\t)']
         finding = dict(subtype="text_height", metrics=dict(layer="F.SilkS", measured_mm=.8, limit_mm=1))
         self.assertTrue(accuracy.silk_evidence(lines, 1, finding))
+        lines[2] = '\t\t(size 1 0.8)'
+        self.assertFalse(accuracy.silk_evidence(lines, 1, finding))
+        lines[2] = '\t\t(size 0.8 1)'
         lines.insert(2, "\t\t(hide yes)")
         self.assertFalse(accuracy.silk_evidence(lines, 1, finding))

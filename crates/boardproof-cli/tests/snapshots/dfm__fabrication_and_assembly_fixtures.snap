@@ -65,6 +65,22 @@ expression: summaries
     ]
   ],
   "dfm002_arc_within_5um_threshold/clean": [],
+  "dfm002_artwork/gap": [
+    [
+      "DFM-002",
+      "copper_spacing",
+      "error",
+      "F.Cu",
+      "jlcpcb-2l-1oz",
+      0.003528,
+      0.127,
+      [
+        "AE1"
+      ],
+      []
+    ]
+  ],
+  "dfm002_artwork/joined": [],
   "dfm002_pcbway_warn_and_nettie/board": [
     [
       "DFM-002",
@@ -462,6 +478,35 @@ expression: summaries
       ]
     ]
   ],
+  "dfm007_mask_dams/distinct_terminals": [
+    [
+      "DFM-002",
+      "copper_spacing",
+      "error",
+      "F.Cu",
+      "jlcpcb-2l-1oz",
+      0.06,
+      0.127,
+      [
+        "J1"
+      ],
+      []
+    ],
+    [
+      "DFM-007",
+      "mask_dam",
+      "warning",
+      "F.Mask",
+      "jlcpcb-2l-1oz",
+      0.06,
+      0.1,
+      [
+        "J1"
+      ],
+      []
+    ]
+  ],
+  "dfm007_mask_dams/same_terminal": [],
   "dfm008_silkscreen/board": [
     [
       "DFM-008",

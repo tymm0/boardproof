@@ -1,7 +1,258 @@
 {
   "schema": 1,
   "manifest_sha256": "73b9c049af055edd70fcc17b6dbb7f16c870271eb58442675330511d994d5687",
-  "production": {},
+  "production": {
+    "APrymas/Capacitance-Frequency-Meter": {
+      "revision": "aadcdcb34a7ead229a3f81b926125d4e7ec415d8",
+      "entry": "hardware/KiCad 9.0/Miernik_płytka.kicad_pro",
+      "sha256": "ccf46fc6ec48d3f9efd5475f65c804c5b3effdc4f33f5af4656cb57ef4853d9a",
+      "readme": "README.md",
+      "readme_sha256": "a0bd51d4db21f52240690ad0879fb986bf061a6fecb9ce739e980f19e7db415a",
+      "readme_line": 285,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "Custom meter assembly photos accompany the Miernik design. The board is the meter project under hardware/KiCad 9.0."
+    },
+    "Blaze-Pascal/EKA-PiF-MIFA": {
+      "revision": "06b2926c94d0f25d2a4ccb460808a3ad01394e52",
+      "entry": "KiCad/AntTest.kicad_pro",
+      "sha256": "dc9e47b0959c410e0895499726a8b0bb3efc1d067b1be3ad50636d5306b312fe",
+      "readme": "README.md",
+      "readme_sha256": "11e36464be13c08370aeb11b58311bdd91f54c2673238a1264d9dad71e9da3e3",
+      "readme_line": 12,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The AntTest two-layer antenna prototype was manufactured and measured on a VNA. The feed gap is also discussed in the build notes."
+    },
+    "christrotter/shift-register-spi-breakout-pcb": {
+      "revision": "543dd90f1a7e95949d31d4c137593244efef5a07",
+      "entry": "shift-register-breakout-pcb.kicad_pro",
+      "sha256": "8a1d3b096011d786062ab46de19b9e8c447b23fae640bddc95c9826510b337b6",
+      "readme": "README.md",
+      "readme_sha256": "60d84a4e390d4688548226ff46b68547232a6fd1588596e15695930c9dfe1bf2",
+      "readme_line": 2,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "Author reports the SPI shift-register breakout working in the keyboard test setup."
+    },
+    "EPSILON0-dev/RP2040-Breakout-Board": {
+      "revision": "41f79c094de0aa41f793149ba0a23ab9ead1d70a",
+      "entry": "RP2040.kicad_pro",
+      "sha256": "29efd137ae0da05665b406f17cba48ed38180af1d695f25b6e62a4b19209a913",
+      "readme": "README.md",
+      "readme_sha256": "fc0fa8c626132ac79b837ed6cae55eb484da88ab8260bcb5d8d56e4937569a72",
+      "readme_line": 26,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The RP2040 breakout is reported fully functional. See also the test description at line 66."
+    },
+    "GuitarML/GuitarPedalPCBs": {
+      "revision": "e2fa7e1e22f4939215cfbb1d5a3df2a66068275e",
+      "entry": "TS_Rat_Combo_1590bb/jack_pedal.kicad_pro",
+      "sha256": "34e2965596d9a88ab91cda3ea871851e4e615bf97becdfafcbe9e1152ce71474",
+      "readme": "README.md",
+      "readme_sha256": "1af1dfe2c6125e996c0fdab91d17c0871abcbd3920800a500ccddd7ef4df387c",
+      "readme_line": 16,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The TS/Rat combo in the 1590BB directory is identified at line 9 with its own demo at line 11. The author reports testing these designs at OSHPark."
+    },
+    "ucandevices/UsbServoController": {
+      "revision": "382eebbbf1d6891d55d51399ef901d547cb87e90",
+      "entry": "PCB/usbservocontroller/usbservocontroller.kicad_pro",
+      "sha256": "c35cabfcb61e7febebcd95267949dfdd6d309dc95696ba1d4bb7efab2d073607",
+      "readme": "README.md",
+      "readme_sha256": "d7a7fd112621ea02f750efac5f57ee570592f8f659ec37b22eb96131f1d59a55",
+      "readme_line": 28,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "USB servo controller first-board hardware self-test passed 58 checks. This does not establish full servo loading."
+    },
+    "KabukiFlux/jammanator-pi": {
+      "revision": "eb255ef7f721f010dc8bf5f18f9b4d2f332142de",
+      "entry": "kicad/jamma_raspi.kicad_pro",
+      "sha256": "8e1524920ca2c519085b1bb4043e6e253ddd4266eac9bf9d58c5c54e2201c6a4",
+      "readme": "README.md",
+      "readme_sha256": "857d028aecd08ffd0e10741f8bb64be602a6fb7b65c33c2d2e2ef6787125c6f9",
+      "readme_line": 16,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The JAMMA Raspberry Pi adapter was tested during live events. The supplied layout identifies rev 1.01."
+    },
+    "karimf1/rover-panel-pcb": {
+      "revision": "a490f61c8799ceeffdd381ed55eea2ac40007e7d",
+      "entry": "hw/rover-panel-supervisor.kicad_pro",
+      "sha256": "fbaf9015b92724ec77117e4e755e6032bf8229c156080529839ec32aaa280c61",
+      "readme": "README.md",
+      "readme_sha256": "3edeb546eab2ab2a4cc21233fa8cc8d0ad136d77afdae19b518efd3c44b4f1ed",
+      "readme_line": 218,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The author identifies the rover panel supervisor and reports PCBWay fabrication. The design is marked rev A."
+    },
+    "nithinmathewjoji/Schrodinger-Clock-PCB-Watch-": {
+      "revision": "af106ab6ee9e37c93b48bd7fb0791977e0c89e4b",
+      "entry": "KiCAD-Files/pcb watch.kicad_pro",
+      "sha256": "41bc07978a53c3c4b05d35173310d142f59ba7a0c51900aad6d4abb703caedd7",
+      "readme": "README.md",
+      "readme_sha256": "643d48f8bd22029debefc44e6f18a5c1a3046c31b2b07c86114b393e86b35687",
+      "readme_line": 98,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The watch project credits fabrication of the custom watch PCB. The layout identifies the V1 watch."
+    },
+    "peteryazdi/Ultrasound-Imaging-System": {
+      "revision": "4450590e7da674adf7062181046ff9b4343c547f",
+      "entry": "rev0/PCB/rev0_Tx_Circuit.kicad_pro",
+      "sha256": "e32f4aa9690c2bd03606a4ebe8952d29d29a45624e582eee2c9e57088b6bbda4",
+      "readme": "README.md",
+      "readme_sha256": "0f92c23a509c98336e3d89646318a2c17e5d0a127638c29a987f8c35b08321cd",
+      "readme_line": 16,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The Rev 0 two-channel transmit board is explicitly identified as built and tested in water. The pin selects rev0/PCB."
+    },
+    "rspolyak/desk-dashboard-hw": {
+      "revision": "ac9215c901c108fe3ef9a0adf32f3f1deeae7aab",
+      "entry": "desk_dashboard.kicad_pro",
+      "sha256": "2084930d4cda220960af4afdae140b6d68528f1a24f02fdef998516dcdc2b3fb",
+      "readme": "README.md",
+      "readme_sha256": "af7d63f46255b6e9d18a618987df94eeaa99c0631ec0d1cfab1be035693b4bbf",
+      "readme_line": 12,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The desk dashboard board is reported tested. The PCB carries revision B."
+    },
+    "Rufilla/LuckFox-Core3506-Carrier": {
+      "revision": "4ee8e5eeee8fb1a358938ae20f48981fb4edc498",
+      "entry": "luckfox_core3506_adapter.kicad_pro",
+      "sha256": "e4d0526d8a8e666916ed8ee6b610b10e916710bb726fb55d57077f0d51513c01",
+      "readme": "README.md",
+      "readme_sha256": "425bd36292b78de367dbdbc2584b6758bd7b9dca7a213797adf891ade223cf8d",
+      "readme_line": 12,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "Rev A carrier matches the reported prototype bring-up, including rework and known faults. The evidence does not imply fault-free operation."
+    },
+    "siddhipatel911/memory-game-pcb": {
+      "revision": "0484afbbd9dc901f3f81c86c57b85be82a109d4f",
+      "entry": "memory_game/hardware/kicad/memory_game.kicad_pro",
+      "sha256": "3fe30bdc85636fd11d1f3bf1f334ab9dba2749054ef06d16ccdf0c34e6c37adc",
+      "readme": "README.md",
+      "readme_sha256": "4403d36ea4a6cabb87498e2b916a7240979939e918a2b7a000f8a69ddb684245",
+      "readme_line": 49,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The memory game build identifies a two-layer KiCad 10 PCB made by PCBWay."
+    },
+    "valletw/esp-atx-power": {
+      "revision": "aa33f61b839b2c357b7aa94e3c55a752e198a9f3",
+      "entry": "kicad/esp-atx-power.kicad_pro",
+      "sha256": "dd75d7b5156bb48e7a53b2c73fed23ba13e9a2b645dbb2a9726570b3b70bd90a",
+      "readme": "README.md",
+      "readme_sha256": "0aa2e7fc914be3bdb62a567e60f0441c999ed057ae06f4d073842741d1213f66",
+      "readme_line": 10,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The board photo is versioned 2.0.0, matching the ATX board title. Line 66 identifies JLCPCB."
+    },
+    "trailcurrentoss/TrailCurrentTapper": {
+      "revision": "6d712082b826e7bce6c6c9ef913df5203d8183e4",
+      "entry": "EDA/trailcurrent-tapper.kicad_pro",
+      "sha256": "f553957ce922dcf6603376eef9488b8c494dbd74f8300f83640f18aa657d2569",
+      "readme": "README.md",
+      "readme_sha256": "f2eedfe54ff1b22d987b2f1289769d792124619a00f5610a02d3523fd8e8bd3d",
+      "readme_line": 3,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The project links an assembled Tapper board image for the design under EDA."
+    },
+    "valletw/esp-ev-switch": {
+      "revision": "a9668be206ddb923b118392ab78e19509476b037",
+      "entry": "kicad/esp-ev-switch.kicad_pro",
+      "sha256": "fd81ae8eb72fd53eb61d2a4879a91dce35cac1ae6be9af1787616fd56466c4a5",
+      "readme": "README.md",
+      "readme_sha256": "b3227c55eb1f4b0b0ccfea6240a78d94626f2b401f4f8d276efb544c0bb8c977",
+      "readme_line": 13,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The image names version 1.1.0, matching the EV switch board title. Lines 126-129 describe manufacture and output changes."
+    },
+    "VorosEgyes/ArcDice": {
+      "revision": "c64009b940ea0e2b2636cacc5477faeaefb37970",
+      "entry": "hardware/ArcDice.kicad_pro",
+      "sha256": "18cc0d8c7f4deac35cf99ca987beb69cd5a9eea48eab908dc101a4c5b8ba602f",
+      "readme": "README.md",
+      "readme_sha256": "3601635d05225f14a04afb2c7651d98d50af958781095283c48d69e6af8eef2e",
+      "readme_line": 69,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The illustrated ArcDice build includes the assembled, illuminated board and bare PCB. The supplied hardware is marked v2.1."
+    },
+    "skarrmann/cata": {
+      "revision": "8fb436607312dbf1c1ca020b248e4d9a29030977",
+      "entry": "kicad/ks-33/cata-ks-33.kicad_pro",
+      "sha256": "04b3e08cc6719887f7fbb215c1ce89250da99a1374202b2842902d79e08d3c3b",
+      "readme": "README.md",
+      "readme_sha256": "fc343ac8c988b170c408b5397c974c4528f7d696859d6c468b7b2625c413dd00",
+      "readme_line": 9,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The completed Cata keyboard is shown with the KS-33 build described in the switch notes. The selected variant is ks-33."
+    },
+    "j0ono0/handheld_game_console_prototype_01": {
+      "revision": "782130f8a551a895caa24d1e500f544e2dc47422",
+      "entry": "hardware/handheld game console/handheld game console.kicad_pro",
+      "sha256": "f5b7ac4eac7be237e760718ae8a8fd59242012d1415300070fb7f8f452f6478e",
+      "readme": "readme.md",
+      "readme_sha256": "600c6d306e760372976d483c62e33d47173bc4792005a307eb7cd2cf911f3bfe",
+      "readme_line": 29,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The Teensy handheld build describes physical through-hole assembly, fit and SPI operation. The layout is the prototype 01 board."
+    },
+    "qetad13/atmega128-pov-display": {
+      "revision": "fd53b05ad0e49c1803cdc88bee043897d5d0d1cf",
+      "entry": "hardware/pcb/MPMP.kicad_pro",
+      "sha256": "2b0b340f1f41a90f78417664d27f9271f4b4ed264a2ef28804f3a4f8313536ad",
+      "readme": "README.md",
+      "readme_sha256": "9b425faacb4dc8d437bcc0fc187d40bff10019d4a45c63b2d4157c59dff5e6b1",
+      "readme_line": 9,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The assembled rotating display is pictured with the ATmega128 build. The MPMP project is its display PCB."
+    },
+    "KabukiFlux/Scart-Megadrive-2-12v-cable": {
+      "revision": "aac8729000a8ba76105e10e2019ae9eaa3c6e0b4",
+      "entry": "KiCAD/scart_12v_mega2.kicad_pro",
+      "sha256": "14d17d98e1b377f62122d09c9f5c596cbf94ef28c789bf3790f0628151ab2a6e",
+      "readme": "README.md",
+      "readme_sha256": "54113184c8f2677efac0ae9ca180f64b51728e85f81766bfd545ab17255d0d64",
+      "readme_line": 20,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "Completed Mega Drive 2 cable and soldered board images correspond to the 12 V SCART adapter."
+    },
+    "MateoHadzimustafic/Operational-Amplifier-Test-Board": {
+      "revision": "2f3b44034b9401fc5c1097f316edc9ae1221572a",
+      "entry": "hardware/Op Amp Adaptor.kicad_pro",
+      "sha256": "174f59a2fc6a1d57b1040770967ccf0b932d033549413e3c242d86c76e548b5f",
+      "readme": "README.md",
+      "readme_sha256": "43b2cd758d9b32adc61feec0092fb5465a55d3db10918c86bdea3c5acf274e2d",
+      "readme_line": 11,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The author explicitly reports building, testing and validating this op-amp adapter."
+    },
+    "weymanxu/rp2040-macropad-firmware": {
+      "revision": "2cd12da9f7730d8db7bf24ec253b9e74ad4e3ed0",
+      "entry": "hardware/RP2040-Macropad-V0.kicad_pro",
+      "sha256": "20743f513a3d628890ae429bad0a605f4c51f97d6c00b768845b511e68ea93d8",
+      "readme": "README.md",
+      "readme_sha256": "33c57a66aee52aa1a02263cbec78450bb642d090b5dcc13350399234bf87251b",
+      "readme_line": 18,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The project reports measurements on the physical six-key RP2040 macropad and documents hardware bring-up at line 155."
+    },
+    "scottdube/deskhack": {
+      "revision": "d2e91399565da0d8d5a1ee1cf2da4a973a6b6f07",
+      "entry": "kicad/desk.kicad_pro",
+      "sha256": "5d3cf7a36f048d44ee6deb0470beb7664f95826c9076a7dfe586b81f5730549f",
+      "readme": "README.md",
+      "readme_sha256": "377dda509bea4e945a5f74949688f1f35a46424d20c634b613ffa87610d62b0c",
+      "readme_line": 130,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The desk interface is shown wired into the bench rig before installation."
+    },
+    "Pai-88/emg-robotic-hand": {
+      "revision": "bef095206a465600af7eece538104dffbcee11aa",
+      "entry": "board/revd/kicad/emg.kicad_pro",
+      "sha256": "3882a59df8f619ab1dca62752f3d99adde3f439fbd2f38360b050b1c15266f3e",
+      "readme": "README.md",
+      "readme_sha256": "aacdede9b884267f497842ff4fddb96e85268ed5fb4d631fdac72887d6b0c315",
+      "readme_line": 7,
+      "reviewer": "Codex / source and KiCad 10.0.8 review",
+      "evidence": "The author identifies the assembled rev E board and verified USB telemetry. Line 45 locates the rev E design under revd. Analog operation remains unverified."
+    }
+  },
   "cases": [
     {
       "repository": "RevolutionLA-Bot/hardware-product-development",

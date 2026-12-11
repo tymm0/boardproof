@@ -335,3 +335,54 @@ fn quantities_keep_voltage_ratings_independent_of_part_values() {
         Some(25.)
     );
 }
+
+#[test]
+fn board_only_parts_can_satisfy_a_binding_but_cannot_steal_it() {
+    let mut g = fixture("ee/ee012_clean/main.kicad_pcb");
+    g.footprints[0].board_only = true;
+    link_domains(&mut g, true);
+    assert!(g.sync_issues.is_empty());
+    let mut electrical = g.footprints[0].clone();
+    electrical.board_only = false;
+    electrical.path = None;
+    let index = g.footprints.len();
+    g.footprints.push(electrical);
+    for pad in &mut g.pads {
+        if pad.footprint == 0 {
+            pad.footprint = index;
+        }
+    }
+    link_domains(&mut g, true);
+    assert!(g.sync_issues.is_empty());
+    assert_eq!(
+        g.components
+            .iter()
+            .find(|c| c.reference == "R1")
+            .unwrap()
+            .footprint,
+        Some(index)
+    );
+    g.footprints.pop();
+    for pad in &mut g.pads {
+        if pad.footprint == index {
+            pad.footprint = 0;
+        }
+    }
+    g.footprints[0].path = Some("/unknown".into());
+    link_domains(&mut g, true);
+    assert_eq!(g.sync_issues, [SyncIssue::MissingFootprint("R1".into())]);
+}
+
+#[test]
+fn extra_mounting_tab_is_ignored_only_while_unwired() {
+    let mut g = fixture("ee/ee012_clean/main.kicad_pcb");
+    let mut tab = g.pads[0].clone();
+    tab.number = "TAB".into();
+    tab.net = None;
+    g.pads.push(tab);
+    link_domains(&mut g, true);
+    assert!(g.sync_issues.is_empty());
+    g.pads.last_mut().unwrap().net = Some("GND".into());
+    link_domains(&mut g, true);
+    assert!(g.sync_issues.contains(&pin_issue("R1", "TAB")));
+}

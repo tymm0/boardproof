@@ -56,6 +56,43 @@ def ratio(numerator, denominator):
     return numerator / denominator if denominator else None
 
 
+def load_evidence(path, rows):
+    """Expand frozen review decisions without consulting the current diagnostics."""
+    labels = json.loads(path.read_bytes())
+    if not labels["production"]:
+        return labels
+    review = json.loads(path.with_name("review_cohort.json").read_bytes())
+    if (review["schema"] != 1 or review["manifest_sha256"] != labels["manifest_sha256"]
+            or review["boards"].keys() != labels["production"].keys()):
+        raise ValueError("production case inventory differs from review")
+    by_repo = {row["repository"]: row for row in rows}
+    for repo, proof in labels["production"].items():
+        row = by_repo[repo]
+        if (any(proof[k] != row[k] for k in ("entry", "revision", "sha256"))
+                or proof["readme"].lower() != "readme.md"
+                or row["notices"].get(proof["readme"]) != proof["readme_sha256"]
+                or type(proof["readme_line"]) is not int or proof["readme_line"] < 1):
+            raise ValueError(f"production evidence is stale for {repo}")
+        groups = review["boards"][repo]
+        if not groups or not all(groups.values()):
+            raise ValueError(f"empty production review for {repo}")
+        for group, cases in groups.items():
+            rule, _ = group.split("/", 1)
+            method = review["methods"][group]
+            for locator, fingerprints in cases.items():
+                keys = fingerprints.split()
+                if (not locator.strip() or not keys
+                        or any(not re.fullmatch("[0-9a-f]{16}", fp) for fp in keys)):
+                    raise ValueError(f"invalid production case for {repo} {group}")
+                labels["cases"].append({
+                    "repository": repo, "rule": rule, "defect": f"{group} {locator}",
+                    "reviewer": proof["reviewer"], "evidence": method["evidence"],
+                    "kind": method["kind"], "fingerprints": keys,
+                    "regression": method.get("regression", False),
+                })
+    return labels
+
+
 def score(catalog, reports, evidence, digest, seeds=()):
     if evidence["schema"] != 1 or evidence["manifest_sha256"] != digest:
         raise ValueError("labels must match the corpus revision")
@@ -105,7 +142,8 @@ def score(catalog, reports, evidence, digest, seeds=()):
         if not keys or len(set(keys)) != len(keys) or reviewed.intersection(keys):
             raise ValueError(f"missing or reused fingerprint for {identity}")
         reviewed.update(keys)
-        hits = [active[key] for key in keys if key in active]
+        hits = [active[key] for key in keys if key in active
+                and active[key]["severity"] in ("warning", "error")]
         if any(h["rule_id"] != rule for h in hits):
             raise ValueError("label matches the wrong rule")
         verdict = ("fp" if hits else "tn") if kind == "clean" else ("tp" if hits else "fn")
@@ -137,35 +175,41 @@ def score(catalog, reports, evidence, digest, seeds=()):
         if n < 5 and meta["default_severity"] in ("error", "warning") and (c["seed_tp"] < 3 or c["seed_fn"]):
             problems.append(f"{rule} needs three passing seeded cases or demotion")
     return {"manifest_sha256": digest, "rules": per_rule, "production": rates, "blockers": problems,
-            "cases": decisions, "production_boards": sorted(production)}
+            "cases": decisions, "production_boards": sorted(production),
+            "production_summary": {
+                "boards": len(production), "unreviewed": len(outstanding),
+                "findings": sum(repo in production and d["severity"] in ("warning", "error")
+                                for (repo, _), d in active.items()),
+                **{v: sum(d["repository"] in production and d["verdict"] == v for d in decisions)
+                   for v in ("tp", "fp", "tn", "fn")},
+            }}
 
 
 def review_cohort(rows, reports, widths, cache, labels):
-    """Prepare source-linked audit work. A build lead is never a production verdict."""
-    candidates = json.loads(Path(__file__).with_name("review_cohort.json").read_bytes())
+    """Attach pinned upstream build evidence and show changes requiring review."""
     by_repo = {r["repository"]: r for r in rows}
-    if len({c["repository"] for c in candidates}) != len(candidates) or len(candidates) < 25:
-        raise ValueError("need at least 25 distinct candidate projects")
     reviewed = {(c["repository"], fp) for c in labels["cases"] for fp in c["fingerprints"]}
     cohort = {}
-    for candidate in candidates:
-        repo = candidate["repository"]
+    for repo, proof in labels["production"].items():
         row = by_repo[repo]
         source = (cache / repo / row["revision"] / row["entry"]).with_suffix(".kicad_pcb")
         lines = source.read_text(encoding="utf8").splitlines()
-        url = f"https://github.com/{repo}/blob/{row['revision']}/README.md#L{candidate['readme_line']}"
+        readme = cache / repo / row["revision"] / proof["readme"]
+        if proof["readme_line"] > len(readme.read_text(encoding="utf8").splitlines()):
+            raise ValueError(f"missing build evidence line for {repo}")
+        url = f"https://github.com/{repo}/blob/{row['revision']}/{proof['readme']}#L{proof['readme_line']}"
         queue = collections.defaultdict(list)
         confirmed = []
         for d in reports[repo]["diagnostics"]:
-            if (d["rule_id"] not in CORE or d["severity"] not in ("error", "warning")
-                    or (repo, d["fingerprint"]) in reviewed):
+            if d["rule_id"] not in CORE or d["severity"] not in ("error", "warning"):
                 continue
             line = d["location"]["line"]
             if d["rule_id"] == "DFM-008" and line and silk_evidence(lines, line, d):
                 confirmed.append(d["fingerprint"])
-            queue[d["rule_id"]].append(d["fingerprint"])
-        cohort[repo] = {"build_lead": url, "note": candidate["note"],
-                        "production_reviewed": repo in labels["production"],
+            if (repo, d["fingerprint"]) not in reviewed:
+                queue[d["rule_id"]].append(d["fingerprint"])
+        cohort[repo] = {"build_evidence": url, "note": proof["evidence"],
+                        "production_reviewed": not queue,
                         "width_counts": {k: len(widths[repo][k]) for k in ("tp", "fp", "fn")} if repo in widths else None,
                         "silk_dimensions_confirmed": confirmed, "pending_review": dict(queue)}
     return cohort
@@ -195,7 +239,7 @@ def silk_evidence(lines, line, finding):
         return False
     text = head.lstrip().startswith(("(property ", "(fp_text ", "(gr_text "))
     if subtype == "text_height":
-        pattern, limit = r"\(size [\d.]+ ([\d.]+)\)", Decimal("1")
+        pattern, limit = r"\(size ([\d.]+) [\d.]+\)", Decimal("1")
     else:
         pattern = r"\(thickness ([\d.]+)\)" if text else r"\(width ([\d.]+)\)"
         limit = Decimal("0.15")
@@ -228,7 +272,7 @@ def main():
         audit = width_audit(entry.with_suffix(".kicad_pcb"), report)
         if audit is not None:
             widths[repo] = audit
-    labels = json.loads(args.labels.read_bytes())
+    labels = load_evidence(args.labels, rows)
     catalog = json.loads(subprocess.check_output([args.bin, "list-rules", "--json"]))
     seeds = run_seeds(args.bin, rows, args.cache)
     result = score(catalog, reports, labels, digest, seeds)
@@ -238,13 +282,16 @@ def main():
     totals = {k: sum(len(a[k]) for a in widths.values()) for k in ("tp", "fp", "fn")}
     output = result
     if args.aggregate_only:
-        output = {k: result[k] for k in ("manifest_sha256", "rules", "production", "blockers")}
+        output = {k: result[k] for k in ("manifest_sha256", "rules", "production", "production_summary", "blockers")}
         output["trace_width"] = {**totals, "boards": len(widths),
                                  "opportunities": sum(x["opportunities"] for x in widths.values())}
         output["mutations"] = {"detected": sum(s["detected"] for s in seeds), "total": len(seeds)}
     args.out.write_text(json.dumps(output, indent=2, sort_keys=True) + "\n", encoding="utf8")
     print(f"Trace width on {len(widths)} boards: {totals}")
     print(f"Seeded cases: {sum(s['detected'] for s in seeds)}/{len(seeds)}")
+    print("Production:", result["production_summary"])
+    for severity, counts in result["production"].items():
+        print(severity, counts)
     if result["blockers"]:
         print("Release blockers:", *result["blockers"], sep="\n")
     return int(not all(s["detected"] for s in seeds) or totals["fp"] > 0 or totals["fn"] > 0

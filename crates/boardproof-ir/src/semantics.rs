@@ -95,6 +95,14 @@ fn decimal(s: &str) -> Option<f64> {
 }
 
 fn quantity(s: &str, role: ComponentRole) -> Option<f64> {
+    // Strip only an explicit numeric tolerance, never arbitrary trailing notes.
+    let s = s
+        .strip_suffix("%)")
+        .and_then(|v| v.rsplit_once('('))
+        .filter(|(_, pct)| {
+            decimal(pct.strip_prefix('±').unwrap_or(pct)).is_some_and(|n| n <= 100.0)
+        })
+        .map_or(s, |(nominal, _)| nominal);
     let units: &[&str] = match role {
         ComponentRole::Resistor => &["ohm", "Ω", "Ω"],
         ComponentRole::Capacitor => &["F"],
@@ -308,6 +316,8 @@ mod tests {
             ("5.1k 1%", Resistor, 5100., None),
             ("1 uF 2.5 V X7R", Capacitor, 1e-6, Some(2.5)),
             ("5.1K", Resistor, 5100., None),
+            ("5.1K(1%)", Resistor, 5100., None),
+            ("4k7(±0.5%)", Resistor, 4700., None),
             ("100nF", Capacitor, 1e-7, None),
             ("0.1u", Capacitor, 1e-7, None),
             ("22p", Capacitor, 22e-12, None),
@@ -326,7 +336,16 @@ mod tests {
             assert!((actual - want).abs() <= want * 1e-12, "{s}");
             assert_eq!(v.rating_v, rating);
         }
-        for s in ["", "NaN", "4k?", "1..2", "10µFjunk"] {
+        for s in [
+            "",
+            "NaN",
+            "4k?",
+            "1..2",
+            "10µFjunk",
+            "10µF(DNP)",
+            "10µF(x%)",
+            "10µF(±±5%)",
+        ] {
             assert_eq!(
                 EngineeringValue::parse(s, Capacitor, &Properties::new()).capacitance_f,
                 None

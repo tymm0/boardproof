@@ -157,7 +157,7 @@ fn net(object: Node<'_, '_>, table: &NetTable<'_>) -> Result<Option<String>, Par
     } else {
         return Ok(None);
     };
-    Ok((!name.is_empty()).then(|| name.to_owned()))
+    Ok((!name.is_empty()).then(|| crate::syntax::net_text(name)))
 }
 
 fn track_layer(node: Node<'_, '_>) -> Result<String, ParseError> {

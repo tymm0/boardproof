@@ -257,3 +257,18 @@ fn unnamed_zone_ids_survive_reordering_and_refill() {
     assert_eq!(repeated.len(), 4);
     assert_eq!(repeated, read(&[&refilled, &a]));
 }
+
+#[test]
+fn inline_and_numbered_board_nets_use_schematic_escaping() {
+    let source = r#"(kicad_pcb (version 20260206) (generator "boardproof_fixture")
+        (layers (0 "F.Cu" signal) (2 "B.Cu" signal))
+        (net 1 "A{slash}B")
+        (segment (start 0 0) (end 1 0) (width 0.2) (layer "F.Cu") (net 1))
+        (segment (start 1 0) (end 2 0) (width 0.2) (layer "F.Cu") (net "A{slash}B"))
+    )"#;
+    let g = decode(source, String::new()).unwrap();
+    assert_eq!(g.tracks.len(), 2);
+    for track in g.tracks {
+        assert_eq!(track.net.as_deref(), Some("A/B"));
+    }
+}

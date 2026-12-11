@@ -49,7 +49,7 @@ python3 tests/corpus/run_corpus.py --bin target/release/boardproof \
   --cache target/pinned --determinism --jobs 3 --timeout 90 \
   --reports target/reports --json-out target/summary.json --markdown-out target/summary.md
 python3 tests/corpus/accuracy.py --bin target/release/boardproof \
-  --cache target/pinned --reports target/reports --out target/accuracy.json
+  --cache target/pinned --reports target/reports --require-release --out target/accuracy.json
 python3 -m unittest discover -s tests/corpus -p 'test_*.py'
 ```
 
@@ -107,29 +107,27 @@ mutation alike. These cases require a new finding of the expected rule and
 subtype at the injected source location. They exercise integration with real
 designs and do not estimate field prevalence or independently observed recall.
 
-[Review candidates](review_cohort.json) link to upstream manufacturing notes,
-test reports or photos at pinned revisions. The accuracy report lists pending
-fingerprints by project and rule, alongside source checks of reported silk
-dimensions. Confirm that the built revision corresponds to the snapshot before
-adding a repository key to `production` in the labels file. Record the
-`reviewer` and `evidence` for that decision. Review potential misses as well as
-reported errors and warnings. Each case requires a project, rule, stable defect
-identifier, verdict class, reviewer, rationale and associated fingerprints.
-For a missed issue use the expected fingerprint from the reproducer. Group
-multiple reports of one defect in one case. Raw source measurements and project
-availability alone do not sign off a production review.
+[Production review](production-review.md) records the evidence, measurements,
+per-board counts and limitations. The production entries in [labels.json](labels.json)
+bind each decision to the project path, exact revision, snapshot digest and upstream
+README. The [case inventory](review_cohort.json) stores frozen expectations.
+Each method specifies a rule, rationale and positive or clean classification.
+Each key under a board and method identifies one physical case by source line,
+reference, UUID, net or position. Numeric measurements follow the method's
+units. Space-separated fingerprints on the same row are alternative observations
+of that case. Update this inventory only after inspecting the independent evidence.
+A newly emitted warning or error requires review. Disappearing positives count
+as misses even if demoted to informational severity.
 
-The manual workflow defaults to `--require-release`. This also requires 25
-reviewed production boards, no outstanding error or warning findings on them,
-and measured false-positive fractions below 5% for errors and 15% for warnings.
+Push, nightly and manual corpus jobs all use `--require-release`. The gate
+requires 25 reviewed boards, no unreviewed production errors or warnings,
+and false-positive fractions below 5% for errors and 15% for warnings.
 Zero recall with any positive blocks release. With at least five real defects,
 minimum recall is 90% for exact or high confidence and 85% for medium confidence.
 Default errors and warnings with fewer positives require at least three passing
 seeded cases and the fixture suite. Missing denominators remain unknown.
-Push and nightly runs check regression labels, independent widths and mutations
-and publish all remaining blockers. Use `--aggregate-only` on both Python commands
-to reproduce CI output. Full diagnostics under `--reports` stay private. A green regression run alone cannot certify
-a release.
+Use `--aggregate-only` on both Python commands to reproduce CI publication.
+Full diagnostics under `--reports` and local source files stay private.
 
 ## Performance, reproducibility and fuzzing
 

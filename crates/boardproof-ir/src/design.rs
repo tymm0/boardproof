@@ -222,11 +222,16 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
     let both = has_board && !g.schematic_files.is_empty();
     let mut mismatched = BTreeSet::new();
     let mut footprints: Vec<_> = g.footprints.iter().enumerate().collect();
-    footprints.sort_by_key(|(_, f)| (f.path.is_none(), &f.reference, &f.path, &f.uuid));
+    footprints.sort_by_key(|(_, f)| {
+        (
+            f.board_only,
+            f.path.is_none(),
+            &f.reference,
+            &f.path,
+            &f.uuid,
+        )
+    });
     for (i, fp) in footprints {
-        if fp.board_only {
-            continue;
-        }
         let selected = match fp.path.as_deref() {
             Some(path) => {
                 let path = path.trim_matches('/');
@@ -253,6 +258,14 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
                 ids.iter().copied().min_by_key(|&i| g.components[i].unit)
             }),
         };
+        // A mechanical footprint may still have an on-board symbol. It can
+        // satisfy that binding, but must never displace an electrical one.
+        if fp.board_only
+            && (claimed.contains(&fp.reference)
+                || selected.is_none_or(|id| g.components[id].reference != fp.reference))
+        {
+            continue;
+        }
         if let Some(id) = selected {
             let reference = &g.components[id].reference;
             if both && reference != &fp.reference {
@@ -374,6 +387,9 @@ pub fn link_domains(g: &mut DesignGraph, has_board: bool) {
         let mut compared = BTreeMap::new();
         for key in expected.keys().chain(actual.keys()) {
             let equal = match (expected.get(key), actual.get(key)) {
+                // A footprint-only shield tab or tooling land with no net has
+                // no schematic connectivity to compare. A wired extra pad does.
+                (None, Some(None)) => true,
                 (Some(Some(s)), Some(Some(p))) => *compared.entry((s, p)).or_insert_with(|| {
                     (s == p
                         || generated.contains(s) && p.starts_with("Net-(")

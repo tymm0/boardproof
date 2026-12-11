@@ -85,3 +85,13 @@ pub(crate) fn properties(n: Node<'_, '_>) -> boardproof_ir::Properties {
         .filter_map(|v| Some((scalar(v, 0)?.into(), scalar(v, 1)?.into())))
         .collect()
 }
+
+// KiCad stores escaped characters in both PCB net names and schematic labels.
+pub(crate) fn net_text(raw: &str) -> String {
+    raw.replace("{slash}", "/")
+        .replace("{backslash}", "\\")
+        .replace("{colon}", ":")
+        .replace("{space}", " ")
+        .replace("{lbrace}", "{")
+        .replace("{rbrace}", "}")
+}

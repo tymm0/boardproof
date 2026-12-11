@@ -133,7 +133,9 @@ pub(super) fn spacing(
                 continue;
             }
             let smd_pair = if let (Feature::Pad(p), Feature::Pad(q)) = (a.feature, b.feature) {
-                if declared.contains(&(p.min(q), p.max(q))) {
+                if declared.contains(&(p.min(q), p.max(q)))
+                    || same_terminal(&ctx.graph.pads[p], &ctx.graph.pads[q])
+                {
                     continue;
                 }
                 ctx.graph.pads[p].kind == "smd" && ctx.graph.pads[q].kind == "smd"
@@ -146,6 +148,19 @@ pub(super) fn spacing(
             let Some(gap) = sa.gap(&sb, radius) else {
                 continue;
             };
+            // Touching unassigned drawing primitives within a footprint form
+            // one piece of copper. A positive gap is still a fabrication risk.
+            if let (Feature::Graphic(x), Feature::Graphic(y)) = (a.feature, b.feature) {
+                let owner = ctx.graph.copper_graphics[x].footprint;
+                if gap.nm == 0.0
+                    && a.net.is_none()
+                    && b.net.is_none()
+                    && owner.is_some()
+                    && owner == ctx.graph.copper_graphics[y].footprint
+                {
+                    continue;
+                }
+            }
             for &p in &profiles {
                 let site = surface_site(
                     surface_site(Site::new(&a.layer, Some(gap.midpoint())), ctx, a, i),
