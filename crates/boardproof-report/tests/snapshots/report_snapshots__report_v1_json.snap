@@ -6,7 +6,7 @@ expression: json
   "schema": "boardproof.report.v1",
   "tool": {
     "name": "boardproof",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "edition": "free-foss",
     "license": "Apache-2.0"
   },

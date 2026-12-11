@@ -160,7 +160,7 @@ dependencies = [
 
 [[package]]
 name = "boardproof-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "boardproof-config",
  "boardproof-kicad",
@@ -179,7 +179,7 @@ dependencies = [
 
 [[package]]
 name = "boardproof-config"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "miette",
  "schemars",
@@ -192,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "boardproof-ir"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "i_overlay",
  "libm",
@@ -204,7 +204,7 @@ dependencies = [
 
 [[package]]
 name = "boardproof-kicad"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "boardproof-ir",
  "boardproof-sexpr",
@@ -220,7 +220,7 @@ dependencies = [
 
 [[package]]
 name = "boardproof-report"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "boardproof-ir",
  "boardproof-rules",
@@ -234,7 +234,7 @@ dependencies = [
 
 [[package]]
 name = "boardproof-rules"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "boardproof-config",
  "boardproof-ir",
@@ -250,7 +250,7 @@ dependencies = [
 
 [[package]]
 name = "boardproof-sexpr"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "proptest",
  "thiserror",

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
@@ -361,12 +360,11 @@ def test_rerun_refreshes_document_prompts_and_honors_save_as(tmp_path, monkeypat
         assert runs == [original, changed, renamed]
 
 
-def test_manufacturer_selection_and_incomplete_coverage_with_real_cli():
+def test_manufacturer_selection_and_incomplete_coverage_with_real_cli(boardproof_binary: Path):
     root = Path(__file__).resolve().parents[3]
-    binary = root / "target" / "debug" / ("boardproof.exe" if os.name == "nt" else "boardproof")
     board = root / "tests/fixtures/dfm/jlcpcb_4l/board.kicad_pcb"
     with TempReportSession() as session:
-        ctrl = ResultsController(binary, board, temp_session=session)
+        ctrl = ResultsController(boardproof_binary, board, temp_session=session)
         default = ctrl.run_check()
         assert "--fab" not in default.command and "--silkscreen" not in default.command
         assert "[INCOMPLETE]" in format_summary_strip(default.report)

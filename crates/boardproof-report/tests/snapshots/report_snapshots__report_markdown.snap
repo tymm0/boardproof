@@ -11,7 +11,7 @@ expression: md
 | **Copper Layers** | `2` |
 | **Variant** | `default` |
 | **Fab Profiles** | `jlcpcb-2l-1oz` |
-| **BoardProof** | `v0.1.0` (`Apache-2.0`) |
+| **BoardProof** | `v1.0.0` (`Apache-2.0`) |
 
 ### Summary
 

@@ -35,7 +35,7 @@ dependencies = [
 
 [[package]]
 name = "boardproof-ir"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "i_overlay",
  "libm",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "boardproof-kicad"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "boardproof-ir",
  "boardproof-sexpr",
@@ -61,7 +61,7 @@ dependencies = [
 
 [[package]]
 name = "boardproof-sexpr"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror",
 ]

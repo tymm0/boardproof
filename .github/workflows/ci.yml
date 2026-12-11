@@ -30,21 +30,22 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
-      - name: Check benchmark and fuzz harnesses
+      - name: Check benchmark, fuzz, and release harnesses
         run: |
           cargo +stable fmt --manifest-path fuzz/Cargo.toml --all -- --check
           python3 -m unittest discover -s tests/corpus -p 'test_*.py'
+          python3 -m unittest discover -s scripts/release -p 'test_*.py'
 
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Check public repository hygiene
-        shell: bash
+        run: python3 scripts/release/check_public_hygiene.py
+
+      - name: Verify generated rules reference matches CLI catalog
         run: |
-          if git ls-files | grep -Eq '^(CONCEPT\.md|AGENTS\.md|docs/)'; then
-            echo "ERROR: local-only file tracked in git" >&2
-            exit 1
-          fi
+          cargo build --locked --bin boardproof
+          python3 scripts/release/generate_rules_doc.py --bin target/debug/boardproof --check
 
   kicad-ipc-plugin:
     name: KiCad IPC Plugin Tests (pytest)
@@ -65,11 +66,20 @@ jobs:
         run: cargo build --locked --bin boardproof
 
       - name: Install plugin and test dependencies
-        run: python -m pip install -r plugins/kicad-ipc/requirements.txt pytest
+        run: python -m pip install -r plugins/kicad-ipc/requirements.txt jsonschema pytest
 
       - name: Run KiCad IPC plugin pytest suite
         working-directory: plugins/kicad-ipc
         run: python -m pytest
+
+      - name: Package and validate KiCad PCM archive against official schemas
+        run: |
+          python3 scripts/release/package_pcm.py \
+            --version 1.0.0 \
+            --out-zip "${RUNNER_TEMP}/org.boardproof.kicad-ipc-1.0.0.zip" \
+            --submission-metadata-out "${RUNNER_TEMP}/pcm-submission-metadata.json" \
+            --validate \
+            --require-official-schemas
 
   test:
     name: Test & Determinism (${{ matrix.os }})

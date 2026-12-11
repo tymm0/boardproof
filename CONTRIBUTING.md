@@ -1,0 +1,82 @@
+# Contributing to BoardProof
+
+Thank you for your interest in contributing to BoardProof! BoardProof is a local-first, deterministic KiCad 8/9/10 verification suite written in Rust under the **Apache License 2.0**.
+
+## Core Engineering Principles
+
+1. **Exact Integer Geometry (`CoordNm = i64`):** All physical coordinates, widths, drills, and clearances are represented in integer nanometers (`1 mm = 1_000_000 nm`). Never parse coordinates through `f32` or rely on floating-point polygon booleans.
+2. **Bit-for-Bit Determinism:** Identical inputs must produce byte-identical Terminal, JSON, SARIF, HTML, and Markdown outputs across Linux, macOS, and Windows and across `RAYON_NUM_THREADS=1` vs `8`. Use `BTreeMap`/`BTreeSet` for any ordered traversal and never write wall-clock timings to stdout or report files.
+3. **Strict Crate Boundaries:**
+   - `boardproof-sexpr`: pure span-preserving S-expression parser with zero EDA domain logic.
+   - `boardproof-ir`: EDA-agnostic Cross-Domain Design Graph, integer polygon layer (`i_overlay`), and spatial R\*-tree (`rstar`) with zero KiCad syntax types.
+   - `boardproof-kicad`: read-only KiCad 8–10 `.kicad_pro`, `.kicad_sch`, `.kicad_pcb`, and `.kicad_dru` loaders.
+   - `boardproof-config`: `boardproof.toml` schema, built-in fab profiles, waivers, and rule catalog.
+   - `boardproof-rules`: pure, read-only verification engines operating solely on `&AnalysisContext` (no filesystem, env, network, or clock access).
+   - `boardproof-report`: deterministic Terminal, JSON v1, SARIF 2.1.0, Markdown, and offline HTML/SVG renderers.
+   - `boardproof-cli`: CLI entrypoint and read-only output path safety validator.
+4. **No $O(N^2)$ Board Scans:** Use `rstar` spatial queries for proximity and clearance checks.
+5. **Read-Only on Design Files:** Never mutate `.kicad_pro`, `.kicad_sch`, `.kicad_pcb`, or `.kicad_dru` on disk.
+6. **Zero Runtime AI & Open Physics Only:** Core execution performs zero network I/O and zero LLM calls. Thermal calculations use documented open physics equations via pure-Rust `libm` — never copy proprietary IPC or IEC lookup tables verbatim.
+
+## Development Prerequisites
+
+- **Rust `1.85+`** (workspace MSRV; edition `2024`) with `rustfmt` and `clippy`
+- **Python `3.11+`** for development and tests, including the standard library `tomllib` module. The KiCad plugin runtime minimum remains Python 3.9.
+- **Node.js `20+`** (for GitHub Action tests in `action/tests/action.test.mjs`)
+
+## Running Tests & Quality Checks
+
+Before opening a pull request, run the full local verification suite:
+
+```bash
+# Rust formatting, lints, and workspace test suite
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+
+# Keep generated rules documentation in sync with catalog.rs
+cargo build --locked --bin boardproof
+python3 scripts/release/generate_rules_doc.py --bin target/debug/boardproof --check
+
+# Release scripts & public repository hygiene tests
+python3 scripts/release/check_public_hygiene.py
+python3 -m unittest discover -s scripts/release -p 'test_*.py' -v
+
+# GitHub Action unit & integration tests
+node --test action/tests/action.test.mjs
+
+# KiCad 9/10 IPC plugin tests
+python3 -m pip install -r plugins/kicad-ipc/requirements.txt jsonschema pytest
+(cd plugins/kicad-ipc && python3 -m pytest)
+```
+
+## Adding or Modifying a Rule
+
+Every rule change should include:
+- At least one positive fail fixture and one clean pass (false-positive guard) fixture under `tests/fixtures/`.
+- Waiver coverage and deterministic `insta` snapshot tests under `crates/boardproof-cli/tests/`.
+- Updated `RuleCatalogEntry` metadata in `crates/boardproof-config/src/catalog.rs` with a valid `config_example` (automatically validated by `quality_gates.rs`), plus regenerated `guides/rules-reference.md`:
+  ```bash
+  python3 scripts/release/generate_rules_doc.py --bin target/debug/boardproof
+  ```
+
+## Release Process & Code Signing
+
+The release workflow builds six targets. To rehearse it, use a manual dispatch with `publish_release=false` or push a branch under `codex/release-dry-run/`. Branch rehearsals derive the version from Cargo, skip signing and retain only workflow artifacts. Manual rehearsals can opt into signing.
+
+Publication requires a matching existing version tag and commit, either on a tag push or by selecting that tag for manual publication. Prereleases distribute the CLI only. Stable releases also include the KiCad PCM package.
+
+1. **Version alignment:** Ensure `Cargo.toml` (`[workspace.package].version`), `plugins/kicad-ipc/metadata.json` (`versions[0].version`), and `CHANGELOG.md` match the target release version.
+2. **Code signing secrets** are mandatory for publication and signed rehearsals.
+   - **macOS Developer ID + Notarization:** `MACOS_CERTIFICATE_P12` (base64), `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`.
+   - **Windows Azure Trusted Signing:** `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `WINDOWS_TRUSTED_SIGNING_ENDPOINT`, `WINDOWS_TRUSTED_SIGNING_ACCOUNT`, `WINDOWS_TRUSTED_SIGNING_PROFILE`.
+3. **Checksums & SLSA provenance:** Archives are packaged **after** signing/notarization via `scripts/release/package_binary.py`, verified for `< 12 MiB` stripped binary size and Linux x86_64 bit-for-bit rebuild reproducibility, summed into `SHA256SUMS.txt`, and attested via `actions/attest-build-provenance`.
+4. **Syncing Action & Plugin Pins:** After a release publishes `boardproof-<tag>-manifest.json`, pin the verified archive and binary hashes into `action/release-manifest.json` and `plugins/kicad-ipc/release_manifest.json`:
+   ```bash
+   python3 scripts/release/assemble_manifest.py sync --from-manifest boardproof-v1.0.0-manifest.json
+   ```
+5. **KiCad PCM submission:** Follow [guides/kicad-pcm-submission.md](./guides/kicad-pcm-submission.md) using the release's `org.boardproof.kicad-ipc-<version>.zip` and `pcm-submission-metadata.json`.
+
+## Licensing
+
+By contributing to BoardProof, you agree that your contributions will be licensed under the [Apache License 2.0](./LICENSE).

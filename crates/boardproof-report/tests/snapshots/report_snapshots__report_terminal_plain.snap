@@ -2,7 +2,7 @@
 source: crates/boardproof-report/tests/report_snapshots.rs
 expression: term
 ---
-BoardProof v0.1.0 — hardware/controller.kicad_pcb (KiCad 9 | 2L | 1oz | Fab: jlcpcb-2l-1oz)
+BoardProof v1.0.0 — hardware/controller.kicad_pcb (KiCad 9 | 2L | 1oz | Fab: jlcpcb-2l-1oz)
 Parsed 84 footprints, 612 tracks, 74 vias, 2 zones
 
 error[RP-001]: High-speed trace crosses split in opposite-side ground pour

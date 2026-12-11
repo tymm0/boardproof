@@ -859,6 +859,21 @@ fn manufacturer_selection_checks_the_detected_stackup_and_ordered_process() {
         let unmatched = common::checked_report(&report("board.kicad_pcb", args, "1"));
         assert_eq!(unmatched["project"]["fab_profiles"], json!([]));
         assert!(unmatched["project"]["fab_note"].is_string());
+        let profile_findings: Vec<_> = unmatched["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["rule_id"] == "DFM-PROFILE")
+            .map(|d| (&d["subtype"], &d["severity"]))
+            .collect();
+        if args.is_empty() {
+            assert!(profile_findings.is_empty());
+        } else {
+            assert_eq!(
+                json!(profile_findings),
+                json!([["no_matching_profile", "info"]])
+            );
+        }
         assert!(unmatched["project"]["skipped_rules"]["DFM-008"].is_string());
         assert!(unmatched["project"]["skipped_rules"]["DFM-012"].is_null());
     }

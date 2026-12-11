@@ -533,15 +533,12 @@ def test_settings_persistence_round_trip(tmp_path: Path) -> None:
     assert loaded == s
 
 
-def test_real_cli_end_to_end() -> None:
+def test_real_cli_end_to_end(boardproof_binary: Path) -> None:
     """Exercise the real Rust `boardproof` CLI binary on a golden fixture."""
     repo_root = Path(__file__).resolve().parents[3]
-    exe = "boardproof.exe" if os.name == "nt" else "boardproof"
-    candidates = [
-        repo_root / "target" / "debug" / exe,
-        repo_root / "target" / "release" / exe,
-    ]
-    binary = next((p for p in candidates if p.is_file()), None)
+    binary = boardproof_binary
+    if override := os.environ.get("BOARDPROOF_TEST_BINARY"):
+        assert binary == Path(override).resolve()
     fixture_split = (
         repo_root
         / "tests"
@@ -558,7 +555,6 @@ def test_real_cli_end_to_end() -> None:
         / "rp001_usb_crosses_bcu_split"
         / "clean.kicad_pcb"
     )
-    assert binary is not None, "Run cargo build --locked --bin boardproof before the plugin tests"
     assert fixture_split.is_file()
 
     with TempReportSession() as session:

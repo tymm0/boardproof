@@ -125,7 +125,7 @@ expression: sarif
               }
             }
           ],
-          "semanticVersion": "0.1.0"
+          "semanticVersion": "1.0.0"
         }
       }
     }
