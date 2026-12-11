@@ -1,140 +1,114 @@
 [
   {
-    "repository": "GuitarML/GuitarPedalSTM32",
-    "revision": "72dfd26114fa515f8440eb86c7d32173be304a98",
-    "license": "MIT",
-    "entry": "hardware/STM32H7B0_GuitarPedal/STM32H7_GuitarPedal.kicad_pro"
-  },
-  {
-    "repository": "DADDesign-Projects/Asynchronous-SPDIF-Mixer",
-    "revision": "0a4008a0825cbdecd9b294c0d539558beefa1272",
-    "license": "MIT",
-    "entry": "KiCad/MIxer_SPDIF_V1.0.kicad_pro"
-  },
-  {
-    "repository": "peteryazdi/Ultrasound-Imaging-System",
-    "revision": "4450590e7da674adf7062181046ff9b4343c547f",
-    "license": "MIT",
-    "entry": "rev0/PCB/rev0_Tx_Circuit.kicad_pro"
-  },
-  {
-    "repository": "brenocq/bldc-motor",
-    "revision": "b74fb1d7a4637e437ef5a33e78a36db7c28fac7e",
-    "license": "MIT",
-    "entry": "electronics/BLDCM-Power/BLDCM-Power.kicad_pro"
-  },
-  {
     "repository": "shishir-dey/pcb-dev-fpga-iCE40",
     "revision": "cde64e0965d9eced6458eded0963c3360bf0bfbd",
     "license": "MIT",
-    "entry": "KiCad/pcb-dev-fpga-iCE40/pcb-dev-fpga-iCE40.kicad_pro"
+    "entry": "KiCad/pcb-dev-fpga-iCE40/pcb-dev-fpga-iCE40.kicad_pro",
+    "sha256": "4667d958639b59979f3ff46fce7f610037b68626ce995e256be3dfef61aeb510"
   },
   {
     "repository": "johonkanen/ti60f225_tube_control_card",
     "revision": "3dfe508671abd06ea9c52988cbac1108cb96f38b",
     "license": "MIT",
-    "entry": "kicad/tube_control_card.kicad_pro"
+    "entry": "kicad/tube_control_card.kicad_pro",
+    "sha256": "05ca5e96df99d6b7f303027e98b9560ebd73c7a16149059e0ebbafe4f2b9f853"
   },
   {
     "repository": "johonkanen/agilex3_control_card",
     "revision": "a5224b573ef615f4453dd135e29112219261c2d2",
     "license": "MIT",
-    "entry": "hardware/control_card.kicad_pro"
-  },
-  {
-    "repository": "chl33/Plant133",
-    "revision": "3f579ea28dc1d0df5321262bc49d19ee72a16201",
-    "license": "MIT",
-    "entry": "KiCAD/Plant1337.kicad_pro"
-  },
-  {
-    "repository": "alheir/gatebench",
-    "revision": "cd66ba9342ef8368343ab3ffd8843db1b5f912e7",
-    "license": "CERN-OHL-P-2.0",
-    "entry": "hardware/gatebench.kicad_pro"
-  },
-  {
-    "repository": "shishir-dey/pcb-rf-4g-ublox",
-    "revision": "b6c3bb28dd9bbafc2a9814b81253b270e07b8576",
-    "license": "MIT",
-    "entry": "Hardware/pcb-rf-4g-ublox/pcb-rf-4g-ublox.kicad_pro"
-  },
-  {
-    "repository": "pollen-robotics/elec_relay_R2",
-    "revision": "2b0699fa20002e46722f1292bd66a521eb65de4d",
-    "license": "Apache-2.0",
-    "entry": "power_distrib_100A_to_5+1_outputs.kicad_pro"
-  },
-  {
-    "repository": "NCSU-High-Powered-Rocketry-Club/Launch-Relay-KiCAD",
-    "revision": "967b8b40c1112b36481d502d477f1baf5b7033e0",
-    "license": "MIT",
-    "entry": "launch-relay.kicad_pro"
-  },
-  {
-    "repository": "CIRCUITSTATE/Mitayi-Pico-D1",
-    "revision": "8411224b5795dd74843ff87e8ead096f1e13e11d",
-    "license": "MIT",
-    "entry": "Mitayi-Pico-D1.kicad_pro"
+    "entry": "hardware/control_card.kicad_pro",
+    "sha256": "e04a6de9f369e28121f53f19515a4a89f871f5d059c9588b25326e394727c159"
   },
   {
     "repository": "ImSeanConroy/custom-rp2040",
     "revision": "66a463ac3cb90f6a7badd808511d4b5ba45aee5f",
     "license": "MIT",
-    "entry": "PCB/custom-rp2040.kicad_pro"
-  },
-  {
-    "repository": "disdi/canpmod",
-    "revision": "8e8ba5229efd0b99dba67e57289e07b52bd5ee99",
-    "license": "MIT",
-    "entry": "kicad/canpmod.kicad_pro"
-  },
-  {
-    "repository": "FinnKrieger/dashbox-pcb",
-    "revision": "3586cfb687dfc5227e528ff0603447e23fb2c3cb",
-    "license": "MIT",
-    "entry": "hardware/dashbox.kicad_pro"
-  },
-  {
-    "repository": "trailcurrentoss/TrailCurrentPlateau",
-    "revision": "f53a3842c64c17a6847916552e5200ed6a8b8b99",
-    "license": "MIT",
-    "entry": "EDA/TrailCurrentPlateau/TrailCurrentPlateau.kicad_pro"
-  },
-  {
-    "repository": "emertcakir/uPIC46",
-    "revision": "7dc9fef4d7e7b0ad8ef047cae875fa6e6ce4e216",
-    "license": "MIT",
-    "entry": "hardware/uPIC46/uPIC46.kicad_pro"
+    "entry": "PCB/custom-rp2040.kicad_pro",
+    "sha256": "b6896463c1bcbc04c3e39a228e298042af72d6d72da96b1f2ba56f90c1a59de3"
   },
   {
     "repository": "akita11/RS485M_Unit",
     "revision": "c31bf9768429169b3aebd869ab8ea9ee52b31c32",
     "license": "MIT",
-    "entry": "RS485M_Unit.kicad_pro"
-  },
-  {
-    "repository": "hw-tinkerers/TR-60",
-    "revision": "5f8974f46e36f11a253e3c47270865c9cf709c2c",
-    "license": "MIT",
-    "entry": "Keyboard_60%.kicad_pro"
+    "entry": "RS485M_Unit.kicad_pro",
+    "sha256": "daf078d5364215e0317e5ce4d8a79b533850d081b8a6839c467d073e7918b49a"
   },
   {
     "repository": "hasanberkdasar/smart-battery-charger",
     "revision": "ffb18ed0921f6f8a1746f4e63c9524e3fc58f2d9",
     "license": "MIT",
-    "entry": "hardware/v1-kicad-legacy/Smartbattrycharger.kicad_pro"
+    "entry": "hardware/v1-kicad-legacy/Smartbattrycharger.kicad_pro",
+    "sha256": "047b81af1a687cad9c525ca62bb85291c8febbbf1c28f3488fe3bec81e4e52d4"
   },
   {
     "repository": "flisboac/kicad-usb-pd-power-manager",
     "revision": "d9a3df8f7c786e2cf9ca4c8c12eb74aa3b1ab28f",
     "license": "CERN-OHL-P-2.0",
-    "entry": "toy-usb-pd-power-manager.kicad_pro"
+    "entry": "toy-usb-pd-power-manager.kicad_pro",
+    "sha256": "a42a36611edee66482167ecc70e3332e4b9ffd5b56b9340c404023dccecde56e"
   },
   {
-    "repository": "futureshocked/KLP-5e-Vol2-Projects",
-    "revision": "f4c502635e35ce4c1f771c4013de120e752bfaf3",
-    "license": "MIT",
-    "entry": "ch07-project/Layout projects/06-footprint-ground-pour-attempt2/4x8x8-LED-Matrix-Clock-KLP5e.kicad_pro"
+    "repository": "aeldar/biggus-darkus"
+  },
+  {
+    "repository": "briantate/D21SequansAdapterBoard"
+  },
+  {
+    "repository": "conductive-brain/PCB"
+  },
+  {
+    "repository": "DSFarfanF/ledlab"
+  },
+  {
+    "repository": "electroLAB-Belgium/Simon-electroLAB"
+  },
+  {
+    "repository": "Haru-511/PCB_TT"
+  },
+  {
+    "repository": "IacoT1/CoperniTherm"
+  },
+  {
+    "repository": "JayKumar0104/circuitique"
+  },
+  {
+    "repository": "JensFZ/KiCad_GameConsole"
+  },
+  {
+    "repository": "JWehle/compact_sqm"
+  },
+  {
+    "repository": "MateoHadzimustafic/Operational-Amplifier-Test-Board"
+  },
+  {
+    "repository": "melexis/mcm-81349-pcb-test"
+  },
+  {
+    "repository": "PyMite6941/watch_v1"
+  },
+  {
+    "repository": "RevolutionLA-Bot/hardware-product-development"
+  },
+  {
+    "repository": "RootedPotato/STM32-Devkit"
+  },
+  {
+    "repository": "scottdube/deskhack"
+  },
+  {
+    "repository": "tsokomalusi/STM32F103-Breakout-Board"
+  },
+  {
+    "repository": "ucandevices/UsbServoController"
+  },
+  {
+    "repository": "Valerian-arch/RP2040-Base"
+  },
+  {
+    "repository": "weymanxu/rp2040-macropad-firmware"
+  },
+  {
+    "repository": "benkrasnow/1v2-boost-converter"
   }
 ]

@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "manifest_sha256": "73b9c049af055edd70fcc17b6dbb7f16c870271eb58442675330511d994d5687",
+  "production": {},
+  "cases": [
+    {
+      "repository": "RevolutionLA-Bot/hardware-product-development",
+      "rule": "DFM-001",
+      "kind": "real_issue",
+      "defect": "6d8fde63-6019-488b-9715-3e7c23a07bc6",
+      "reviewer": "source-width audit",
+      "evidence": "PCB line 10784 has a 0.09 mm track, below the 0.127 mm JLCPCB 2L 1 oz profile minimum.",
+      "fingerprints": [
+        "1d75df605ab1de7a"
+      ],
+      "regression": true
+    },
+    {
+      "repository": "RevolutionLA-Bot/hardware-product-development",
+      "rule": "DFM-001",
+      "kind": "real_issue",
+      "defect": "06bb267d-72ad-4250-ac96-00e734724c68",
+      "reviewer": "source-width audit",
+      "evidence": "PCB line 12080 has a 0.12 mm track, below the 0.127 mm JLCPCB 2L 1 oz profile minimum.",
+      "fingerprints": [
+        "e9e657e184be646a"
+      ],
+      "regression": true
+    },
+    {
+      "repository": "RevolutionLA-Bot/hardware-product-development",
+      "rule": "DFM-001",
+      "kind": "real_issue",
+      "defect": "bdbcfa57-561b-4811-b46d-23a38c5c0c00",
+      "reviewer": "source-width audit",
+      "evidence": "PCB line 11504 has a 0.12 mm track, below the 0.127 mm JLCPCB 2L 1 oz profile minimum.",
+      "fingerprints": [
+        "c7e7aadfd5c1860f"
+      ],
+      "regression": true
+    },
+    {
+      "repository": "Rouaa-spec/Garbage_Collector_PCB_Design",
+      "rule": "DFM-001",
+      "kind": "real_issue",
+      "defect": "de52fdcc-3785-4fbb-914f-16e5640dae84",
+      "reviewer": "source-width audit",
+      "evidence": "PCB line 30088 has a 0.086 mm track, below the 0.09 mm JLCPCB 4L 1 oz profile minimum.",
+      "fingerprints": [
+        "a816aaa48ae48c8f"
+      ],
+      "regression": true
+    },
+    {
+      "repository": "Rouaa-spec/Garbage_Collector_PCB_Design",
+      "rule": "DFM-001",
+      "kind": "real_issue",
+      "defect": "b29f0931-bc28-4406-89e0-e10a67df5d0a",
+      "reviewer": "source-width audit",
+      "evidence": "PCB line 29840 has a 0.086 mm track, below the 0.09 mm JLCPCB 4L 1 oz profile minimum.",
+      "fingerprints": [
+        "7f3be7e34704b0d6"
+      ],
+      "regression": true
+    },
+    {
+      "repository": "Rouaa-spec/Garbage_Collector_PCB_Design",
+      "rule": "DFM-001",
+      "kind": "real_issue",
+      "defect": "06844b2e-3df4-4e2d-a8d2-82fb156bb8d1",
+      "reviewer": "source-width audit",
+      "evidence": "PCB line 28952 has a 0.086 mm track, below the 0.09 mm JLCPCB 4L 1 oz profile minimum.",
+      "fingerprints": [
+        "982b78bf93a6e035"
+      ],
+      "regression": true
+    },
+    {
+      "repository": "Bolukan/KiCAD",
+      "rule": "DFM-009",
+      "kind": "clean",
+      "defect": "8bd3de2d-f91e-445b-a2b2-740628ad8c20/c5a12790-8976-4be8-b8a9-784b3825b071",
+      "reviewer": "source geometry audit",
+      "evidence": "PCB segments with UUIDs on lines 10988 and 11004 run in parallel along the same diagonal within 1 nm. Their overlapping copper does not form an acute junction.",
+      "fingerprints": [
+        "7acf80454f81f40e",
+        "38da92fce164e38d"
+      ],
+      "regression": true
+    }
+  ]
+}

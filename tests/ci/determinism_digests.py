@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,13 @@ from pathlib import Path
 
 DEFAULT_AS_OF = "2026-12-01"
 
+FORMATS = ("terminal", "json", "sarif", "html", "markdown")
 CASES = [
+    ("dated_waiver", "tests/fixtures/waivers/nearby_clearance_no_collision/board.kicad_pcb",
+     ["--config", "tests/fixtures/waivers/nearby_clearance_no_collision/dated.toml", "--engines", "rp"]),
+    ("compat_kicad9_buses", "tests/fixtures/compat/kicad9_harness_buses/main.kicad_sch", []),
+    ("compat_kicad10_roots", "tests/fixtures/compat/kicad10_multi_root_sheets/main.kicad_sch", []),
+    ("dfm_near_endpoint", "tests/fixtures/dfm/dfm009_acute_junctions/near_endpoint.kicad_pcb", []),
     ("compat_kicad9_crossing", "tests/fixtures/compat/v01_same_board_kicad9_vs_10/kicad9/board.kicad_pcb", []),
     ("dfm_4l_precision", "tests/fixtures/dfm/jlcpcb_4l/board.kicad_pcb", ["--fab", "jlcpcb", "--silkscreen", "high-precision"]),
     ("dfm_multifab", "tests/fixtures/dfm/dfm004_multifab_independent/board.kicad_pcb", ["--fab-profile", "jlcpcb-2l-1oz,eurocircuits-2l-class6"]),
@@ -130,12 +137,15 @@ def generate(bin_path: Path, repo_root: Path, out_path: Path, sarif_schema: Path
             if codes[0] != codes[1]:
                 print(f"NONDETERMINISM {name}: exit codes differ {codes}", file=sys.stderr)
                 return 1
-            for fmt in ("terminal", "json", "sarif", "html", "markdown"):
-                if snapshots[0][fmt] != snapshots[1][fmt]:
+            for fmt in FORMATS:
+                if not snapshots[0][fmt] or snapshots[0][fmt] != snapshots[1][fmt]:
                     print(f"NONDETERMINISM {name}/{fmt}: 1-thread != 8-thread", file=sys.stderr)
                     return 1
                 digests[f"{name}/{fmt}"] = sha256_bytes(snapshots[0][fmt])
 
+            if name == "dated_waiver" and len(json.loads(snapshots[0]["json"])["waived_diagnostics"]) != 1:
+                print("Expected one active dated waiver", file=sys.stderr)
+                return 1
             validate_sarif_structural(snapshots[0]["sarif"], name)
             if validator is not None:
                 sarif_doc = json.loads(snapshots[0]["sarif"].decode("utf-8"))
@@ -159,6 +169,12 @@ def compare(paths: list[Path]) -> int:
         print("Need at least 2 digest files to compare", file=sys.stderr)
         return 2
     loaded = [(p.name, json.loads(p.read_text(encoding="utf-8"))) for p in paths]
+    expected = {"boardproof_schema_json"} | {f"{name}/{fmt}" for name, _, _ in CASES for fmt in FORMATS}
+    for name, data in loaded:
+        if (not isinstance(data, dict) or data.keys() != expected or
+                any(not isinstance(v, str) or not re.fullmatch("[0-9a-f]{64}", v) for v in data.values())):
+            print(f"Invalid or incomplete digest set in {name}", file=sys.stderr)
+            return 1
     ref_name, ref = loaded[0]
     mismatches = 0
     for other_name, other in loaded[1:]:

@@ -6,7 +6,7 @@
         "apply_defaults_to_fp_fields": false,
         "apply_defaults_to_fp_shapes": false,
         "apply_defaults_to_fp_text": false,
-        "board_outline_line_width": 0.1,
+        "board_outline_line_width": 0.15,
         "copper_line_width": 0.2,
         "copper_text_italic": false,
         "copper_text_size_h": 1.5,
@@ -30,16 +30,16 @@
         "fab_text_size_v": 1.0,
         "fab_text_thickness": 0.15,
         "fab_text_upright": false,
-        "other_line_width": 0.15,
+        "other_line_width": 0.1,
         "other_text_italic": false,
         "other_text_size_h": 1.0,
         "other_text_size_v": 1.0,
         "other_text_thickness": 0.15,
         "other_text_upright": false,
         "pads": {
-          "drill": 1.0,
-          "height": 3.5,
-          "width": 2.1
+          "drill": 0.762,
+          "height": 1.524,
+          "width": 1.524
         },
         "silk_line_width": 0.15,
         "silk_text_italic": false,
@@ -48,19 +48,13 @@
         "silk_text_thickness": 0.15,
         "silk_text_upright": false,
         "zones": {
-          "45_degree_only": false,
-          "min_clearance": 0.508
+          "min_clearance": 0.37
         }
       },
-      "diff_pair_dimensions": [
-        {
-          "gap": 0.0,
-          "via_gap": 0.0,
-          "width": 0.0
-        }
-      ],
+      "diff_pair_dimensions": [],
       "drc_exclusions": [],
       "meta": {
+        "filename": "board_design_settings.json",
         "version": 2
       },
       "rule_severities": {
@@ -69,7 +63,7 @@
         "connection_width": "warning",
         "copper_edge_clearance": "error",
         "copper_sliver": "warning",
-        "courtyards_overlap": "ignore",
+        "courtyards_overlap": "error",
         "creepage": "error",
         "diff_pair_gap_out_of_range": "error",
         "diff_pair_uncoupled_length_too_long": "error",
@@ -79,7 +73,7 @@
         "footprint": "error",
         "footprint_filters_mismatch": "ignore",
         "footprint_symbol_mismatch": "warning",
-        "footprint_type_mismatch": "error",
+        "footprint_type_mismatch": "ignore",
         "hole_clearance": "error",
         "hole_near_hole": "error",
         "hole_to_hole": "error",
@@ -99,10 +93,10 @@
         "net_conflict": "warning",
         "nonmirrored_text_on_back_layer": "warning",
         "npth_inside_courtyard": "ignore",
-        "padstack": "error",
+        "padstack": "warning",
         "pth_inside_courtyard": "ignore",
         "shorting_items": "error",
-        "silk_edge_clearance": "ignore",
+        "silk_edge_clearance": "warning",
         "silk_over_copper": "warning",
         "silk_overlap": "warning",
         "skew_out_of_range": "error",
@@ -123,28 +117,26 @@
         "via_dangling": "warning",
         "zones_intersect": "error"
       },
+      "rule_severitieslegacy_courtyards_overlap": true,
+      "rule_severitieslegacy_no_courtyard_defined": false,
       "rules": {
-        "allow_blind_buried_vias": false,
-        "allow_microvias": false,
         "max_error": 0.005,
         "min_clearance": 0.0,
         "min_connection": 0.0,
-        "min_copper_edge_clearance": 0.3,
+        "min_copper_edge_clearance": 0.075,
         "min_groove_width": 0.0,
         "min_hole_clearance": 0.25,
-        "min_hole_to_hole": 0.5,
-        "min_microvia_diameter": 0.4,
-        "min_microvia_drill": 0.2,
+        "min_hole_to_hole": 0.25,
+        "min_microvia_diameter": 0.2,
+        "min_microvia_drill": 0.1,
         "min_resolved_spokes": 2,
         "min_silk_clearance": 0.0,
-        "min_text_height": 0.6,
+        "min_text_height": 0.8,
         "min_text_thickness": 0.08,
-        "min_through_hole_diameter": 0.2,
-        "min_track_width": 0.1,
-        "min_via_annular_width": 0.2,
+        "min_through_hole_diameter": 0.3,
+        "min_track_width": 0.2,
+        "min_via_annular_width": 0.1,
         "min_via_diameter": 0.4,
-        "solder_mask_clearance": 0.0,
-        "solder_mask_min_width": 0.0,
         "solder_mask_to_copper_clearance": 0.0,
         "use_height_for_length_calcs": true
       },
@@ -160,7 +152,7 @@
       "teardrop_parameters": [
         {
           "td_allow_use_two_tracks": true,
-          "td_curve_segcount": 1,
+          "td_curve_segcount": 0,
           "td_height_ratio": 1.0,
           "td_length_ratio": 0.5,
           "td_maxheight": 2.0,
@@ -171,7 +163,7 @@
         },
         {
           "td_allow_use_two_tracks": true,
-          "td_curve_segcount": 1,
+          "td_curve_segcount": 0,
           "td_height_ratio": 1.0,
           "td_length_ratio": 0.5,
           "td_maxheight": 2.0,
@@ -182,7 +174,7 @@
         },
         {
           "td_allow_use_two_tracks": true,
-          "td_curve_segcount": 1,
+          "td_curve_segcount": 0,
           "td_height_ratio": 1.0,
           "td_length_ratio": 0.5,
           "td_maxheight": 2.0,
@@ -192,13 +184,7 @@
           "td_width_to_size_filter_ratio": 0.9
         }
       ],
-      "track_widths": [
-        0.0,
-        0.25,
-        0.35,
-        0.5,
-        0.9
-      ],
+      "track_widths": [],
       "tuning_pattern_settings": {
         "diff_pair_defaults": {
           "corner_radius_percentage": 80,
@@ -225,14 +211,8 @@
           "spacing": 0.6
         }
       },
-      "via_dimensions": [
-        {
-          "diameter": 0.0,
-          "drill": 0.0
-        }
-      ],
-      "zones_allow_external_fillets": false,
-      "zones_use_no_outline": true
+      "via_dimensions": [],
+      "zones_allow_external_fillets": false
     },
     "ipc2581": {
       "dist": "",
@@ -429,7 +409,6 @@
       "bus_entry_needed": "error",
       "bus_to_bus_conflict": "error",
       "bus_to_net_conflict": "error",
-      "conflicting_netclasses": "error",
       "different_unit_footprint": "error",
       "different_unit_net": "error",
       "duplicate_reference": "error",
@@ -455,13 +434,13 @@
       "no_connect_dangling": "warning",
       "pin_not_connected": "error",
       "pin_not_driven": "error",
-      "pin_to_pin": "error",
+      "pin_to_pin": "warning",
       "power_pin_not_driven": "error",
       "same_local_global_label": "warning",
       "similar_label_and_power": "warning",
       "similar_labels": "warning",
       "similar_power": "warning",
-      "simulation_model_issue": "error",
+      "simulation_model_issue": "ignore",
       "single_global_label": "ignore",
       "unannotated": "error",
       "unconnected_wire_endpoint": "warning",
@@ -475,7 +454,7 @@
     "pinned_symbol_libs": []
   },
   "meta": {
-    "filename": "STM32H7_GuitarPedal.kicad_pro",
+    "filename": "reflow.kicad_pro",
     "version": 3
   },
   "net_settings": {
@@ -493,7 +472,7 @@
         "pcb_color": "rgba(0, 0, 0, 0.000)",
         "priority": 2147483647,
         "schematic_color": "rgba(0, 0, 0, 0.000)",
-        "track_width": 0.25,
+        "track_width": 0.235,
         "via_diameter": 0.8,
         "via_drill": 0.4,
         "wire_width": 6
@@ -507,11 +486,65 @@
         "line_style": 0,
         "microvia_diameter": 0.3,
         "microvia_drill": 0.1,
-        "name": "Power",
+        "name": "3v3",
         "pcb_color": "rgba(0, 0, 0, 0.000)",
         "priority": 0,
         "schematic_color": "rgba(0, 0, 0, 0.000)",
-        "track_width": 0.9,
+        "track_width": 0.235,
+        "via_diameter": 0.8,
+        "via_drill": 0.4,
+        "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.2,
+        "diff_pair_gap": 0.25,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "5v",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 1,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.35,
+        "via_diameter": 0.8,
+        "via_drill": 0.4,
+        "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.2,
+        "diff_pair_gap": 0.25,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "dgnd",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 2,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 0.235,
+        "via_diameter": 0.8,
+        "via_drill": 0.4,
+        "wire_width": 6
+      },
+      {
+        "bus_width": 12,
+        "clearance": 0.35,
+        "diff_pair_gap": 0.25,
+        "diff_pair_via_gap": 0.25,
+        "diff_pair_width": 0.2,
+        "line_style": 0,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.1,
+        "name": "mains",
+        "pcb_color": "rgba(0, 0, 0, 0.000)",
+        "priority": 3,
+        "schematic_color": "rgba(0, 0, 0, 0.000)",
+        "track_width": 1.35,
         "via_diameter": 0.8,
         "via_drill": 0.4,
         "wire_width": 6
@@ -524,40 +557,312 @@
     "netclass_assignments": null,
     "netclass_patterns": [
       {
-        "netclass": "Power",
-        "pattern": "+3.3V"
+        "netclass": "Default",
+        "pattern": "/Controller/BT_EN"
       },
       {
-        "netclass": "Power",
-        "pattern": "+3.3VA"
+        "netclass": "Default",
+        "pattern": "/Controller/BT_RXD"
       },
       {
-        "netclass": "Power",
+        "netclass": "Default",
+        "pattern": "/Controller/BT_STATE"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/BT_TXD"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/BUTTON1"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/BUTTON2"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/BUTTON3"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/BUTTON4"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/BUZZER"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/LCD_DC"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/LCD_MOSI"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/LCD_NSS"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/LCD_RESET"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/LCD_SCK"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/SERVO_EN"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/SERVO_PWM"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/STATUS_LED"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/TEMP_MISO"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/TRIAC1"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/TRIAC2"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/Controller/ZERO_CROSS"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/TEMP_NSS_PU"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "/TEMP_SCK_PU"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(C13-Pad1)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(C14-Pad2)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(C5-Pad1)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(C5-Pad2)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(D2-Pad2)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(D3-Pad2)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(FB1-Pad2)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(FB2-Pad2)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(J11-Pad10)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(J11-Pad2)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(J11-Pad4)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(J12-Pad2)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(J12-Pad3)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(J2-Pad2)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(J2-Pad3)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(J2-Pad4)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(LS1-Pad1)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(LS1-Pad2)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(Q3-Pad3)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(R2-Pad1)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(R6-Pad1)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(R7-Pad2)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(RN1-Pad1)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(RN1-Pad3)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(RN3-Pad1)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(RN3-Pad3)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(RN4-Pad1)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(RN4-Pad3)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(RN4-Pad4)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(RN4-Pad5)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(RN4-Pad6)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(RN5-Pad1)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(RN5-Pad3)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(RN5-Pad6)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(RN5-Pad7)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(RN6-Pad5)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(RN6-Pad7)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(U5-Pad1)"
+      },
+      {
+        "netclass": "Default",
+        "pattern": "Net-(U5-Pad3)"
+      },
+      {
+        "netclass": "3v3",
+        "pattern": "+3V3"
+      },
+      {
+        "netclass": "5v",
         "pattern": "+5V"
       },
       {
-        "netclass": "Power",
-        "pattern": "+5V_ISOLATED_POWER"
-      },
-      {
-        "netclass": "Power",
-        "pattern": "+9V"
-      },
-      {
-        "netclass": "Power",
-        "pattern": "/Power/VIN"
-      },
-      {
-        "netclass": "Power",
+        "netclass": "dgnd",
         "pattern": "GND"
       },
       {
-        "netclass": "Power",
-        "pattern": "Net-(D3-A)"
+        "netclass": "mains",
+        "pattern": "/MAINS_L"
       },
       {
-        "netclass": "Power",
-        "pattern": "POWER_JACK_PWR"
+        "netclass": "mains",
+        "pattern": "/MAINS_N"
+      },
+      {
+        "netclass": "mains",
+        "pattern": "/MAINS_OUT1_L"
+      },
+      {
+        "netclass": "mains",
+        "pattern": "/MAINS_OUT2_L"
+      },
+      {
+        "netclass": "mains",
+        "pattern": "GNDPWR"
+      },
+      {
+        "netclass": "mains",
+        "pattern": "Net-(C6-Pad1)"
+      },
+      {
+        "netclass": "mains",
+        "pattern": "Net-(C8-Pad2)"
+      },
+      {
+        "netclass": "mains",
+        "pattern": "Net-(F1-Pad2)"
+      },
+      {
+        "netclass": "mains",
+        "pattern": "Net-(Q1-Pad3)"
+      },
+      {
+        "netclass": "mains",
+        "pattern": "Net-(Q2-Pad3)"
+      },
+      {
+        "netclass": "mains",
+        "pattern": "Net-(R4-Pad2)"
+      },
+      {
+        "netclass": "mains",
+        "pattern": "Net-(R5-Pad2)"
       }
     ]
   },
@@ -566,8 +871,8 @@
       "gencad": "",
       "idf": "",
       "netlist": "",
-      "plot": "fab/JLCPCB/STM32H7_v3_gerbers_JLCPCB/",
-      "pos_files": "fab/",
+      "plot": "",
+      "pos_files": "",
       "specctra_dsn": "",
       "step": "",
       "svg": "",
@@ -577,7 +882,7 @@
   },
   "schematic": {
     "annotate_start_num": 0,
-    "bom_export_filename": "..\\..\\..\\parts\\STM32H7_GuitarPedal_schem.csv",
+    "bom_export_filename": "${PROJECTNAME}.csv",
     "bom_fmt_presets": [],
     "bom_fmt_settings": {
       "field_delimiter": ",",
@@ -639,132 +944,12 @@
           "label": "Datasheet",
           "name": "Datasheet",
           "show": true
-        },
-        {
-          "group_by": false,
-          "label": "Check_prices",
-          "name": "Check_prices",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "MANUFACTURER",
-          "name": "MANUFACTURER",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "MAXIMUM_PACKAGE_HEIGHT",
-          "name": "MAXIMUM_PACKAGE_HEIGHT",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "MF",
-          "name": "MF",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "MP",
-          "name": "MP",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "PARTREV",
-          "name": "PARTREV",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "Package",
-          "name": "Package",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "Price",
-          "name": "Price",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "SNAPEDA_PN",
-          "name": "SNAPEDA_PN",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "STANDARD",
-          "name": "STANDARD",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "SnapEDA_Link",
-          "name": "SnapEDA_Link",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "Availability",
-          "name": "Availability",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "Description",
-          "name": "Description",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "#",
-          "name": "${ITEM_NUMBER}",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "Supplier",
-          "name": "Supplier",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "Supplier Part",
-          "name": "Supplier Part",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "LCSC Part Name",
-          "name": "LCSC Part Name",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "Manufacturer",
-          "name": "Manufacturer",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "Manufacturer Part",
-          "name": "Manufacturer Part",
-          "show": false
-        },
-        {
-          "group_by": false,
-          "label": "LCSC Part #",
-          "name": "LCSC Part #",
-          "show": false
         }
       ],
       "filter_string": "",
       "group_symbols": true,
       "include_excluded_from_bom": true,
-      "name": "",
+      "name": "Default Editing",
       "sort_asc": true,
       "sort_field": "Reference"
     },
@@ -781,14 +966,14 @@
       "intersheets_ref_show": false,
       "intersheets_ref_suffix": "",
       "junction_size_choice": 3,
-      "label_size_ratio": 0.375,
+      "label_size_ratio": 0.25,
       "operating_point_overlay_i_precision": 3,
       "operating_point_overlay_i_range": "~A",
       "operating_point_overlay_v_precision": 3,
       "operating_point_overlay_v_range": "~V",
       "overbar_offset_ratio": 1.23,
-      "pin_symbol_size": 25.0,
-      "text_offset_ratio": 0.15
+      "pin_symbol_size": 0.0,
+      "text_offset_ratio": 0.08
     },
     "legacy_lib_dir": "",
     "legacy_lib_list": [],
@@ -796,17 +981,8 @@
       "version": 1
     },
     "net_format_name": "",
-    "ngspice": {
-      "fix_include_paths": true,
-      "fix_passive_vals": false,
-      "meta": {
-        "version": 0
-      },
-      "model_mode": 0,
-      "workbook_filename": ""
-    },
     "page_layout_descr_file": "",
-    "plot_directory": "../../../parts/",
+    "plot_directory": "cam",
     "space_save_all_events": true,
     "spice_adjust_passive_values": false,
     "spice_current_sheet_as_root": false,
@@ -820,24 +996,12 @@
   },
   "sheets": [
     [
-      "1d54e6f4-7c7a-4f03-b2db-a136bdff5b99",
+      "3a5d650f-9323-4dd3-829c-f3ef85661a3c",
       "Root"
     ],
     [
-      "52799331-6b0e-4f5c-8576-655b01bd4c42",
-      "Power Exp In"
-    ],
-    [
-      "14233757-3729-4fb7-b53b-1203330efce4",
-      "Audio Input Buffer"
-    ],
-    [
-      "56549882-0be3-4804-9aec-d28049bb2b53",
-      "Audio Output Buffer"
-    ],
-    [
-      "5eadc509-523f-4bdd-8821-b5b96b630463",
-      "Controls"
+      "00000000-0000-0000-0000-00005c038c30",
+      "Controller"
     ]
   ],
   "text_variables": {}

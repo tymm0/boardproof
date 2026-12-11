@@ -1,0 +1,127 @@
+[
+  {
+    "repository": "APrymas/Capacitance-Frequency-Meter",
+    "readme_line": 285,
+    "note": "References assembled meter photos"
+  },
+  {
+    "repository": "Blaze-Pascal/EKA-PiF-MIFA",
+    "readme_line": 12,
+    "note": "Reports manufacture of the antenna prototype"
+  },
+  {
+    "repository": "christrotter/shift-register-spi-breakout-pcb",
+    "readme_line": 2,
+    "note": "Reports functional testing of the breakout"
+  },
+  {
+    "repository": "EPSILON0-dev/RP2040-Breakout-Board",
+    "readme_line": 26,
+    "note": "Reports a functional test of the RP2040 board"
+  },
+  {
+    "repository": "GuitarML/GuitarPedalPCBs",
+    "readme_line": 16,
+    "note": "Reports OSHPark testing of the pedal designs, check the specific board"
+  },
+  {
+    "repository": "jsanpe/c2c-64",
+    "readme_line": 27,
+    "note": "Reports a 1R3 batch in progress, confirm completion"
+  },
+  {
+    "repository": "KabukiFlux/jammanator-pi",
+    "readme_line": 16,
+    "note": "Reports testing during live events"
+  },
+  {
+    "repository": "karimf1/rover-panel-pcb",
+    "readme_line": 218,
+    "note": "Reports PCBWay fabrication"
+  },
+  {
+    "repository": "nithinmathewjoji/Schrodinger-Clock-PCB-Watch-",
+    "readme_line": 98,
+    "note": "Describes prototype fabrication"
+  },
+  {
+    "repository": "peteryazdi/Ultrasound-Imaging-System",
+    "readme_line": 16,
+    "note": "Reports a Rev 0 build and water tests"
+  },
+  {
+    "repository": "rspolyak/desk-dashboard-hw",
+    "readme_line": 12,
+    "note": "Reports board testing"
+  },
+  {
+    "repository": "Rufilla/LuckFox-Core3506-Carrier",
+    "readme_line": 12,
+    "note": "Reports Rev A bring-up and rework, verify revision"
+  },
+  {
+    "repository": "siddhipatel911/memory-game-pcb",
+    "readme_line": 49,
+    "note": "Reports PCBWay manufacture of the memory game"
+  },
+  {
+    "repository": "skarrmann/sha",
+    "readme_line": 3,
+    "note": "Shows a completed build, confirm switch variant"
+  },
+  {
+    "repository": "trailcurrentoss/TrailCurrentTapper",
+    "readme_line": 3,
+    "note": "Links the assembled board image"
+  },
+  {
+    "repository": "UzixLS/zx-multisound",
+    "readme_line": 29,
+    "note": "Reports ZX Evolution testing, verify revision A2"
+  },
+  {
+    "repository": "VorosEgyes/ArcDice",
+    "readme_line": 69,
+    "note": "Links an illuminated assembled board photo"
+  },
+  {
+    "repository": "skarrmann/cata",
+    "readme_line": 9,
+    "note": "Shows a completed build, confirm KS-33 variant"
+  },
+  {
+    "repository": "UzixLS/rgb2svideo",
+    "readme_line": 6,
+    "note": "Links a board photo, verify revision C"
+  },
+  {
+    "repository": "qetad13/atmega128-pov-display",
+    "readme_line": 9,
+    "note": "Shows the finished display"
+  },
+  {
+    "repository": "KabukiFlux/Scart-Megadrive-2-12v-cable",
+    "readme_line": 20,
+    "note": "Shows a completed cable assembly"
+  },
+  {
+    "repository": "MateoHadzimustafic/Operational-Amplifier-Test-Board",
+    "readme_line": 11,
+    "note": "Reports a built and tested amplifier board"
+  },
+  {
+    "repository": "weymanxu/rp2040-macropad-firmware",
+    "readme_line": 18,
+    "note": "Reports measurements on the real macropad"
+  },
+  {
+    "repository": "scottdube/deskhack",
+    "readme_line": 130,
+    "note": "Shows the completed board on the test rig"
+  },
+  {
+    "repository": "Pai-88/emg-robotic-hand",
+    "readme_line": 7,
+    "note": "Reports a hand-soldered rev E board and verified USB telemetry"
+  }
+]

@@ -23,7 +23,12 @@ fn main() -> Result<(), Box<dyn Error>> {
                 .or_default()
                 .entry(p.number.clone())
                 .or_default()
-                .insert(p.net.clone());
+                // KiCad's XML exporter uses this sentinel for an empty net.
+                .insert(if p.net.is_empty() {
+                    "<NO NET>".into()
+                } else {
+                    p.net.clone()
+                });
         }
     }
     println!(

@@ -76,18 +76,18 @@
     "purpose": "4-layer hierarchical analog/mixed-signal board (KiCad 10); exercises KiCad 10 multi-sheet schematic + 4L PCB"
   },
   {
-    "id": "guitarpedalstm32",
-    "repository": "GuitarML/GuitarPedalSTM32",
-    "revision": "72dfd26114fa515f8440eb86c7d32173be304a98",
+    "id": "reflow",
+    "repository": "windsorschmidt/reflow",
+    "revision": "96fc2ec3fa65cbd8dfdaf225b4b3147277c5fd29",
     "license": "MIT",
-    "entry": "guitarpedalstm32/STM32H7_GuitarPedal.kicad_pro",
-    "copper_layers": 4,
+    "entry": "reflow/reflow.kicad_pro",
+    "copper_layers": 2,
     "pcb_versions": [
       "20241229"
     ],
     "sch_versions": [
       "20250114"
     ],
-    "purpose": "4-layer STM32H7 MCU + USB + audio pedal (KiCad 9); exercises THM-003 neckdowns, EE-002/010, DFM-008/009"
+    "purpose": "Two-layer hierarchical oven controller with a THM-003 neckdown and return-path diagnostics."
   }
 ]

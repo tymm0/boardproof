@@ -7,6 +7,11 @@ on:
     # Run nightly at 05:17 UTC
     - cron: "17 5 * * *"
   workflow_dispatch:
+    inputs:
+      require_release:
+        description: Require complete production review and per-rule evidence
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -29,27 +34,30 @@ jobs:
       - name: Cache Cargo registry and target
         uses: Swatinem/rust-cache@v2
 
-      - name: Cache downloaded real-board corpus
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/boardproof-corpus
-          key: boardproof-corpus-v2-${{ hashFiles('tests/parity/corpus.json') }}
-
       - name: Build release CLI binary
         run: cargo build --release --locked --bin boardproof
 
+      # Keep designs and full diagnostics on this runner. Never share them via Actions caches.
       - name: Run BoardProof across pinned real-world KiCad corpus
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 tests/corpus/run_corpus.py \
             --bin target/release/boardproof \
-            --cache ~/.cache/boardproof-corpus \
-            --determinism \
-            --timeout 30 \
-            --min-parse-rate 0.95 \
+            --cache "$RUNNER_TEMP/boardproof-snapshots" \
+            --determinism --aggregate-only \
+            --reports "$RUNNER_TEMP/boardproof-reports" --jobs 3 --timeout 90 \
+            --min-parse-rate 0.995 \
             --json-out corpus-summary.json \
             --markdown-out corpus-summary.md
+
+      - name: Check labels, independent width audit and seeded defects
+        env:
+          REQUIRE_RELEASE: ${{ inputs.require_release }}
+        run: |
+          flags=()
+          if [[ "$REQUIRE_RELEASE" == true ]]; then flags+=(--require-release); fi
+          python3 tests/corpus/accuracy.py --bin target/release/boardproof \
+            --cache "$RUNNER_TEMP/boardproof-snapshots" --reports "$RUNNER_TEMP/boardproof-reports" \
+            --aggregate-only --out accuracy.json "${flags[@]}"
 
       - name: Publish corpus summary to workflow summary
         if: always()
@@ -59,7 +67,7 @@ jobs:
             cat corpus-summary.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Upload corpus report artifacts
+      - name: Upload aggregate measurements only
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -67,6 +75,7 @@ jobs:
           path: |
             corpus-summary.json
             corpus-summary.md
+            accuracy.json
           retention-days: 14
 
   kicad-cli-parity:
@@ -82,16 +91,9 @@ jobs:
       - name: Cache Cargo registry and target
         uses: Swatinem/rust-cache@v2
 
-      - name: Cache downloaded real-board corpus
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/boardproof-corpus
-          key: boardproof-corpus-v2-${{ hashFiles('tests/parity/corpus.json') }}
-
       - name: Pull official KiCad container image and create kicad-cli shim
         shell: bash
         run: |
-          mkdir -p "${HOME}/.cache/boardproof-corpus"
           docker pull "${KICAD_IMAGE}"
           mkdir -p "${RUNNER_TEMP}/kicad-bin"
           cat << 'EOF' > "${RUNNER_TEMP}/kicad-bin/kicad-cli"
@@ -101,7 +103,6 @@ jobs:
             -u "$(id -u):$(id -g)" \
             -v /tmp:/tmp \
             -v "${GITHUB_WORKSPACE}:${GITHUB_WORKSPACE}" \
-            -v "${HOME}/.cache/boardproof-corpus:${HOME}/.cache/boardproof-corpus" \
             -w "${PWD}" \
             "${KICAD_IMAGE}" kicad-cli "$@"
           EOF
@@ -113,13 +114,66 @@ jobs:
         run: cargo build --release --locked -p boardproof-kicad --example netlist
 
       - name: Verify schematic netlist parity vs kicad-cli (compat fixtures + permissive corpus)
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python3 tests/parity/check.py \
+          status=0
+          TMPDIR=/tmp python3 tests/parity/check.py \
             --reader target/release/examples/netlist \
-            --corpus-cache ~/.cache/boardproof-corpus
+            --hierarchy-cache "$RUNNER_TEMP/boardproof-snapshots" \
+            --corpus-cache "$RUNNER_TEMP/boardproof-snapshots" \
+            > "$RUNNER_TEMP/boardproof-parity.log" 2>&1 || status=$?
+          # Pin names and exporter diagnostics stay on the runner even on failure.
+          grep -E '^[0-9]+/[0-9]+ projects matched$' "$RUNNER_TEMP/boardproof-parity.log" || true
+          exit "$status"
 
       - name: Verify EE-012 parity vs kicad-cli pcb drc --schematic-parity
         run: |
           cargo test --locked -p boardproof-cli --test semantic -- --ignored
+
+  performance:
+    name: Release latency and peak memory
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build production CLI and ingestion probe
+        run: |
+          test -x /usr/bin/time || sudo apt-get install -y time
+          cargo build --release --locked -p boardproof-cli --bin boardproof \
+            -p boardproof-kicad --example measure_ingestion
+      - name: Check warm-cache ceilings
+        run: |
+          python3 tests/ci/performance.py --bin target/release/boardproof \
+            --reader target/release/examples/measure_ingestion --cache "$RUNNER_TEMP/boardproof-snapshots" --out performance.json
+      - name: Profile ingestion with Criterion
+        run: cargo bench --locked -p boardproof-rules --bench ingestion -- --sample-size 10
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: performance
+          path: performance.json
+          retention-days: 14
+
+  fuzz:
+    name: Parser and geometry fuzzing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-04-15
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - run: cargo install cargo-fuzz --version 0.13.1 --locked
+      - name: Run smoke on pushes and 10 million cases nightly or on demand
+        env:
+          RUNS: ${{ github.event_name == 'push' && '2500' || '2000000' }}
+        run: python3 fuzz/run.py --jobs 2 --runs "$RUNS"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fuzz-results
+          path: fuzz/artifacts/summary.json
+          retention-days: 14

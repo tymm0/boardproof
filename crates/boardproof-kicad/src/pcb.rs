@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use boardproof_ir::{CopperLayer, DesignGraph, PointNm, ProjectMetadata, Stackup, TrackSegment};
 use boardproof_sexpr::{Node, ParseError, SExpr, Span, parse};
-mod copper;
+pub(super) mod copper;
 
 use crate::syntax::*;
 fn default_copper_thickness(name: &str) -> Option<i64> {

@@ -79,6 +79,26 @@ pub fn load_target(target: &Path) -> Result<DesignGraph, KicadLoadError> {
     load_design(target, LoadMode::All, None)
 }
 
+/// Filesystem-free adapters for the separate libFuzzer workspace.
+#[doc(hidden)]
+#[cfg(feature = "fuzzing")]
+pub mod fuzzing {
+    use super::*;
+
+    pub fn board(source: &str) {
+        let _ = pcb::decode(source, "input.kicad_pcb".into());
+    }
+
+    pub fn schematic(source: &str) {
+        let _ = schematic::decode_sheet(source);
+    }
+
+    pub fn edges(outline: &mut boardproof_ir::BoardOutline) {
+        pcb::copper::stitch(outline);
+        outline.inspect_edges();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

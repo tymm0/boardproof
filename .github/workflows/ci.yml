@@ -30,6 +30,11 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
+      - name: Check benchmark and fuzz harnesses
+        run: |
+          cargo +stable fmt --manifest-path fuzz/Cargo.toml --all -- --check
+          python3 -m unittest discover -s tests/corpus -p 'test_*.py'
+
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 

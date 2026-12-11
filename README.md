@@ -38,7 +38,9 @@ JLCPCB specifies a minimum text height and stroke of 1.0 mm and 0.15 mm for stan
 
 ## License
 
-Apache License 2.0 (see [LICENSE](LICENSE)). Provided "AS IS", without warranty of any kind.
+BoardProof uses the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution.
+The [third-party test boards](tests/corpus/README.md) retain their upstream licenses.
+BoardProof is provided "AS IS", without warranty of any kind.
 
 ## Engineering Disclaimer
 

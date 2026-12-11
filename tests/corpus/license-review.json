@@ -1,0 +1,2090 @@
+{
+  "schema": 1,
+  "reviewed_on": "2026-12-11",
+  "projects": [
+    {
+      "repository": "Aanuoluwap/555blinker",
+      "revision": "2840a08e6ffd040bc692c0e1462025497c142ab8",
+      "entry": "esp32-sensor-board/esp32-sensor-board.kicad_pro",
+      "sha256": "04d0d2ef846b8b21091257a5c08b02c8560206c1cea72a8da1a5500612070c21",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "c52bc4885400875ab00106600c71d582741c74f5c7f2faaac5f372178bc19810",
+        "README.md": "1a4417bf79a1f185d2dc3fef6733fd5dca9848d9a2df233b06691296ac9be9ec"
+      }
+    },
+    {
+      "repository": "aarushhi07-X/esp32c3-sensor-board",
+      "revision": "e27044ff09f752cc648c286e72f05124e19390f1",
+      "entry": "hardware/kicad/esp32c3-sensor.kicad_pro",
+      "sha256": "2c93592c87c7c1a34ca317d71ad1ddf00fbb556472d6b38461f9df1d5386a95e",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "4bc91b29559713262ad0a136e277ca33dc8310062f6a86643d375b6402336c88",
+        "README.md": "f8206988df423520837d7eaa6efa6ee4a7e9a851b6f5e8bfabbdd6ae1213e4ba"
+      }
+    },
+    {
+      "repository": "aeldar/biggus-darkus",
+      "revision": "b0bdfa6f2007c698bdfb6f6116d369ec39851747",
+      "entry": "pcb/biggus-darkus-pcb.kicad_pro",
+      "sha256": "640d8ad7cf69eec52e9c7e646ca6e4b675d04fb37dddb51db47feeef9c992963",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "05173d8feadbb20a05fdccb02c3109d69b67cacc1487372c8c20a7ee3bd51d60",
+        "README.md": "fd6aa0c69e10b79aa6ef5298d82ab3e2d6382d47eb339dd8d28f20c294636658"
+      },
+      "scope": "Project-wide grant confirmed in README line 38. No narrower terms found for the selected design."
+    },
+    {
+      "repository": "ai03-2725/muon",
+      "revision": "bf5e7d899f4c8786cce2f98390d59f0559889b41",
+      "entry": "Var-B/muon.kicad_pro",
+      "sha256": "8a8b470ac9658bbe08cc5b51615a95f74020ee8880df0ba2e1672f0ec563861f",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "89336560e831b833775f25308c65f34f2c58eacfe990076901d08d1f70d333d9",
+        "README.md": "de07c8d62511ce7b77b1e9a41981957c06dbff12f2aec35c8d0f5ee980190757"
+      }
+    },
+    {
+      "repository": "ajkumar-1907/POWER-ELECTRONICS-LIB",
+      "revision": "244045cae8e9f00db82695ba72c1f2bd14855f76",
+      "entry": "dual-active-bridge/dual-active-bridge.kicad_pro",
+      "sha256": "a87b7cbc12ed56930f36d6093ab6a2e4ac64fcd2eb0e02a763580cf32d6ffc78",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "4bb939cf3eb141ded66cfbac0bf5121f7f3a58e0d83e68f1389fe715ba1cd4f9",
+        "README.md": "30198bd188611bc80975a802a86dabd7f8c0565ba9e68daa5a2a33db04cdd3fc"
+      }
+    },
+    {
+      "repository": "akita11/RS485M_Unit",
+      "revision": "c31bf9768429169b3aebd869ab8ea9ee52b31c32",
+      "entry": "RS485M_Unit.kicad_pro",
+      "sha256": "daf078d5364215e0317e5ce4d8a79b533850d081b8a6839c467d073e7918b49a",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "03962f3ec061ce8af2f7f95867f935849033e2802556d5cd058166b6d3b27852",
+        "README.md": "976245f28afa902a937f81984a2a930559835dc2664952cf1805fd41e043b3b7"
+      }
+    },
+    {
+      "repository": "akoerner-dev/ClearBell",
+      "revision": "4c0e736926ca31fc1610070279d5a8d8ab7bb30f",
+      "entry": "hardware/Ausseneinheit/ClearBell_V0.2.kicad_pro",
+      "sha256": "069f5a9461877dbcb5926fa0b80275836912c107b3b8a6622c6a34ebab346619",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "31f4d925e71788f06f8b57e050a1e20fa56591b5760e5de514f845d295f72947",
+        "README.md": "13453f5b86e43c1b63c14126b18ac9c878552de2e4901d0f980a9522b16a1733"
+      }
+    },
+    {
+      "repository": "anfroholic/wirebond.svg",
+      "revision": "ba7ebadaea234192699beba4d5d59422bf38efd8",
+      "entry": "examples/waferspace/cob/1x1-mezzanine.kicad_pro",
+      "sha256": "7993651362bfde0709ad9773be481159614ba17b79185352ce09df2e11061a4e",
+      "repository_license": "MIT",
+      "hardware_license": "Apache-2.0",
+      "grant": "README.md",
+      "scope": "README line 184 assigns the wafer.space example to Apache-2.0. SOURCES.md line 10 identifies the board. The root MIT grant covers the tool.",
+      "files": {
+        "LICENSE": "b65b58fda724683260940f21e358e3d9cefda4991b434126f2c23f64c38ce6f4",
+        "README.md": "1b5ef9141b219be273fb0bae5f36b97ab1f760f9ddc031b5a800143db4b8fba6",
+        "examples/waferspace/SOURCES.md": "ba32e39a42272b135a9ec8be941749d3a39d681fac4bcacb5f906cbc0356c0ee",
+        "LICENSE.Apache-2.0.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      }
+    },
+    {
+      "repository": "anujthakur512/Buck-Converter-5V",
+      "revision": "28aa66de52ca153df6c77a5a9460d32b3ae99fb8",
+      "entry": "5V regulated safe power supply.kicad_pro",
+      "sha256": "e17f3f45e45f15832453adc2e2f3ec1f9766c01c0c65bb8012dd35f62934a41f",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "60d62e9f2d0c9e131d8875261fbe6b54e4c80bbe308885c7097454f2c566ad68",
+        "README.md": "282619b22283fd22557f6a07465d2433a033de08e44935aa7b31bcc5ff71de25"
+      }
+    },
+    {
+      "repository": "Apoll011/avi-hw-mesh-node",
+      "revision": "b5c49228e6d8b563c319fb3371303b98bdbcdb11",
+      "entry": "Hardware/ORBIT.kicad_pro",
+      "sha256": "ab88a3d821d58a569aaf6b9ddd136d45337c2e022cf7af2f66faa22281329429",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "e623293e075da12b7baa12c0af704f654e3e1e049f408388e7fa91896503f545",
+        "README.md": "7316fc0acfdf00a87052da31d2a60ce2c0b46a715e15f1b3a7ef96da3e643022"
+      }
+    },
+    {
+      "repository": "APrymas/Capacitance-Frequency-Meter",
+      "revision": "aadcdcb34a7ead229a3f81b926125d4e7ec415d8",
+      "entry": "hardware/KiCad 9.0/Miernik_płytka.kicad_pro",
+      "sha256": "ccf46fc6ec48d3f9efd5475f65c804c5b3effdc4f33f5af4656cb57ef4853d9a",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "bb69b117229a84b78748b4c6974f79a59efbd904a4c61dbd7f63d98ff053a3a3",
+        "README.md": "a0bd51d4db21f52240690ad0879fb986bf061a6fecb9ce739e980f19e7db415a"
+      }
+    },
+    {
+      "repository": "atillaertas1/tamga-pcb",
+      "revision": "de01d086d85fc5c97ae9191790496ceedf4b5b2b",
+      "entry": "examples/esp32c3-devboard/esp32c3.kicad_pro",
+      "sha256": "4106866b9f7701480e67f01173e71ddcc7966af38d7531c3c034cfec8ab8bb0a",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "aefe4d6d398cfbb1df7943c4ca3ce59e94420777e615ccc07ec070e794825eff",
+        "README.md": "25f374b61bfdaaa07d0320fde04a15efe115cfe81a9d230924e3210af95bc2e6"
+      }
+    },
+    {
+      "repository": "atoomnetmarc/ADLSC",
+      "revision": "3aecf18cfb2dffa2b83f3e08038c563ee9e2df65",
+      "entry": "Kicad/ADLSC.kicad_pro",
+      "sha256": "7db87d981fcefb29087895c823821bb6d3644f4eed99337a3aea100ef2df8e63",
+      "repository_license": "Apache-2.0",
+      "hardware_license": "Apache-2.0",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "README.md": "3902ab5f16a5e5f28b31ca02605e63bdb089c6a6d5554a18c7549805f10423eb"
+      }
+    },
+    {
+      "repository": "benkrasnow/1v2-boost-converter",
+      "revision": "d27d39c5a614dc5a29f9b90ffc39c25bc312ed84",
+      "entry": "1v2boost/1v2boost.kicad_pro",
+      "sha256": "5746a126b54a784ba5ba3ff2b7e127770aef355279eb5b00a603e18d49096174",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "ff3cf887ede2ad54e01f160435607d37d9f833f04e9ebbbe007a4b6953edc54c",
+        "README.md": "d62ed12dd1bd5ab9327824850a158a216e099a242c9be8263faa007a327c2340"
+      }
+    },
+    {
+      "repository": "Blaze-Pascal/EKA-PiF-MIFA",
+      "revision": "06b2926c94d0f25d2a4ccb460808a3ad01394e52",
+      "entry": "KiCad/AntTest.kicad_pro",
+      "sha256": "dc9e47b0959c410e0895499726a8b0bb3efc1d067b1be3ad50636d5306b312fe",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "c443e5436fce40ef2b0e3454ab4ff074f504965782c3140f734566482ab1499e",
+        "README.md": "11e36464be13c08370aeb11b58311bdd91f54c2673238a1264d9dad71e9da3e3"
+      }
+    },
+    {
+      "repository": "BlitzCityDIY/BlitzCity_PCB_Projects",
+      "revision": "04bca5e74a4220d089482d8da27c1f395760975c",
+      "entry": "encoderBreakout/encoderBreakout.kicad_pro",
+      "sha256": "7a0b4297fb7476848f65a3432010ef58b32081feda80dc1351348fa413a8d679",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "ea9a4be530220378603b59d47a4c639caa905949550658d0edc86dd98d16297a",
+        "README.md": "fdaced6abea3c1a2cff66f9ff474f5444b98657bbd0efb89bb04e8ea6e785858"
+      }
+    },
+    {
+      "repository": "Bolukan/KiCAD",
+      "revision": "2e72217bdcbfd7bd0f1315ecd472b9dc09c88849",
+      "entry": "MoistureHub/Moisturehub.kicad_pro",
+      "sha256": "9ee759d005bbed24699a74daf6abe9a0054208628232995bdd4204c0ccb04022",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "0d565d6177412e145ae44499d54978d3d298c38041bd10b2ce747df9fe87e879",
+        "README.md": "0088031bfe7182fefa50161b14dd66f5bd0a31e09fbaf3f55446fcbc4667e5d2"
+      }
+    },
+    {
+      "repository": "brenocq/bldc-motor",
+      "revision": "b74fb1d7a4637e437ef5a33e78a36db7c28fac7e",
+      "entry": "electronics/BLDCM-Power/BLDCM-Power.kicad_pro",
+      "sha256": "1bd48cc464bd87e8937a9bc528fad438a6437c0a3fe3c6b350d344a20d1e846d",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "bc3afeda740ad80005ff8aef69ae0f0e64a66af47ef07a3d064ca3e31a24b528",
+        "README.md": "db3e570a2c672b0f30906fe4913eb627040431cbb3836aa1ecdd5470d05710c6"
+      }
+    },
+    {
+      "repository": "briantate/D21SequansAdapterBoard",
+      "revision": "a09147c595c69f744f322576bd3a245987f8939c",
+      "entry": "D21SequansAdapterBoard.kicad_pro",
+      "sha256": "6f300290d235324ee9f530be4cd0fb9e8e2361f7cfe71cd46c6c6bc3d7443b70",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "88ca3d55437c5f457b8d89d761e2acaf9c09e691f9abe7c2b0d0f01c70dd5d72",
+        "README.md": "a1db20d1c3a478fbe73261b1e364ff46e02ecde717458a8b17ae7119a82126e5"
+      },
+      "scope": "Repository grant applies to the selected design. No separate hardware grant or conflicting notice found in the pinned tree."
+    },
+    {
+      "repository": "CalgaryToSpace/CTS-Ground-Station-UHF-Antenna-Switch",
+      "revision": "f4dd703edb7bb7d65a71d02e68d3c37b1ae9a884",
+      "entry": "UHF_Antenna_Switch/UHF_Antenna_Switch.kicad_pro",
+      "sha256": "58514a218ecb429e6931c2dab3e8b84e1697d75e16356b2432b46ec2fdb1d59a",
+      "repository_license": "Apache-2.0",
+      "hardware_license": "CERN-OHL-P-2.0",
+      "grant": "LICENSE-PCB",
+      "scope": "README line 41 assigns the hardware to LICENSE-PCB. The software license does not govern this board.",
+      "files": {
+        "LICENSE-PCB": "1b0ac74323adc5932ea5d80170ff424e1d82709851ce39acf85106bfdac2c5c7",
+        "README.md": "24682fe9249d3b4dfdfb122ffbf6051889d54a6f39712cfb6b2b02e89a84ec11"
+      }
+    },
+    {
+      "repository": "Cenciarini/HighSpeed-LineFollower-STM32",
+      "revision": "fab1d80eaa8ad772b2a3f7e7880a7a68d9088f10",
+      "entry": "PCB_Micro/PCB_Micro.kicad_pro",
+      "sha256": "bec2f3f19b1c0fbbbfba059f7ebd875e3142c54bf3b7b48da968f1b5968b75a6",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "4ca433e7bfdb4bdeb0a1a5fdada86df23c1907df1e082e7d1ab30fdb16dd068d",
+        "README.md": "9881930213e12f05050c4d635bb87775a84d70d7662c493d9d931cd0165851b2"
+      }
+    },
+    {
+      "repository": "chl33/Dough133",
+      "revision": "e75ea4919260901a7775f871b3bbf09bd719590e",
+      "entry": "KiCAD/DoughLee2.kicad_pro",
+      "sha256": "c8331fbc289695d32fc59dcacef5975dda0d41c8b768cd144d280d428187c488",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "2801b4096f8bd401ee7897bf6e678ec0562221a8e84ddf8134e59865677cc9e3",
+        "README.md": "383888247f1f85ea1814ff42fa835041f5bec8fde1eb20b07a2dd4476bb778a0"
+      }
+    },
+    {
+      "repository": "chl33/Garage133",
+      "revision": "dc3470f2c0d45f32cc8c08082720fab1308b6245",
+      "entry": "KiCAD/Garage133.kicad_pro",
+      "sha256": "e38e8fe32fa282301604d4a90ff4d630e1e8a56e236718b89b982c145d730fc8",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "2f9b48461d715ccfb944fa2201a97d6baa916e1335c6746faf0cc8b2031b4114",
+        "README.md": "0c36f421024f6075bca897f59b36416fb7dd7c55bae8e1d8e342296e4aab8fff"
+      }
+    },
+    {
+      "repository": "chl33/Plant133",
+      "revision": "3f579ea28dc1d0df5321262bc49d19ee72a16201",
+      "entry": "KiCAD/Plant1337.kicad_pro",
+      "sha256": "c9064d2dc83b9321affa7cb6d8d886a6babe829d8224ef5d9e61f42bdc78a4eb",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "c568afe656570ea0880997c115b7947dbbdedf4fefa8078d0341785a653f5d62",
+        "README.md": "401367634035e9722aa28e3d5850c3ded5c02f7a626671c4b6549bc552d69f9e"
+      }
+    },
+    {
+      "repository": "christrotter/shift-register-spi-breakout-pcb",
+      "revision": "543dd90f1a7e95949d31d4c137593244efef5a07",
+      "entry": "shift-register-breakout-pcb.kicad_pro",
+      "sha256": "8a1d3b096011d786062ab46de19b9e8c447b23fae640bddc95c9826510b337b6",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "4b29b63bd61d0352d32ef7053c0c01b99cd036cc03f7a4bd037bee0606284f2d",
+        "README.md": "60d84a4e390d4688548226ff46b68547232a6fd1588596e15695930c9dfe1bf2"
+      }
+    },
+    {
+      "repository": "conductive-brain/PCB",
+      "revision": "c3906c7de21ba4bbbac70a51562e688177a5cfe0",
+      "entry": "ORX_Lite_Receiver/hardware/ORX-LITE one-channel optical receiver/ORX-LITE one-channel optical receiver.kicad_pro",
+      "sha256": "38bdff285be968951313843443bd861d457af4bda2ec73c69823054137a10fa3",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "972e42e38fbee934bdea5b9416606d4bedb309536a00109dbd2b9863c96fd55d",
+        "README.md": "e6c2e9728f17af6f893618a9b52dc046ae17c00fdeeb0b30e1be7c7230f93e25"
+      },
+      "scope": "Project-wide grant confirmed in README line 10. No narrower terms found for the selected design."
+    },
+    {
+      "repository": "CopperPilot/copper-pilot-cli",
+      "revision": "6186810a26a51b6fff0f23cfaac1b48df7e7511d",
+      "entry": "examples/002_cm5_camera/cm5_camera/cm5_camera.kicad_pro",
+      "sha256": "043acae2557335129124c3fdb3a50a282d799d28d759456a5b14619ad6ba5f24",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "e43f14f50fb1cbc513077f27e084aef6f88d222ff098b74eedf7543f70e2da44",
+        "NOTICE": "992a57de2caae36847af897baabe3748568fb3a62c13b1a2e898a96e9cfc4957",
+        "README.md": "71eb3e18d59b05eb6a6f03a07fa505cfb2de3378d0a4bafc20843e16c2e894fb"
+      }
+    },
+    {
+      "repository": "Crem2y/pico-console-v2-pcb",
+      "revision": "bcfe82ab8aac50859b82ee63cc22afedb19c5912",
+      "entry": "pico_concole_v2_daughter_board.kicad_pro",
+      "sha256": "26a7107231d7bfb937598f3e903551138dcc2e4f92b6c6ec14496ea4884e1e0e",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "e4c5010df875cd8bdb868a5215987bdb7412951182fd50b9a5901f3c31cdcda5",
+        "README.md": "422b4e8aff49553ff4c4ff0e86ae3e222915cd37f964c40b9344e027218fe44e"
+      }
+    },
+    {
+      "repository": "DADDesign-Projects/Asynchronous-SPDIF-Mixer",
+      "revision": "0a4008a0825cbdecd9b294c0d539558beefa1272",
+      "entry": "KiCad/MIxer_SPDIF_V1.0.kicad_pro",
+      "sha256": "a8db9a2cfea5053f432a3246906e8e7ef668cc06a8d8e83126523ca3d49a66ff",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "e08face41847d6f2f7b639269b9138c7d17d05f8037cd6bffca024f5482a3ef3",
+        "README.md": "52d28ac4290f296b900d4edae270418aefd4aabd7831ccb7fafaa7b7d6ac7f34"
+      }
+    },
+    {
+      "repository": "david-alvarez-rosa/FakeKeyboardMouse",
+      "revision": "d3a2dacaa035f87893e38a03540c358adf7cc497",
+      "entry": "hardware/rp2040-usb-a/fake_keyboard_mouse.kicad_pro",
+      "sha256": "72c0fabde9bb596b5723ccb972f57f86b4b9aef36f92b758a77f07c6e248ff9e",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "104d2aa343edc18c249f98e9d10af09a6066f9a98a9a1bb9549cfd00404ca4d7",
+        "README.org": "6a8c2397cb12f33b6dc253a864ab35b0f94f500b319fa9791aa426cb51ea8c43"
+      }
+    },
+    {
+      "repository": "DennisRathgeb/doppler-radar-detector",
+      "revision": "3da2c4d56ded705e37df0381e348aa455e786d04",
+      "entry": "hardware/kicad/HW_Radar_V3/HW_Radar.kicad_pro",
+      "sha256": "73685e0bfc771b043dfcfa15de477c9a119cefd937e8ec14cff63621aa587fc4",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "43b50b7468d889cb08a644517567c9e7cf7f7d42f2ac495c4fccc50e92aee32d",
+        "README.md": "1696742dc378f0cc1bb6ab6e1b8adfcaad4a55bc5344b6dac9300378e821d43c"
+      }
+    },
+    {
+      "repository": "drelectro/ns32k-timewarp",
+      "revision": "d4b98515f3af2560ba94c0e860e309a2facf26eb",
+      "entry": "ns32k-timewarp.kicad_pro",
+      "sha256": "dd306f26aedf23b4dbf8f77a7625e49a8297fe456afff014b7c9320845e2b3b5",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "f6dc09483c173fced56c324318c7348724afa7f5ee665f1c7cbf9ace70b85230",
+        "README.md": "a76817ffd7854ee8ad81163ca69591cc60d9fa7484dd2a4a5d6233aea6591c12"
+      }
+    },
+    {
+      "repository": "DSFarfanF/ledlab",
+      "revision": "070fd0b14e7028e723a4caa8e9acc8dd28e914a9",
+      "entry": "ledlab_pcb/labled.kicad_pro",
+      "sha256": "87c07617ad64f7ddbf3280dc2b189b727553c3fd5aff04ff5cbb2fce0f683784",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "c6d31292cbef8138bfeb7ef88873249edd64d50f3a768bedcbaf7eba9801dfd5",
+        "README.md": "d5ac2c661c8d7506cc1be02242e10a1b9ae76dfb3004eb53452278737123303d"
+      },
+      "scope": "Repository grant applies to the selected design. No separate hardware grant or conflicting notice found in the pinned tree."
+    },
+    {
+      "repository": "eddyzow/Easy75",
+      "revision": "550c15d7ee2ae4c8caa9dc0f880b7ed992053389",
+      "entry": "pcb/easy75.kicad_pro",
+      "sha256": "026da7bbde0dd33292ab207a7e293a949869127860ce456f83cc84ca85622a36",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "4f0216752e1893cb1666135a4775d113ec24733421e3ce64e62b8d985ddee328",
+        "README.md": "702c47c4a28e018a505fbe5738ee1e14496c9119f165b5375178940522f10adb"
+      }
+    },
+    {
+      "repository": "electroLAB-Belgium/Simon-electroLAB",
+      "revision": "5834c07ac555e596d53b65cfe8dbc20865a91201",
+      "entry": "Simon elab V2.kicad_pro",
+      "sha256": "01a0d2d6000e6ab163767694346b3f4b1004f5081520506c09db44427c36eda7",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "ef88dc54f3f7f9d5c25d38e7003575a22ac1c1c2dfb7d9ef7802e624d4774388",
+        "README.md": "d9a75b81821db86ad2270220526cea4759fa3ab259a68ff2e2b4ff5253ec2635"
+      },
+      "scope": "Repository grant applies to the selected design. No separate hardware grant or conflicting notice found in the pinned tree."
+    },
+    {
+      "repository": "EPSILON0-dev/RP2040-Breakout-Board",
+      "revision": "41f79c094de0aa41f793149ba0a23ab9ead1d70a",
+      "entry": "RP2040.kicad_pro",
+      "sha256": "29efd137ae0da05665b406f17cba48ed38180af1d695f25b6e62a4b19209a913",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "37d95ef814e6ad7e13eaaaace7c61d6dc1ae454c73d6b496f87c09cfe7d414fc",
+        "README.md": "fc0fa8c626132ac79b837ed6cae55eb484da88ab8260bcb5d8d56e4937569a72"
+      }
+    },
+    {
+      "repository": "ExTc-aShiSh/buck-converter-kicad-design",
+      "revision": "1b994244eb07ca2b4b6d459176448c4245a9e49d",
+      "entry": "buck converter.kicad_pro",
+      "sha256": "10b2f3d8bc081e7cc081b364d30380a16fce2b133d66fcc3ba99d060bfbe7ecb",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "9fa7437c197d9f69570701e2bafd9b7f626617a94aea7892bb7e54f45c5a8e14",
+        "README.md": "690684f9ad1d003d6d4e6a529a06c213f0c103377fce2744da01d0e39c5c99c8"
+      }
+    },
+    {
+      "repository": "ExTc-aShiSh/Power-Supply-12v-DC-",
+      "revision": "97f400ae39d37cbc1f313eb324709ce433acba33",
+      "entry": "PCB_files/Power Supply.kicad_pro",
+      "sha256": "a299c3f59976a6b54754c23e9a55581777d1a2db902439f83c7c3095e704a3c3",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "9fa7437c197d9f69570701e2bafd9b7f626617a94aea7892bb7e54f45c5a8e14",
+        "README.md": "b6d63496a42e38e2f9671d1c601fe2c7d7e4a58bfa6e94911ce123216e975434"
+      }
+    },
+    {
+      "repository": "FForzano/xgsail-e1",
+      "revision": "5b9585202886ae64565268d92d4c662fc63111a8",
+      "entry": "hardware/kicad_sailframes-e1.kicad_pro",
+      "sha256": "8cbdd9c7dac7434117d025da9f48a1bb10cc421dd3a51a1c8d622a586a4977c2",
+      "repository_license": "Apache-2.0",
+      "hardware_license": "Apache-2.0",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "0c067981eb4ac45a01b18d915d3158d4020c498b101e8ea3b475d6925ef28063",
+        "README.md": "bd810988d9142506cf2371780c99cc99de00a0cd6d6b1faf0b84ee3c1e905062"
+      }
+    },
+    {
+      "repository": "FlipperMCE/pcb",
+      "revision": "cb80f2f7f8a257d98b562f7c380ae7aa193ed3b0",
+      "entry": "soldered/flipper-mce.kicad_pro",
+      "sha256": "3040ab17809af3c761ed5f76a43319b877d418f4ac27cf0583c536657afbd88a",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "e1578fcd33ed53441429233b106e8c937eabdc0d17b6e364e377cc3a10c8da52",
+        "README.md": "9d247df9baf7f91fdf6eaa79ff90b9fcbdc292bad127d859dbb5cce65782ddc5"
+      }
+    },
+    {
+      "repository": "flisboac/kicad-usb-pd-power-manager",
+      "revision": "d9a3df8f7c786e2cf9ca4c8c12eb74aa3b1ab28f",
+      "entry": "toy-usb-pd-power-manager.kicad_pro",
+      "sha256": "a42a36611edee66482167ecc70e3332e4b9ffd5b56b9340c404023dccecde56e",
+      "repository_license": "CERN-OHL-P-2.0",
+      "hardware_license": "CERN-OHL-P-2.0",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "1b0ac74323adc5932ea5d80170ff424e1d82709851ce39acf85106bfdac2c5c7",
+        "README.md": "1650d0277a3a5189bdbb4e8ed5d8aab46aca50daceb2eaf0a8ee7d57264c2c32"
+      }
+    },
+    {
+      "repository": "forrestrae/teensy-sound-sensor-pcb",
+      "revision": "8f54d7c23f99c846f22974632aa2743d256e5ed2",
+      "entry": "Sound Sensor Teensy Carrier.kicad_pro",
+      "sha256": "d379f7fbba630cfa774d73ca6f5076a684f5cdc4c6c1173bdc2f6718ffd01475",
+      "repository_license": "Apache-2.0",
+      "hardware_license": "Apache-2.0",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "README.md": "c98a1b11e3b9524bb9fdcb75c5bf31d6fc48d846ea20986fda875aa240943d9f"
+      }
+    },
+    {
+      "repository": "gauravmm/HierarchicalPcb",
+      "revision": "b78bc153a919c0e0269d540fa87333778967dca9",
+      "entry": "examples/TripleRecursion/FolderStructure.kicad_pro",
+      "sha256": "db7cfa7e0e699ba0f3e602a7f79193b2cca4e0c0ea72ec97dc0d4980b96ede57",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "0b61ac78540a9acde7100f574bd56f21ec1946eb652f741dce8c20da3cdda82b",
+        "README.md": "d16c517754056ce81af1393aaf145c144416424b7efb7e078711e6805b55d8bd"
+      }
+    },
+    {
+      "repository": "geoffreyplatt/PC-Engine-Turbografx-16-Controller-PCB",
+      "revision": "69e1cea77cc081b33df70ebe636b91b986a49473",
+      "entry": "PCE Controller PCB_V1.kicad_pro",
+      "sha256": "8736f345a685ffeedefd4be3097772818aaf0f725fb90bba9dd193e71b7843ab",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "293bc268e5890c57d7239b63fe996d265d3d68d8be363887851fae149b3be894",
+        "README.md": "a5c6e683cb1b4f37159aa78dcdf4dd9b7567371ee696edd46a86f2024379d649"
+      }
+    },
+    {
+      "repository": "Ghous-Ali/Custom-ESP32-Dev-Board",
+      "revision": "4ba4781209988eebd550441fea8f2799b7cd6849",
+      "entry": "hardware/TWLOG_v1.kicad_pro",
+      "sha256": "f91b039357c82b0bf47aa3fe7df14eb4e3da8ff87a44431070fc28b6ec8a5056",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "d31a08dfdbc3770872e616289e88fff92ced889b9e8615d214e16526fa77dabe",
+        "README.md": "16f10c292b195c040030f58b6c3a755d46126049304a999de6e1d8a981a996bb"
+      }
+    },
+    {
+      "repository": "griffotron/MotionModuleSTM32R8",
+      "revision": "b9289a859088d1affcd633a4f8269efab1d33e88",
+      "entry": "PCB/MotionModuleSTM32F103R8/MotionModuleSTM32F103R8.kicad_pro",
+      "sha256": "74fb2b11ab39029e00dbb78c483119e5aa5e8f998efc4f62c336560015fc69c0",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "0eb7c2f4a5fd17c6722b033217e4cee1ab79e609728a0e084ea9f883d725d4b4",
+        "README.md": "4e616d1baa6bddd5604cfd0d1e256a754e01ed72ecfb075ad1d739029ab74c1e"
+      }
+    },
+    {
+      "repository": "GuitarML/GuitarPedalPCBs",
+      "revision": "e2fa7e1e22f4939215cfbb1d5a3df2a66068275e",
+      "entry": "TS_Rat_Combo_1590bb/jack_pedal.kicad_pro",
+      "sha256": "34e2965596d9a88ab91cda3ea871851e4e615bf97becdfafcbe9e1152ce71474",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "6279ef6d2a8c6620430ffc4c55525f93e5f7795f47f662c3e316dad68a049f21",
+        "README.md": "1af1dfe2c6125e996c0fdab91d17c0871abcbd3920800a500ccddd7ef4df387c"
+      }
+    },
+    {
+      "repository": "GuitarML/TouchedOutSynth",
+      "revision": "80cbb0f82c10cd486d7d74e210dd9bfe4c375f3a",
+      "entry": "pcb/synth_pcb.kicad_pro",
+      "sha256": "54aab6e78b41583b99dcb7361bf2f2d567085c7cd89763d00a9e9227d0d40174",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE.txt",
+      "files": {
+        "LICENSE.txt": "732e175e39d648beb31136eae643a937abd348e1cd228c686f1fac2bd4112725",
+        "README.md": "d0342d7e80eb747455779c55f6fe08e2807bb9417c037ebbee9104348de967e0"
+      }
+    },
+    {
+      "repository": "gulotmg/fpga-mcu-dac-adc-conversion-pipeline",
+      "revision": "1a6fcd58515992948a8349f618c2daabf92e0e54",
+      "entry": "filter/pcb/filter.kicad_pro",
+      "sha256": "4c7df49127bf897a11691a1873992eecb5900cf4b36de81d05cf524cf9295bcb",
+      "repository_license": "MIT",
+      "hardware_license": "CERN-OHL-P-2.0",
+      "grant": "LICENSE-HARDWARE",
+      "scope": "README line 342 assigns the hardware to LICENSE-HARDWARE. The software license does not govern this board.",
+      "files": {
+        "LICENSE": "ebfb90c9212a3723346aa20caed84ae7c1605a65d175aa76215585f26dd313ee",
+        "LICENSE-HARDWARE": "6e471d647db50527d0c75ee5f1a55a74012ab177c73282bef0bdc7f6562b7ded",
+        "README.md": "0065fd5e52346a877a025cdd4e12d55f2109d440bf273675824b3895e62c266d"
+      }
+    },
+    {
+      "repository": "Haru-511/PCB_TT",
+      "revision": "ef22c50ccbc8fd70147d4a303c34c041068d1131",
+      "entry": "PLAQUITA.kicad_pro",
+      "sha256": "e7f7cba4a853a29dbd8ea8802f354db471f846693f0ad8ea9ad0169791bbea13",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "0591cdc70682faeebe60a40d6aa8096ead3e88a8602b912b24ea29ac560bdfd0",
+        "README.md": "97277916191994cf0ec4f2ad8936f4307ed857e5a275e20aaf8ca44c6ec7048d",
+        "README.txt": "79c41e25e7633a1deff5e5a7456573c64f0061d508b7e0e5753d985456fe29e7"
+      },
+      "scope": "Project-wide grant confirmed in README line 200. No narrower terms found for the selected design."
+    },
+    {
+      "repository": "hasanberkdasar/smart-battery-charger",
+      "revision": "ffb18ed0921f6f8a1746f4e63c9524e3fc58f2d9",
+      "entry": "hardware/v1-kicad-legacy/Smartbattrycharger.kicad_pro",
+      "sha256": "047b81af1a687cad9c525ca62bb85291c8febbbf1c28f3488fe3bec81e4e52d4",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "0dfb97041c3cd7bcc940aaf19f86f0dced45d322a4e8d1f1e760b6b4129f6daa",
+        "README.md": "7aff37c364e3d1f011dcd3573f35ef32ca7af50d9bd4da65558e44c4b1ef2d75"
+      }
+    },
+    {
+      "repository": "Hidayatur-rahman/Solar-Water-Level-Monitor-ESP8266-ESPHome-",
+      "revision": "b4d1855b4e8c5575beb7a01f3744828d6663e1ff",
+      "entry": "hardware/Water-level-esp8266-esphome-solar-charing.kicad_pro",
+      "sha256": "054ee8dd410f3dca2d9bc6f02d776c62aeb197593ee64ff537da2bdefab0aa05",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "008392e7c85a1b15ae7cebe85662fa46e84934a75b9fd7fdbddf5cefa8926337",
+        "README.md": "131d2c14c05f2b553508d18be4e1290ff34674a10daa347774523e384ed8dbd2"
+      }
+    },
+    {
+      "repository": "hildebkg/pcb-ruler",
+      "revision": "dce0771d669cc45a7c7d3d3f9c884480d8854b8b",
+      "entry": "PCB-ruler.kicad_pro",
+      "sha256": "cc3b504af555c8ad554acbee5d9a8da35c21e0a9e2d935b7e0abf6f07f346d3e",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "db00532cc2baad3a96f339ea72d9b33d40775599e4dcd1d932c6aebd62264e8b",
+        "README.md": "56bb455dec36c1044f81b4f7ff4cf8abb0a3abf9d9f32d5bb7d76f450143b128"
+      }
+    },
+    {
+      "repository": "husnainxali/hackpad",
+      "revision": "c007192862b8883bb531ea4b2646106e9d0f3df7",
+      "entry": "pcb/hackpad.kicad_pro",
+      "sha256": "3c6fbcd2a94661834536d613211030272cd3bbb678407307988bc533bf761563",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "9da3c60f63a60c7f34b7aa3ce368ce877941bc77f7a89dce3a86f338ae74e8f8",
+        "README.md": "40aa720b5ebf525a99ad55d5b47cfb360cf7156d357a4646e850b82b87920839"
+      }
+    },
+    {
+      "repository": "IacoT1/CoperniTherm",
+      "revision": "dbc5e63bf2584c7adc58ace5f00e13762d60b159",
+      "entry": "hardware/opentherm-adapter-shelly1/v2.0/kicad/OpenTherm_Shelly1.kicad_pro",
+      "sha256": "3a0895510480dc532ae37ec56c98682f79eb16e9653fb07c4096f7d490f0b6cb",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "scope": "The adapter README expressly covers KiCad files under MIT. External vendor 3D files are excluded from the snapshot.",
+      "files": {
+        "LICENSE": "ccd46f73a03cdfdc9614af8997731a96652c3fe176292c50068a6317a6894a8e",
+        "README.md": "dcf09da4a125e6dcf689b866bd4932023944ff837899f4e49c59a68adbc8c0ae",
+        "hardware/opentherm-adapter-shelly1/README.md": "e3e045d38896dc3207d0946393f918030833b7278edebf078d9957106d49ce98"
+      }
+    },
+    {
+      "repository": "icelord75/icesio",
+      "revision": "a1025f1b25f5bf7466c9f85b8620bd4373eeb273",
+      "entry": "hardware/icesio_V2/icesio_V2/icesio_V2.kicad_pro",
+      "sha256": "f170d5d2e3acefd20bca125c492c14f96256b331fbb96e5d2f41cf9bfb178602",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "8b74fa70447d8e2e01175487892ec08476916126104affbfb35076a3784f055d",
+        "README.md": "ec490b7dea0f8c414d49ea81296be153f1c77e655ae84b47bc30a7dc7aee2321"
+      }
+    },
+    {
+      "repository": "ijnekenamay/picotracker_alt-pcb",
+      "revision": "3050ca834f9dbc230683bdb014c4b93e4a68ef4d",
+      "entry": "kicad/pico_tracker.kicad_pro",
+      "sha256": "0c6d91f1d771ab8c1402241ff0997b9d6dc7316de40cdaf35d8e95ff6c1e7dcb",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "ba2f1fe8283861ef72d7f3231bc05496dfddcae970c51eaabd47a0961fdf183f",
+        "README.md": "c550f553564a60dcfc69bd59ca9da31c6c980ed3bf5633eca75986cb3164f613"
+      }
+    },
+    {
+      "repository": "imliubo/kicad-projects",
+      "revision": "e319b27def39c1e46470718e248c4cff28327af5",
+      "entry": "02-LED-Matrix-12x16/CH32V203-LED-Matrix-12x16.kicad_pro",
+      "sha256": "1be465641ce9c531ecb9761a0689d5ca25f4918218d4e62b5411221cb1fd3a01",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "bd5682af3611fa03cfbdd8ac6003919b1200d62473eef75549bfaa90ba6a96dc",
+        "README.md": "618d90a6d5f88c318656579a5c785f551d73adbfc13e084854d81642479b8596"
+      }
+    },
+    {
+      "repository": "ImSeanConroy/custom-rp2040",
+      "revision": "66a463ac3cb90f6a7badd808511d4b5ba45aee5f",
+      "entry": "PCB/custom-rp2040.kicad_pro",
+      "sha256": "b6896463c1bcbc04c3e39a228e298042af72d6d72da96b1f2ba56f90c1a59de3",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "48bee088ad434ef027d4981f35baf6d6e01ca35072af436983693b9d2c07b948",
+        "README.md": "4e64edf142f297baf3c8632cdc76a024c6ef9d2ea937cb02297f72e2c0927d02"
+      }
+    },
+    {
+      "repository": "ImSeanConroy/macro-keyboard",
+      "revision": "b5c48697fbc311cdcc52b414a0e8049d9ac4fa69",
+      "entry": "PCB/3x3/3x3.kicad_pro",
+      "sha256": "247033b8b83f18e2cefe54b963df9a3b0b57288e20a1d512afadab59a4fe8d38",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "bee6fd93b9a28c8becd3b7e84eebc641e0e7182a9fcb680ab9f7bfc86a4b9b2c",
+        "README.md": "dda9ddb39bf94ff4dd4ca03f981914e921c5eb5fcedc61cbca76499dec97c190"
+      }
+    },
+    {
+      "repository": "Isoheptane/mai-pico-nano",
+      "revision": "199f62024001db35a8751e82f7d1a94623093998",
+      "entry": "mai-pico-nano-io/mai-pico-nano-io.kicad_pro",
+      "sha256": "7badf80e04f4cc05b2bf1623dfaea834f96612634af5a643a75ecee7f07760d4",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "47bce83b2c455e1e90ff8ae9e727d7a6bfd14ea8359234bc1a8f8e0dcd45faa7"
+      }
+    },
+    {
+      "repository": "j0ono0/handheld_game_console_prototype_01",
+      "revision": "782130f8a551a895caa24d1e500f544e2dc47422",
+      "entry": "hardware/handheld game console/handheld game console.kicad_pro",
+      "sha256": "f5b7ac4eac7be237e760718ae8a8fd59242012d1415300070fb7f8f452f6478e",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "licence.md",
+      "files": {
+        "licence.md": "aca71e84383700c6021679f6714963afd12db3bb00f43d98f23b1196d1b8e722",
+        "readme.md": "600c6d306e760372976d483c62e33d47173bc4792005a307eb7cd2cf911f3bfe"
+      }
+    },
+    {
+      "repository": "JAHNAN00/STM32F103C8T6-DevBoard",
+      "revision": "8440c770c7487101620031b30b55e3ead25bc7ee",
+      "entry": "STM32F103C8T6.kicad_pro",
+      "sha256": "7618efd22c4eea25faaf0ea72c58d865a450da023d1c135dc50af630d9e55657",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "1e8d419f6aedb5b24fe421c63695c317a54d3c990b3ee0a94785fa8668e6991e",
+        "README.md": "5090aa044591382766e8c7318ca1b95ac098fd407a4bdcab36bdb0a9f43e78c1"
+      }
+    },
+    {
+      "repository": "JayKumar0104/circuitique",
+      "revision": "20086b2f2b41d3c0673734c09009621f0f9ffaa1",
+      "entry": "examples/sensor_frontend/sensor_frontend.kicad_pro",
+      "sha256": "2891ea51a11902d1ddddb892706f333a14651d449d80a35c7889cc8c76e41180",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "scope": "NOTICE identifies the KiCad examples and explains the stock-library design exception. Retain NOTICE and LICENSE.",
+      "files": {
+        "LICENSE": "73c62386bbdacd4355b70b0612940163c98e894f1a7ed256b2324ca519227145",
+        "NOTICE": "2bb4014e6eed242989f7503f0edebeea6527d6386ec116b8a5d21d0bc8f9220e",
+        "README.md": "8f3ceab937df847a6397adf09ae22cac838089200625ca0037fe78cf7120aa76"
+      }
+    },
+    {
+      "repository": "JensFZ/KiCad_GameConsole",
+      "revision": "6b1e6ed89e9a543dbfd36faeb9bb57bbaa396502",
+      "entry": "GameConsole.kicad_pro",
+      "sha256": "5d9512eb3a03a01ed0359dc2293f544f20e71bc385229bec7206d768be084651",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "47e0aac578cf093d1e7f1227215bed61c1b5e0ba497de8d174a79fa3e0054639"
+      },
+      "scope": "Repository grant applies to the selected design. No separate hardware grant or conflicting notice found in the pinned tree."
+    },
+    {
+      "repository": "johonkanen/agilex3_control_card",
+      "revision": "a5224b573ef615f4453dd135e29112219261c2d2",
+      "entry": "hardware/control_card.kicad_pro",
+      "sha256": "e04a6de9f369e28121f53f19515a4a89f871f5d059c9588b25326e394727c159",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "e5ce613cad75ae3f7bc250274844614ba3f8235d219ec3fcd62d174b4d200243",
+        "README.md": "732cfd32be77490ad47aa5fe966663493248dc8d779050dbcaa05e0042753d30"
+      }
+    },
+    {
+      "repository": "johonkanen/ti60f225_tube_control_card",
+      "revision": "3dfe508671abd06ea9c52988cbac1108cb96f38b",
+      "entry": "kicad/tube_control_card.kicad_pro",
+      "sha256": "05ca5e96df99d6b7f303027e98b9560ebd73c7a16149059e0ebbafe4f2b9f853",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "e5ce613cad75ae3f7bc250274844614ba3f8235d219ec3fcd62d174b4d200243",
+        "README.md": "786549b78509480571d8e0194d942a58993f19251baba712d992cadeedb47679"
+      }
+    },
+    {
+      "repository": "jreklund/single-switch-pcb",
+      "revision": "12df5d373354def9cb8e72e4735f1a8bb96be26c",
+      "entry": "pcb/single.kicad_pro",
+      "sha256": "22256135dc1b189545c3993ee7455e72a52111d6cf998dfc23a998bc7dea674f",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "ae5ee663cf70bd485326c329466b9ae7349359194af94e53409625683e842a6c",
+        "README.md": "edf2459cf9aae17eb2873a5390032d89bef9720e9808d2d67ce8e773e336eb2c"
+      }
+    },
+    {
+      "repository": "jsanpe/c2c-64",
+      "revision": "a22c28a1d0cbe6d09777bfaa18ec926540366fab",
+      "entry": "hardware/1R/1R3/composite2rgb.kicad_pro",
+      "sha256": "f27f65dfd22f768bf6b105b503ffadcacb5be02a5b8173d37ec653098694a719",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "bc1167fe776cdbf9e163e2735aac8b138c31bd59f297543eb06cffd0e9c5f831",
+        "README.md": "1ccff15b554e012289beb3731209b3da97c07cd6883956a6a6536cc7bfa584c2"
+      }
+    },
+    {
+      "repository": "JWehle/compact_sqm",
+      "revision": "6ba9b36ddb3412e5a617c02b2baf871a6c42f207",
+      "entry": "compact_sqm/compact_sqm.kicad_pro",
+      "sha256": "3415f4b2de4ca5ff64bb8042faa4718cbb306958e0e8480170613edaf4adf293",
+      "repository_license": "Apache-2.0",
+      "hardware_license": "Apache-2.0",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "README.md": "53fa7e3e2e3db3ca71a0fa573781b4ae2c4cfdbf68129df933ac775a48257e75"
+      },
+      "scope": "Repository grant applies to the selected design. No separate hardware grant or conflicting notice found in the pinned tree."
+    },
+    {
+      "repository": "k-ojo/PCB_LABS",
+      "revision": "3de5e11d423b6f12fe57d64c82ba017c78a47a2a",
+      "entry": "Atmega32_Evaluation_Board/Atmega32_Evaluation_Board.kicad_pro",
+      "sha256": "5204d6a52a31438cbfa5ca81943df7f0158561163188598a9b88bbb738f8603e",
+      "repository_license": "Apache-2.0",
+      "hardware_license": "Apache-2.0",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "README.md": "914a95bf2c8077929600b0c1f83c2860e126ceb0b2c54b605dd5b3e193a1d1f4"
+      }
+    },
+    {
+      "repository": "KabukiFlux/jammanator-pi",
+      "revision": "eb255ef7f721f010dc8bf5f18f9b4d2f332142de",
+      "entry": "kicad/jamma_raspi.kicad_pro",
+      "sha256": "8e1524920ca2c519085b1bb4043e6e253ddd4266eac9bf9d58c5c54e2201c6a4",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "479cae27957e7e18b7d00443725c65750442a8600893667310c3f77dbfb7a981",
+        "README.md": "857d028aecd08ffd0e10741f8bb64be602a6fb7b65c33c2d2e2ef6787125c6f9"
+      }
+    },
+    {
+      "repository": "KabukiFlux/Scart-Megadrive-2-12v-cable",
+      "revision": "aac8729000a8ba76105e10e2019ae9eaa3c6e0b4",
+      "entry": "KiCAD/scart_12v_mega2.kicad_pro",
+      "sha256": "14d17d98e1b377f62122d09c9f5c596cbf94ef28c789bf3790f0628151ab2a6e",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "3f9d77a8cdec26a0317186c30061e4b054662b22ff9163626c15b7bcd86551ae",
+        "README.md": "54113184c8f2677efac0ae9ca180f64b51728e85f81766bfd545ab17255d0d64"
+      }
+    },
+    {
+      "repository": "karimf1/rover-panel-pcb",
+      "revision": "a490f61c8799ceeffdd381ed55eea2ac40007e7d",
+      "entry": "hw/rover-panel-supervisor.kicad_pro",
+      "sha256": "fbaf9015b92724ec77117e4e755e6032bf8229c156080529839ec32aaa280c61",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "522029122ad403d41d9e89f041a1e9da02e19704656f05081766492b96fd6e14",
+        "README.md": "3edeb546eab2ab2a4cc21233fa8cc8d0ad136d77afdae19b518efd3c44b4f1ed"
+      }
+    },
+    {
+      "repository": "keebio/bfo9000-pcb",
+      "revision": "984cb91ef5d5e1b03571d9ab189e3f19bce9ca7e",
+      "entry": "bfo9000.kicad_pro",
+      "sha256": "13e4d54b925d2d71d83c4f669fd92731ccd2b14fc58451818982ee4365b06638",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE.txt",
+      "files": {
+        "LICENSE.txt": "9b291ff74808ee9da74467b6c8c6e1c1f2224251cfa0ee799357afe5cc71a118",
+        "README.md": "62cb2500ac6382b6a6b8deeb36c78945d090e65cd49c46a0d318a382f55b270e"
+      }
+    },
+    {
+      "repository": "kim-xps12/m5stack_board_unitree_brushless_digital_servo",
+      "revision": "5c556a05d66f9c6c33f6cb61aeb9905ee88d8a68",
+      "entry": "m5stack_board_unitree_brushless_digital_servo.kicad_pro",
+      "sha256": "6e1fbe54ba19d18dde8e58a92212991809809622eb5137a8112e2705f66a7b38",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "bf8e607c7a27a0628fd963197b6cdebe2075c4f0ec53de8b89e96d5914d978f7",
+        "README.md": "928a0848d939ce8843252ae7f295f34881cd0c33f64660291911eedaf9bca124"
+      }
+    },
+    {
+      "repository": "klein0r/pcb-cololight-custom",
+      "revision": "ce0c4ce38a45e21c1de53e0c5ff171f8413f35e1",
+      "entry": "ColoLightCustom.kicad_pro",
+      "sha256": "a86ce21d795cd6eb8a37f1c7b40f6517d23b0ab22dc62eef60cf2840c12d17eb",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "e6d83056d8c5cf4e4903c665b08a375a49451cb2612e12a97ce26315d3bfdd7c",
+        "README.md": "d8b4086dbe97ee4bf7d245edfb4b8506154c6db50ffe6b6721c145d6c1434797"
+      }
+    },
+    {
+      "repository": "klein0r/pcb-knx-busankoppler",
+      "revision": "52e57485a22335db82228c83b2e6db5235a58966",
+      "entry": "KNXBusankoppler.kicad_pro",
+      "sha256": "92632820bc12c21cc6a8bbaa16d532b523c72bd65da117429ddc1f0a936937fd",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "e6d83056d8c5cf4e4903c665b08a375a49451cb2612e12a97ce26315d3bfdd7c",
+        "README.md": "b343458536a4268c4b3a46bc36e14bd8135682baa56e3be70a0989cf545b4a5b"
+      }
+    },
+    {
+      "repository": "klein0r/pcb-smarter-pi",
+      "revision": "5cca5d6dcd6e742c8b11800f144d9bdd43b640ad",
+      "entry": "SmarterPi.kicad_pro",
+      "sha256": "69c0a7ae416b2a533e723d29f6601c736418d169bca47534188f1e0c464b0921",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "e6d83056d8c5cf4e4903c665b08a375a49451cb2612e12a97ce26315d3bfdd7c",
+        "README.md": "ef21b464cab341a440638ee81553559c109aa1f4dfd7f667aefc5a92fc63a853"
+      }
+    },
+    {
+      "repository": "klein0r/pcb-ws2812-ethernet-controller",
+      "revision": "aeb37f768508f99b3a23a1a55e058f2b000df707",
+      "entry": "WS2812ControllerEthernet.kicad_pro",
+      "sha256": "c53def8e91f95c9d7b1c543ef17755720eb3b0276ecb261cbfd35120e8dd231f",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "e6d83056d8c5cf4e4903c665b08a375a49451cb2612e12a97ce26315d3bfdd7c",
+        "README.md": "413169454fb98a58a9806c2d197035d232b439e50b755bb939f555f2c8d5141e"
+      }
+    },
+    {
+      "repository": "klein0r/pcb-ws2812-wifi-controller",
+      "revision": "becf48ba00bd2d265ff2fd53a1c020a8aa84677a",
+      "entry": "WS2812Controller.kicad_pro",
+      "sha256": "e6a84a450e24acc3aa8c5856806026243c6bdfdcc80178fe3aa86fd2114e291d",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "e6d83056d8c5cf4e4903c665b08a375a49451cb2612e12a97ce26315d3bfdd7c",
+        "README.md": "202b939108b3bd71d1198a28cd1eaacfe8ffd5339f89420e74a662177608e323"
+      }
+    },
+    {
+      "repository": "ktirumala/modular-audio-system",
+      "revision": "c8d4278e100975c4fed60a52902cf6db08f9bc8a",
+      "entry": "control_board/control_board.kicad_pro",
+      "sha256": "8d709e25edb5e8a9dd3c8743388c3f47ea9f0feee8e9c9d86cc7c657e17f5e16",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "b5870bb0ddce038b277f9221ec211dba338121135320fb0768c89cbb5f0f2668",
+        "README.md": "8e67c5d11065127864491e277e2219add64f8a6c818b24db6788b1c27d10ffb9"
+      }
+    },
+    {
+      "repository": "Lopfi/8bit-adder",
+      "revision": "4d2e80c5ab73b34334752e3ff938826107715c69",
+      "entry": "8bit-adder.kicad_pro",
+      "sha256": "143dec02cebd58167c6a662d382f3d4f4e8bd011d92e2b25e1a964f6e1dc84e2",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "5b5e6dcb36db72473d27c55c16df99ff1cd0c1737e47af9f7f9450c13c5f805b",
+        "README.md": "021f52e91f7e984dd665197b02a3684232341115a4e2d07f875a617c26455f0b"
+      }
+    },
+    {
+      "repository": "MAATHES-THILAK-K/USB_TO_UART-CP2102",
+      "revision": "eecf7bb08afbd1494f3136a5124f4b6b6ea6c63e",
+      "entry": "CP2102.kicad_pro",
+      "sha256": "ae8d59980b298d75cd21849b2747299b5da28d2c0bf0e06fc9ecb9a94c884c6b",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "39158b2681fd712adc8a413d92f3582ffd6db08111be59a1b15e399e4708e376",
+        "README.md": "0eb15a30a21be6588e19becb8095d28efb49ce6be4f93f29ee083ac08e7a5511"
+      }
+    },
+    {
+      "repository": "MateoHadzimustafic/Operational-Amplifier-Test-Board",
+      "revision": "2f3b44034b9401fc5c1097f316edc9ae1221572a",
+      "entry": "hardware/Op Amp Adaptor.kicad_pro",
+      "sha256": "174f59a2fc6a1d57b1040770967ccf0b932d033549413e3c242d86c76e548b5f",
+      "repository_license": "Apache-2.0",
+      "hardware_license": "Apache-2.0",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "README.md": "43b2cd758d9b32adc61feec0092fb5465a55d3db10918c86bdea3c5acf274e2d"
+      },
+      "scope": "Repository grant applies to the selected design. No separate hardware grant or conflicting notice found in the pinned tree."
+    },
+    {
+      "repository": "melexis/mcm-81339-pcb",
+      "revision": "7111e752e507be705c91e0adf0b396a3537de89d",
+      "entry": "MCM-81339.kicad_pro",
+      "sha256": "276e9837cf6cc539ecebec392198da714790d72bab5e176490f41a637b4a214e",
+      "repository_license": "Apache-2.0",
+      "hardware_license": "Apache-2.0",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "d09fefe6f101b17fdcdd3ee168634008846c8915423c4cdbb0cf158e5814f208",
+        "README.md": "931f1491b755d03c25ed1bcadc89dbf56bc4871066e3967a8f2ed4dbca123b05"
+      }
+    },
+    {
+      "repository": "melexis/mcm-81349-pcb",
+      "revision": "6d0bcaa433a487d3d243388ec63f07d60fe83950",
+      "entry": "MCM-81349.kicad_pro",
+      "sha256": "2c604e8dcfe7403198bbbd8b3241c961e4d0dc251ea846484c1de735b5e14d40",
+      "repository_license": "Apache-2.0",
+      "hardware_license": "Apache-2.0",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "d09fefe6f101b17fdcdd3ee168634008846c8915423c4cdbb0cf158e5814f208",
+        "README.md": "99e89c9a44a9693b5d313a23adb911ed2d3104cb050d0105a6bd5ddcba29de79"
+      }
+    },
+    {
+      "repository": "melexis/mcm-81349-pcb-test",
+      "revision": "3bdd62ef1f4b5246ca220a2c924f2a0fd907f2eb",
+      "entry": "mcm-81349-test.kicad_pro",
+      "sha256": "4d7b4506f964bc7bb8ea10d8a9e2c777e1516ac17f75206cd4963f9caa191a84",
+      "repository_license": "Apache-2.0",
+      "hardware_license": "Apache-2.0",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "d09fefe6f101b17fdcdd3ee168634008846c8915423c4cdbb0cf158e5814f208",
+        "README.md": "35cd72658406b2589c41908635146a186a13fd1dc7ee1125284a63a2310c1932"
+      },
+      "scope": "Project-wide grant confirmed in README line 25. No narrower terms found for the selected design."
+    },
+    {
+      "repository": "melexis/mcm-lin-pcb",
+      "revision": "7ad2948e334c0510fb71725b73ebec7e9ed54f06",
+      "entry": "MCM-LIN.kicad_pro",
+      "sha256": "51b45537b5bef0520e21345a03c3e88723315f402ed5a3c781c7fd1974719e25",
+      "repository_license": "Apache-2.0",
+      "hardware_license": "Apache-2.0",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "d09fefe6f101b17fdcdd3ee168634008846c8915423c4cdbb0cf158e5814f208",
+        "README.md": "7f53ad3d12ea5d59229a767f50d59ba7578da3bbe49505ff5c6e3e99a4ee8e30"
+      }
+    },
+    {
+      "repository": "mietzen/RP-Pico-Fan-Controller",
+      "revision": "6e9dc7d611fff496803aaf1f07e2d52260c44624",
+      "entry": "kicad/RP2040_Fan_Controller.kicad_pro",
+      "sha256": "699e11058734f425b3254d299dfadb37a3f8e416fe00fb0c22dcdd17ed17e701",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "5e6b47473e54031f8220044a2e6cfbe21cda89af1dc3a42456c0860b8f416c3a",
+        "README.md": "81ae5ed44ce892035252ccff59df452e2dad42e32d767947a231db8023399f9c"
+      }
+    },
+    {
+      "repository": "milosgarunovic/ep_booster",
+      "revision": "95f1e2b08ed1f5b8d7cc20bcb943abc9dee4c48c",
+      "entry": "ep_booster.kicad_pro",
+      "sha256": "e1f3bbec55ed90170252191ac380378450d7cd67a1e95c40fe6d8a8f6077e1ed",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "2c93457d59742d085e91a1f05463119437f198cdd2bbc2f13441c1c9e06b7e3d"
+      }
+    },
+    {
+      "repository": "Mohamed-U3/3S-parallel-Lithium-ion-Battery-charging-circuit",
+      "revision": "751356bddb4f8c7e13318ece791324d5b9c473c6",
+      "entry": "LiPo Charger.kicad_pro",
+      "sha256": "659df24c4a0a05828ad7fd4a7f82f47158a90a2b899fa6f049eb292b970e8cd7",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "fa86679ac2720191ef7a478da282bc34b44c08695231dcc77347b0e9bb456125",
+        "README.md": "bce817d19db2826b0393b725fbfd73e3b270154e354e4ecc4d93e9f86c86c9fd"
+      }
+    },
+    {
+      "repository": "Mohamed-U3/Pressure-measuring-and-control-Board",
+      "revision": "d1047ca0ba1cc5696cd8727dd791a6300dbc592f",
+      "entry": "ESP12E.kicad_pro",
+      "sha256": "2da2845ac9e9ddaff08a59fe04aaa46d6c13385d2c96155a2b525e83cf829716",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "fa86679ac2720191ef7a478da282bc34b44c08695231dcc77347b0e9bb456125",
+        "README.md": "dbdba8f931145f30b28eeb3a80850741c9bb50d596d906945c0d89d8a9344990"
+      }
+    },
+    {
+      "repository": "mole99/greyhound-breakout-pcb",
+      "revision": "8282a01c99e8f8a2143235972ab532d074aca8e8",
+      "entry": "greyhound_v2/breakout-qfn.kicad_pro",
+      "sha256": "3953c07251296ccb025ff0e4fe48b46e4785e89f0c1209f9d6109efa5fbce76a",
+      "repository_license": "Apache-2.0",
+      "hardware_license": "Apache-2.0",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "README.md": "f2046ab4c7e0a5c86052c980cf032b2485739249aa9b02a3e6e51343b72e8543"
+      }
+    },
+    {
+      "repository": "Mritunjay5511/ESP32-Multi-Motor-Controller-Board-",
+      "revision": "3397f06045ce0245a32f6d57092af51d0545fa5d",
+      "entry": "Breakout board.kicad_pro",
+      "sha256": "79c99237a8ec8ed51a977a67e08d4b5f878bff2b5ed1f184b000c4bd5aa5cae4",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "088fcc06f88bac534617b57caa3264e56fedeb1c231b0d664b149dca7e8628f7",
+        "README.md": "3f4f56c314eb8b132f4b5d732964e068d0dd5b71bb95eec3e83a85fa29d8f925"
+      }
+    },
+    {
+      "repository": "nikolaus018/garageDoor-pro",
+      "revision": "83a4203ae587d2c6f83ed813bd92da35b114c0b4",
+      "entry": "hardware/garageDoor-pro.kicad_pro",
+      "sha256": "348a829fe9a13d97e01eff333031382e412ac6f2b1bcea3cfdaef60a1636fe9c",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "7d8ea9a1fe794f194ca5cc9edd0cd53ef57f1d912c438970ce37dac4a2d012d5",
+        "README.md": "f8528a895b6c16ea212dfe9c589565b81507de41ec6f92f6c728a40f1b30cdf3",
+        "hardware/lib/ESPRESSIF-LICENSE": "6eb43c2548ac6714db47ccbd62354bd194e918f606b071a5e9893680b941d75a"
+      }
+    },
+    {
+      "repository": "nithinmathewjoji/Schrodinger-Clock-PCB-Watch-",
+      "revision": "af106ab6ee9e37c93b48bd7fb0791977e0c89e4b",
+      "entry": "KiCAD-Files/pcb watch.kicad_pro",
+      "sha256": "41bc07978a53c3c4b05d35173310d142f59ba7a0c51900aad6d4abb703caedd7",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "f91e8ce3047acf6ec1a6572bb20c750e087923f83073721dd25b6271b33e0e4b",
+        "README.md": "643d48f8bd22029debefc44e6f18a5c1a3046c31b2b07c86114b393e86b35687"
+      }
+    },
+    {
+      "repository": "notazizelse/macropad",
+      "revision": "82ab105898a3126dd54be261081f8f7f56afd06f",
+      "entry": "PCB/macro_pad.kicad_pro",
+      "sha256": "5b4c380fbf93d16423646448dbc521ee23f80926ffba2a8238930dda0c09d7b0",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "49df27725851039f29863ac93bff1c18aab809a5b728d1730924591f521ae5e5",
+        "README.md": "1a0295e28c48e3c0d520f537c2b7804354df9814af9b08b4727f274038f3ca70"
+      }
+    },
+    {
+      "repository": "octaprog7/LED-Strip-Giant-7-Segment-Display",
+      "revision": "0fe4480c36b190f345635e61c9d1c944a94a0083",
+      "entry": "150x90mm_80_degree_angle/kicad.9/7_segment_digit/7_segment_digit.kicad_pro",
+      "sha256": "ea66d1c1bd081edbe422a2be6e39f34d2c10e998962c56bf60b1781813c935f2",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "da8cb7d22657e2eada5f12b6715148dfc606043d592ee4b54c9d7406f481ced9",
+        "README.md": "090106e9b70b10594bb74b3af5802c54bdbe7b812a111bbf115586a363ed81e4"
+      }
+    },
+    {
+      "repository": "OpenTimeWatch-Project/OpenTimeWatch-1",
+      "revision": "6632a09e739ddc857f68504d1fd26449cabb5452",
+      "entry": "OpenTimeWatch-1.kicad_pro",
+      "sha256": "44c37d4770afd17344757feeb65e0b0f6bbc2de0259b4152bd4b8a96ad21fef8",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "df770fd404ea9a4d1ea381c4e658161fcaeaaa6b04c3f93d194b6c7d06404971",
+        "README.md": "fd0fa84f16050d284ef9f699777f8c5a81e50241cbf3ff6d2d2f19e9965c19cf"
+      }
+    },
+    {
+      "repository": "Pai-88/emg-robotic-hand",
+      "revision": "bef095206a465600af7eece538104dffbcee11aa",
+      "entry": "board/revd/kicad/emg.kicad_pro",
+      "sha256": "3882a59df8f619ab1dca62752f3d99adde3f439fbd2f38360b050b1c15266f3e",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "b3abc60bf4446bac0a77e2f4c33d42cb5ab825b25b4748bfec3dad2c88259399",
+        "README.md": "aacdede9b884267f497842ff4fddb96e85268ed5fb4d631fdac72887d6b0c315"
+      }
+    },
+    {
+      "repository": "Pakequis/Bad-Thing-of-the-Edge-keyboard",
+      "revision": "5a42c4187b1d3c44519e12d27f5240f13096447a",
+      "entry": "Hardware/Panel-board/panel.kicad_pro",
+      "sha256": "c27a4e13e89153bfb9927b86b874eb45d9d3203fd9f32af86acf45e502426592",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "f2d2d21ee0e021ec57019caa2dca915caa1132dc6499984b720af56ef0de3056",
+        "README.md": "21ff8b69f075300ffb9620327948e9236c23b65245a4aabf0393c18269a193be"
+      }
+    },
+    {
+      "repository": "Pakequis/Chaos_papagali",
+      "revision": "06486f0e47d56f5fa3735b676ee68bbd56ce7ee0",
+      "entry": "hardware-basic/chaos_papagali.kicad_pro",
+      "sha256": "87acbf3c67d4c1d181a9de40c64ba03d22edc2ed035637f53874f18b5c7d4b9a",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "28c829b99f14371753db2ed90b94fdefd5c02e28b2cad847d14b2bc6fb01d71c",
+        "README.md": "ced5dca72bf341573dfcbfa2a2529b65f02f5e1d78fa8f149bab82c65bd2bff4"
+      }
+    },
+    {
+      "repository": "peteryazdi/Ultrasound-Imaging-System",
+      "revision": "4450590e7da674adf7062181046ff9b4343c547f",
+      "entry": "rev0/PCB/rev0_Tx_Circuit.kicad_pro",
+      "sha256": "e32f4aa9690c2bd03606a4ebe8952d29d29a45624e582eee2c9e57088b6bbda4",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "33f75c1ce07997d7ef39918957338b11b6496cc358edf2a3429f4172e9a148c1",
+        "README.md": "0f92c23a509c98336e3d89646318a2c17e5d0a127638c29a987f8c35b08321cd"
+      }
+    },
+    {
+      "repository": "promesoft/HomeAutomationESP32C2mini_2024",
+      "revision": "9df3178470fb243c2a2f06cd47e8fc1b61c57c95",
+      "entry": "HomeAutomationESP32C2mini_2024.kicad_pro",
+      "sha256": "0204dfeb952a1fd9772d7b4745958411cb70ed97933f72b76f642e0d81ff7fe1",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "cccaa2a9f51d039a73e851c3f8623e359a71dc3d11184baaab6d75581de55776",
+        "README.md": "fc1865469b5ed234cce5021521b220f6e50b5f6064860ec413917b118267fe8f"
+      }
+    },
+    {
+      "repository": "promesoft/HomeAutomationESP32C2mini_2024_2",
+      "revision": "57b7abb9e85f4a07145e23280c868ffa3436ed05",
+      "entry": "HomeAutomationESP32C2mini_2024_2.kicad_pro",
+      "sha256": "c4f840c8a1162d9ade544d29becb6e3731c217ce1673450126390dfdb101fa47",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "cccaa2a9f51d039a73e851c3f8623e359a71dc3d11184baaab6d75581de55776",
+        "README.md": "89ba5c428a6d15c4cfa86852dfec87148d104754df063991a9f566c80f840cc2"
+      }
+    },
+    {
+      "repository": "PyMite6941/watch_v1",
+      "revision": "b8bc097ee23e39dd862691836e04a1d8bb993e57",
+      "entry": "hardware/kicad/watch_v1.kicad_pro",
+      "sha256": "6172896a6e6342b554a7aa8a68488fe2517cd827dd3ff5b01e72c15194a2d326",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "a2be0f811682fbac47935ba35a23c087b075a4657767358754db46dd53817540",
+        "README.md": "35c9ab6e322f4d3c60272072d3698e9882d220eb8e61680ac2d444deaaf78c98"
+      },
+      "scope": "Project-wide grant confirmed in README line 72. No narrower terms found for the selected design."
+    },
+    {
+      "repository": "qetad13/atmega128-pov-display",
+      "revision": "fd53b05ad0e49c1803cdc88bee043897d5d0d1cf",
+      "entry": "hardware/pcb/MPMP.kicad_pro",
+      "sha256": "2b0b340f1f41a90f78417664d27f9271f4b4ed264a2ef28804f3a4f8313536ad",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "f8c6f02dfce1d67bd6fe44b295018796fae77f05ddeed5e06ef336881867d4c3",
+        "README.md": "9b425faacb4dc8d437bcc0fc187d40bff10019d4a45c63b2d4157c59dff5e6b1"
+      }
+    },
+    {
+      "repository": "RainbowLabsDE/LightInstallationController",
+      "revision": "5e72700be38c837c88e1a31b702a12ffe5a02fd3",
+      "entry": "Hardware/WSxx5VController/WSxx5VController.kicad_pro",
+      "sha256": "cea99441b992de1b7925a2c04cdedaba21bd2a6e76ad85206473d4bdb0f4b34a",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "945609797e144c8057b8831db207292f3b750dcc12e017a071db87813bec2647",
+        "README.md": "2236912140dc46f48cda2a2051dd33a93620c77ea1486b7511196bb6c96c7a02"
+      }
+    },
+    {
+      "repository": "ravinrabbid/DonCon2040",
+      "revision": "f6edcc2edcf1ff30bb5ebe515b26a70f7afb1d83",
+      "entry": "pcb/DonConIOmini/DonConIOmini.kicad_pro",
+      "sha256": "f7e16eff77098098ddda22e8ff50cf4f5f8fb2ed0ff4002c4d975a6f3e6fe56b",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "pcb/DonConIOmini/LICENSE",
+      "scope": "Board-local MIT grant. Retain the separate CERN-OHL-P-2.0 notice for the RP2040-Zero library.",
+      "files": {
+        "LICENSE": "0e3cb2445e4347c532abdfa2964bcb15ed934381838b2e4c5b85b0beefee360d",
+        "README.md": "e9f19035dd28eff006006f5437261bc6e0d86016b45c87cdb6699122c12a552b",
+        "pcb/DonConIOmini/3rdparty/RP2040-Zero-KiCAD-main/LICENSE": "6e471d647db50527d0c75ee5f1a55a74012ab177c73282bef0bdc7f6562b7ded",
+        "pcb/DonConIOmini/LICENSE": "0e3cb2445e4347c532abdfa2964bcb15ed934381838b2e4c5b85b0beefee360d"
+      }
+    },
+    {
+      "repository": "Ravinx001/traditional_pcb_design",
+      "revision": "bf6351a6785ac228a30e75d0eca2ffc9d918a80a",
+      "entry": "Kicad_Project_Files.kicad_pro",
+      "sha256": "0abea1ed268008c833e605e89e8c3c57b17c4960b2b3b5198477486a7a7f4579",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "f462f39c34c32baca1da6ae826c69a4b604a4facc020d6374a0c32d8db52876e",
+        "README.md": "4099036e110a510cbeb1b2f9c528cc167c835051a07cd3302184d307db0da7eb"
+      }
+    },
+    {
+      "repository": "RevolutionLA-Bot/hardware-product-development",
+      "revision": "54c110dc4190238415567dd9bb0d932726f0ac77",
+      "entry": "MiniCam/design/MiniCam.kicad_pro",
+      "sha256": "23132d9a9b5368246de306a849058241c1a00af96d6df799b78f78bbdb3808bd",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "scope": "Embedded Espressif library parts use the electronic-design exception in espressif/kicad-libraries LICENSE.md. No standalone library or model is included. See https://github.com/espressif/kicad-libraries/blob/d5b68fd9269c639b3a60681e00b91df33b4db4a3/LICENSE.md.",
+      "files": {
+        "LICENSE": "df9a971a9d869820d59c3ee38627efaaa385c4a246a3c51096b207b35fecaef4",
+        "README.md": "9bdc958ae627a8b23e5e01a14d47b4cdb04c38e50947a915710674701f245065"
+      }
+    },
+    {
+      "repository": "Rock1323456/stm32h7-vision-module",
+      "revision": "0d3636e107b81d41692f3f795c48ccc64816d627",
+      "entry": "hardware/rev-a/Camera Computation Module v0.1.kicad_pro",
+      "sha256": "df114f28a03eb09d948fae5ccb4bf15a74d34a996a92560065d1862b5d23f399",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "923ab88444cbfe5b3fe8b9e4a82fd6833eb54d265bb19d5e888a115d973f6aca"
+      }
+    },
+    {
+      "repository": "RoMadrigal/GuitarAmplifier-PCB-IE0308",
+      "revision": "e316f741a73deb5daa7dde60543046634b98e99a",
+      "entry": "kicad_project/GuitarAmplifier.kicad_pro",
+      "sha256": "cfbe5dedf7c1325a7d640e431cc6b3507dbaf87037eecfc318d8b48ee237b601",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "0f0bda6e499a03dc924aec7391c2aa4256334891fe56617d0f594ffceda5d407",
+        "README.md": "ff7a0a0324d77f6839725125d7066a4da391c4a3e6a184da709f34dc06aae435"
+      }
+    },
+    {
+      "repository": "RootedPotato/STM32-Devkit",
+      "revision": "619556bee2cab62135aba2cddc9b183fcf52c71d",
+      "entry": "Source/STM32G474/STM32G474.kicad_pro",
+      "sha256": "41b80367b10ff4ee6bf867f901bf7abffe512574a3436960c25cf7f421d9a1cb",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "a44acba7b1329f1b9f039529f489f2864c58d9eaf1c6c586ac6b9c398f6d8948",
+        "README.md": "36cabfca977d384f04cebdba307f3965c33bf3b3b8aa178f440d84b8e3b0921e"
+      },
+      "scope": "Project-wide grant confirmed in README line 64. No narrower terms found for the selected design."
+    },
+    {
+      "repository": "Rouaa-spec/Garbage_Collector_PCB_Design",
+      "revision": "4631507dd660f0f403fe66d3dadf16a8c3672e72",
+      "entry": "Hardware/robot_canettes.kicad_pro",
+      "sha256": "c58a1bf7e707a0f622b7816f999888ffac76e3ae58d0a432cc0105c5106537d2",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "9fc8860d0f713584fcf8949ac3976f9026915df5d3dfe4aa351fc678b599ead9",
+        "README.md": "89ee7f79bcb2fdc904cdd9b0f80e712c556b148bf60c12cf58a5c19e6322dbcf"
+      }
+    },
+    {
+      "repository": "rspolyak/desk-dashboard-hw",
+      "revision": "ac9215c901c108fe3ef9a0adf32f3f1deeae7aab",
+      "entry": "desk_dashboard.kicad_pro",
+      "sha256": "2084930d4cda220960af4afdae140b6d68528f1a24f02fdef998516dcdc2b3fb",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "f15cafb2ec8b3bb9747739c27cf618efdb0eb2bcc7e33084ba7ec73b8ab80b24",
+        "README.md": "af7d63f46255b6e9d18a618987df94eeaa99c0631ec0d1cfab1be035693b4bbf"
+      }
+    },
+    {
+      "repository": "Rufilla/ESP32_HAT",
+      "revision": "b02f0acafc18509c680914fab8fbd77329ffb6d9",
+      "entry": "esp32_HAT.kicad_pro",
+      "sha256": "7ed955495bdb03ddec72067b050949b88c7cfdaa56a9cf42e2d8e41a6b16ab52",
+      "repository_license": "Apache-2.0",
+      "hardware_license": "Apache-2.0",
+      "grant": "LICENSE",
+      "scope": "Embedded Espressif library parts use the electronic-design exception in espressif/kicad-libraries LICENSE.md. No standalone library or model is included. See https://github.com/espressif/kicad-libraries/blob/d5b68fd9269c639b3a60681e00b91df33b4db4a3/LICENSE.md.",
+      "files": {
+        "LICENSE": "ba2823836072dd97e3a762bea8e2b6d49281bf0e00d12622a268349edf0234a1",
+        "README.md": "14527e83dea67a5941ed96e29237e1c3d5e4969f732119db211b5da23aedd161"
+      }
+    },
+    {
+      "repository": "Rufilla/LuckFox-Core3506-Carrier",
+      "revision": "4ee8e5eeee8fb1a358938ae20f48981fb4edc498",
+      "entry": "luckfox_core3506_adapter.kicad_pro",
+      "sha256": "e4d0526d8a8e666916ed8ee6b610b10e916710bb726fb55d57077f0d51513c01",
+      "repository_license": "Apache-2.0",
+      "hardware_license": "Apache-2.0",
+      "grant": "LICENSE",
+      "scope": "Retain NOTICE. README lines 163-164 reserve third-party library terms. Use for local analysis only. Do not republish without separate asset review.",
+      "files": {
+        "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "NOTICE": "97bfe36899407883e779c0d6f5b57aae65a50880f9af2d358926acd4a8b5651f",
+        "README.md": "425bd36292b78de367dbdbc2584b6758bd7b9dca7a213797adf891ade223cf8d"
+      }
+    },
+    {
+      "repository": "S-k404/heater-driver-v4",
+      "revision": "0d75f7820d60df33fdfd3a001bea9a45fc87c392",
+      "entry": "heater_driver_v4.kicad_pro",
+      "sha256": "f8b4e2c6a2c1b30e841ee31ee945786d4416a1fcbf11d873f5b29e6a3d1e47ce",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "484afdc8b903dad26792cf52d08c4af0b91a2da8a80e18cf013ea916d021fcd4",
+        "README.md": "d137e27d09032a4f178876d3da3caffd21c5106ab9348a24b1f93232210bfad3"
+      }
+    },
+    {
+      "repository": "Saie12/KiCAD-Gigabit-Ethernet-Interface-Project",
+      "revision": "2a714e70750786971cf929e2aada50f04c7aacbc",
+      "entry": "High Speed Ethernet Interface.kicad_pro",
+      "sha256": "1c86f303b76c325c5ff8158aa6c40692ff6e33ec6eea5962579f4bfb8bdc0a70",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "089cb711f86a4484b7dd2aad91fbb4b42c0de82f967fe644c6b4d726ca48ef71",
+        "README.md": "c2d290589e6cad7f487132e6fa9620ea7ff19eadf0b9bfaf4aa3e9d5e634223e"
+      }
+    },
+    {
+      "repository": "SalehGhobari/HelloBoardPCB",
+      "revision": "decf930b8641fd7fe9adae0eb14ec8469368cdba",
+      "entry": "HelloBoard.kicad_pro",
+      "sha256": "01a5b55c44aa6bb16b2408b76dcefbdb97a7a1838818afbbc36d7ac649b4067c",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "scope": "Keep component terms with the complete design. Do not redistribute standalone component models.",
+      "files": {
+        "ExternalSymbolsAndFootprints/TMP235A2DCKR/License.txt": "d1957f3119c792a22dd4527618d283669dc65935448168b3a9924644695e51da",
+        "LICENSE": "e9f016e9d52db6e72fd0bd54d50bab96979215fb1a4a9c0cb71ababf2928e8b9",
+        "README.md": "184f2ab34fbbd291f0cc5b89bfd47ec733ddbc422d12f82f2767b7a2149c38e9"
+      }
+    },
+    {
+      "repository": "SamGolgoun/AI-Assisted-Hardware-Design",
+      "revision": "d4e9a82fa5b1973c3bb54a62d2ff19d3f25e7cf4",
+      "entry": "stm32g4-canfd-sensor-node.kicad_pro",
+      "sha256": "bef1bdbffc9ed48e2f9edb314b52b9d612608011fbb8fa05479655b4dc0746e8",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "35be3d9e0b70a20adb1d7d107a1365bf6ddd6cb12e89a432335583da808253db",
+        "README.md": "49c5d30ba844547fb998fcac69909322bd7701c83006dcf882644b8b067b87af"
+      }
+    },
+    {
+      "repository": "Saurav7140/Secdb---Universal-Component-Tester",
+      "revision": "ea75a54f5af52189d00f8a7e19d2a4c9e8051a26",
+      "entry": "07_KiCad/SECDB_Component_Tester.kicad_pro",
+      "sha256": "c967f730b8475027d761eedc5c40ffba7756da962b2c5ea34fb56c8924d6084d",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "3d261bef06329537f69515da0e14a85f9fb74901adaf484920cff0f576d3cc67",
+        "README.md": "1946675b28eb6de8780e754989f9e87215104d358f0da72cce59868be6baab7c"
+      }
+    },
+    {
+      "repository": "scottdube/deskhack",
+      "revision": "d2e91399565da0d8d5a1ee1cf2da4a973a6b6f07",
+      "entry": "kicad/desk.kicad_pro",
+      "sha256": "5d3cf7a36f048d44ee6deb0470beb7664f95826c9076a7dfe586b81f5730549f",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "a546f93b03c4089b1b1225371d40e09ad3b471694629eb1a2533d8e344a93a0c",
+        "README.md": "377dda509bea4e945a5f74949688f1f35a46424d20c634b613ffa87610d62b0c"
+      },
+      "scope": "Project-wide grant confirmed in README line 261. No narrower terms found for the selected design."
+    },
+    {
+      "repository": "shishir-dey/pcb-dev-fpga-iCE40",
+      "revision": "cde64e0965d9eced6458eded0963c3360bf0bfbd",
+      "entry": "KiCad/pcb-dev-fpga-iCE40/pcb-dev-fpga-iCE40.kicad_pro",
+      "sha256": "4667d958639b59979f3ff46fce7f610037b68626ce995e256be3dfef61aeb510",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "scope": "Keep component terms with the complete design. Do not redistribute standalone component models.",
+      "files": {
+        "KiCad_Lib/Component Search Engine/LIB_632723300021/license.txt": "73a80f36cf69a7cfa596bbb56148de0d2ca8534ba2bae2031d95dab79235ef11",
+        "KiCad_Lib/Component Search Engine/LIB_LY68L6400SLIT/license.txt": "73a80f36cf69a7cfa596bbb56148de0d2ca8534ba2bae2031d95dab79235ef11",
+        "KiCad_Lib/Component Search Engine/LIB_W25Q128JVFIM/license.txt": "73a80f36cf69a7cfa596bbb56148de0d2ca8534ba2bae2031d95dab79235ef11",
+        "LICENSE": "91fbf91b114013af72a9d09b07714f889bcdcee89ede028767daacda0740d734",
+        "README.md": "ac37e5c52bf9517696c421ad39628f7e96c542f18c30fc087c60a3c7f9ec7833"
+      }
+    },
+    {
+      "repository": "siddhipatel911/memory-game-pcb",
+      "revision": "0484afbbd9dc901f3f81c86c57b85be82a109d4f",
+      "entry": "memory_game/hardware/kicad/memory_game.kicad_pro",
+      "sha256": "3fe30bdc85636fd11d1f3bf1f334ab9dba2749054ef06d16ccdf0c34e6c37adc",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "65e98ea8d663eef94b8ccc8c8520f9f3166a8b9ff55aeb3aa17e4a381c3991c1",
+        "README.md": "4403d36ea4a6cabb87498e2b916a7240979939e918a2b7a000f8a69ddb684245"
+      }
+    },
+    {
+      "repository": "sidstuff/robot",
+      "revision": "4fb53ca7e367ba24c3d6f7cd9f3d91ebfb19bc51",
+      "entry": "robot.kicad_pro",
+      "sha256": "28b3196876c6eae5a1d7145ef037f181439b4485dac067625f12138b3cf31673",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "c7c4e0260519e493a5a924aad9937b76f9e679872acc3628189c0af109b80562",
+        "README.md": "73a3dd26657c4ed3307802bcb5a51750ba2b64e639d9d575bb03ab2dfe7f5155"
+      }
+    },
+    {
+      "repository": "skarrmann/cata",
+      "revision": "8fb436607312dbf1c1ca020b248e4d9a29030977",
+      "entry": "kicad/ks-33/cata-ks-33.kicad_pro",
+      "sha256": "04b3e08cc6719887f7fbb215c1ce89250da99a1374202b2842902d79e08d3c3b",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "fbf2aee67da31ff6633b2961e941265d4fe1c78b4fee648fdfa45da065b88d1d",
+        "README.md": "fc343ac8c988b170c408b5397c974c4528f7d696859d6c468b7b2625c413dd00"
+      }
+    },
+    {
+      "repository": "skarrmann/sha",
+      "revision": "51be3f4b9faf89cffa77f35d66ac41d4bc4deb31",
+      "entry": "kicad/choc/sha-choc.kicad_pro",
+      "sha256": "33e4dbc317818efb6aa57c55ae31e33c880954cced4ba545fe3cff47973b3e3d",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "58f57c165fdbfa768ef0040dcad8691daf65a11151f517094f1f6419b94049b3",
+        "README.md": "b722adce927f2c603b44a2dac75a1fc596b3009966a3e3fdaf8c2985b7dd5d11"
+      }
+    },
+    {
+      "repository": "slomkowski/octoglow",
+      "revision": "21243fdd0349f4694c8f4d3e9590380cb005adaf",
+      "entry": "pcb/geiger/geiger.kicad_pro",
+      "sha256": "e48e538a30b4ecd507ce8abac304185017c5b0a235e8e4766ea3b3f785c41296",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "7cb48fa8201092fb340774d0214d0e77a8433dc619a51cd174b78b176b2bebf0",
+        "README.md": "3055645e4fd123cf3636e177d1045fa0d748c84fa03299d2341be8fd1e486a22"
+      }
+    },
+    {
+      "repository": "sourabh-devrukhkar/iot-esp32-hw",
+      "revision": "6efe28f035c041d1727574599a799d323ab9d71d",
+      "entry": "ESP32_IOT/ESP32_IOT.kicad_pro",
+      "sha256": "0199561e925fe6094d4dbb07078c29adfd49267c2e320bb33e7abf3fbc791a86",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "9f91a982b4f3ebccb1556cfc3acaeaa86ee480ad246b1ad1156155d207286f94",
+        "README.md": "e2d30893590e39485170e2ccd48e933791007d9190f878433e80f6e561387c86"
+      }
+    },
+    {
+      "repository": "Squantor/squantorDevelBoards",
+      "revision": "d2c70ad72839eb06a3793433a0b8ed0c4c4e0d5a",
+      "entry": "electronics/nuclone_LPC845M301BD48_small/nuclone_LPC845M301BD48_small.kicad_pro",
+      "sha256": "d369c7c387639844edd2d33c50419e9363cd9af58ab2973e65810aef2d1c49c6",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "87940414cf97002b608d0fa7413748703e93c7a5a84aca019c70b924af7a1d93",
+        "README.md": "920aebafc6f499590332110202251074686cc76fb5801b16ee99ab40df88fe45"
+      }
+    },
+    {
+      "repository": "StrawberryTurtle/AnothaOne",
+      "revision": "550982edea2703f794439b51658a96d139bbe85c",
+      "entry": "Kicad/AnothaOne_2.kicad_pro",
+      "sha256": "cdf4e9b649a8f3874d8ff28671e95e255b3d0fbc334a57886401b23376055060",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "47b54523cc3853be04646e2840bb5bdc11d9464a27ca564cd943e1892a6c83d7",
+        "README.md": "5a88b634bd1ac03179aa11c527c3fdc8654c5ad55e83af697392e8e5098ffbbb"
+      }
+    },
+    {
+      "repository": "techn0man1ac/LumiTimeV2",
+      "revision": "38a95f5f3d5c718a52a2162fd57db3c4eebf0157",
+      "entry": "LumiTimeV2/PCB/KiCad/LumiTimeV2.kicad_pro",
+      "sha256": "7498c73d5765cf2623dcaedd1d6ef7d4e6661e3128619744482d7768130a406d",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "6f8ba10a4c5e7aeb93e2342849ccb6cb695868a1dbf5788b38989a36277b45f5",
+        "README.md": "a7726937e2162e610ffcef19860baa81bb33bca9e3ce9bc1897a5bf4abe42604"
+      }
+    },
+    {
+      "repository": "TechnikWeber/STM32G071CBT6-ILI9341",
+      "revision": "64a9d3d1b22375e0be0f3776779bd5f00a830215",
+      "entry": "STM32G071.kicad_pro",
+      "sha256": "130a9a0573047d3623a2c997c590cc438a8a8e800abaac41cbb2515d36260b1c",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "d88d83cb776669caf0e796ffb6761d5362273a7985629156350758eb715a885a",
+        "README.md": "ea0597d4170021e439852458436adb9cbf5b3ecd965e9b1c118658949d951c50"
+      }
+    },
+    {
+      "repository": "temonuv/dormouse",
+      "revision": "232db64bdd349c82838f28b850f2554ae41492e6",
+      "entry": "hardware/mgm210l_sensor.kicad_pro",
+      "sha256": "076c2c8a2c2f94f3f26be9efbfc2a0e9bfe14704bc0ad272d85614223be996fe",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "56ebb4c79281d2e8232dbb5aaa3e3c8addffba3a0bd82d584690cd74d49012dd",
+        "README.md": "15a89737562e553f8279ccba139fe66f6039ea820514580ae0ef06eaec857fa3"
+      }
+    },
+    {
+      "repository": "The-BlackJack/vaillant-789-thermostat",
+      "revision": "5001d3138f4e82796e92021ee4ba564e366fe0cb",
+      "entry": "pcb-tht/vaillant-789.kicad_pro",
+      "sha256": "8170f3b8318c57a0eaeb576097c80e03c5ae45839eb4526198d15e4f1e34ff9d",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "5b824e0ab730b439e044a704f775b06b0f8fbff6953d7105ecba4c1158080f26",
+        "README.md": "74dff7be340ebe6bbb50e1ea62342cdcdcf5de3c451caec1e32e823d599e1ac2"
+      }
+    },
+    {
+      "repository": "tiborkiss/lora-tracker-kicad",
+      "revision": "6627f79d56d1794ef45af628d0c45c25e31ea562",
+      "entry": "träckthäspäck.kicad_pro",
+      "sha256": "339018bbb102808bd950795a8274902c010fd0bcf88e66ec6b3ed09b043f9098",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "37bcab56de85807a926e2781749562f701c4bfcf75f6f0fc5be6e287cc882af0",
+        "README.md": "3e4cf2e41d0c33d54d717a49a916fe7813d4abdf184a7abcb7b2da0b920252c8"
+      }
+    },
+    {
+      "repository": "trailcurrentoss/TrailCurrentTapper",
+      "revision": "6d712082b826e7bce6c6c9ef913df5203d8183e4",
+      "entry": "EDA/trailcurrent-tapper.kicad_pro",
+      "sha256": "f553957ce922dcf6603376eef9488b8c494dbd74f8300f83640f18aa657d2569",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "c69f6f8d16ca216fb352c0e0728e3efa391eeaf93b30142d9ce5bd8b881115fb",
+        "README.md": "f2eedfe54ff1b22d987b2f1289769d792124619a00f5610a02d3523fd8e8bd3d"
+      }
+    },
+    {
+      "repository": "tsokomalusi/STM32F103-Breakout-Board",
+      "revision": "5299c949850da7063990c24cd22ba39951372a1b",
+      "entry": "STM32F103.kicad_pro",
+      "sha256": "c032c61ffa27dcd029a53ffb0d528aa8ba86fa22e7c1a5d7d054be0e03ea1e74",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "bc479dec6f75ebe1f7bfd20f7ac39ac04bf8892a91d9ba9094ace117d0c44828",
+        "README.md": "64ceadd59e53f65fd70e1f09f44d0321f78f8b11852bc479eb37a863debbf04b"
+      },
+      "scope": "Repository grant applies to the selected design. No separate hardware grant or conflicting notice found in the pinned tree."
+    },
+    {
+      "repository": "tthom289/TeensyFOC-Carrier",
+      "revision": "5b2ed67c7a69a40e4b2a35cf220b44d56980f195",
+      "entry": "TeensyFOC.kicad_pro",
+      "sha256": "e7c1adbdca26cf3eb517496c9e138345977075b41f98feaee0f921336d6176d5",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "93e86aa437f973599c520c2db37d1b811d42de7ed8cce03a14974fdca817071b",
+        "README.md": "361041c832cb718f0c3585b2ce592a6988c8507d7dfa39f20815bc1eac223b95"
+      }
+    },
+    {
+      "repository": "ucandevices/SENTToUSB",
+      "revision": "9bdd77cf8c4e2f24fd677650dd607e009bf7a98c",
+      "entry": "hardware/1ch/sent_pcb.kicad_pro",
+      "sha256": "dd2f52e5e07fbe6288a8ad59665645280b9cfa07add66fbce51e5b67fef93187",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "bef959ee695eab745ccf17c025bee8ae8456e5df6e8e6d3828051abcf2c841c7",
+        "README.md": "a15a3168d26e68348f5d79706d22a1f57b955ec62e2584c8cd5ed1c6d3e34f95"
+      }
+    },
+    {
+      "repository": "ucandevices/UsbServoController",
+      "revision": "382eebbbf1d6891d55d51399ef901d547cb87e90",
+      "entry": "PCB/usbservocontroller/usbservocontroller.kicad_pro",
+      "sha256": "c35cabfcb61e7febebcd95267949dfdd6d309dc95696ba1d4bb7efab2d073607",
+      "repository_license": "MIT",
+      "hardware_license": "CERN-OHL-P-2.0",
+      "grant": "LICENSE-HARDWARE",
+      "scope": "README line 412 assigns the hardware to LICENSE-HARDWARE. The software license does not govern this board. Preserve the uCANDevices 2026 attribution and CC-BY-4.0 documentation terms with the README.",
+      "files": {
+        "LICENSE": "fd3fc891914220bfef593ffab7dc4a59dc675d653ab7a49009c657ddb0237862",
+        "LICENSE-DOCS": "d557539df68e771cc1eedcc91d13f70fca930e508d11eedcafa4b15db49e3744",
+        "LICENSE-HARDWARE": "eeecc593866fa1c3b80189c7e3dc0ceb77740557fa92f81771f891cc54c579cb",
+        "README.md": "d7a7fd112621ea02f750efac5f57ee570592f8f659ec37b22eb96131f1d59a55"
+      }
+    },
+    {
+      "repository": "UzixLS/rgb2svideo",
+      "revision": "4651d521baee146d216bc5f50152b0938d139a12",
+      "entry": "pcb/rev.C/rgb2svideo.kicad_pro",
+      "sha256": "b7c0cce87a6360df5bebcea8b91acdfb3be0d42ff18311e5cbc264a35aab3464",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "b1a85cbd736b0e1407ebc22afa9a303937739eb76570e0d552dc40221e752a68",
+        "README.md": "cc235141e5fb20abe3cb7e844b7baeaa6759cf046b506aea5ab1b04dff3be1b3"
+      }
+    },
+    {
+      "repository": "UzixLS/zx-multisound",
+      "revision": "d7f3ac293724e1b69cbe9af9894311de4e07e4d1",
+      "entry": "pcb/rev.A2/zx-multisound.kicad_pro",
+      "sha256": "6adec086e2e2084dfa37edf71d1e755bbab68b257e831fd9095a4d12124a60b4",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "fef6c96d06e609ca74a51a0fffee64839f65a022f07e34d63dbcf0cd8bbdce2d",
+        "README.md": "ec62c0f101f507c4b4b5921f76be0877e85c6ba884d29747440fc711f940e06a"
+      }
+    },
+    {
+      "repository": "Valerian-arch/RP2040-Base",
+      "revision": "19bd829db637f57d2949c446c982ed598eafe58e",
+      "entry": "kicad/RP2040_Base.kicad_pro",
+      "sha256": "610b01bba69ae396795d8729b015abae32d8947d981dc95c7d0144f1924f105e",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "scope": "README explicitly includes design files and identifies stock KiCad libraries. Manufacturer datasheets are excluded.",
+      "files": {
+        "LICENSE": "a026c9d6fb4dcc610c8abe0e4b8c564119d0621c4c8a561a385cae9a2098386e",
+        "README.md": "bc07d69a95fd59ed65424071cf52813e51737c9436bd2e8776d456d0c7115ecd"
+      }
+    },
+    {
+      "repository": "valletw/esp-atx-power",
+      "revision": "aa33f61b839b2c357b7aa94e3c55a752e198a9f3",
+      "entry": "kicad/esp-atx-power.kicad_pro",
+      "sha256": "dd75d7b5156bb48e7a53b2c73fed23ba13e9a2b645dbb2a9726570b3b70bd90a",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "8c781e6a6e44a70e202786aca86bf484ff7b0502a43ef8c5f629e9af4c8f1c2f",
+        "README.md": "0aa2e7fc914be3bdb62a567e60f0441c999ed057ae06f4d073842741d1213f66"
+      }
+    },
+    {
+      "repository": "valletw/esp-ev-switch",
+      "revision": "a9668be206ddb923b118392ab78e19509476b037",
+      "entry": "kicad/esp-ev-switch.kicad_pro",
+      "sha256": "fd81ae8eb72fd53eb61d2a4879a91dce35cac1ae6be9af1787616fd56466c4a5",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "49f7aa189877d78c2c960fe7606d6d80f6a09a8756921e7fa88cedb26493a866",
+        "README.md": "b3227c55eb1f4b0b0ccfea6240a78d94626f2b401f4f8d276efb544c0bb8c977"
+      }
+    },
+    {
+      "repository": "Viniciusom13/esp32-weather-station-pcb",
+      "revision": "c69adaf7a7dc99d723018278fdc531d4876ced92",
+      "entry": "Estacao_ControleIrrigacao.kicad_pro",
+      "sha256": "8531322e0959a9dc7f8341ee2c933067431e3316ed26f6354c7257e603bfee74",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "Bibliotecas/digikey-kicad-library-master/LICENSE.md": "c60f7923ea24c7d52a7a9a7c76bf259f8cde80ce19e8781e29c894325f7f9c83",
+        "LICENSE": "e2106bace5887b9e66256c0b108f876534d3a28d17c10984da6bd89c7f066085",
+        "README.md": "f0455989348ed2efed0bc8c2486627666ad55e4daf0f045f62ba41b662afde99"
+      }
+    },
+    {
+      "repository": "vonkonow/LeetAI",
+      "revision": "dd744a208487d3c6bc83606b5994b796d523bbdb",
+      "entry": "hardware/leetai2.kicad_pro",
+      "sha256": "5b30656d756401216771758a24f3e69a71f01d7e2eab114ff567f45c9d7e688e",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "cef48e30b4efb5fa7b251e3171585e1e0e38786b501258b06c1aedd0f8479ce9",
+        "README.md": "70966d8f373d227c5540c3b7ea382a44fd2e5d51515dcf99d52b5351a7cecdca"
+      }
+    },
+    {
+      "repository": "VorosEgyes/ArcDice",
+      "revision": "c64009b940ea0e2b2636cacc5477faeaefb37970",
+      "entry": "hardware/ArcDice.kicad_pro",
+      "sha256": "18cc0d8c7f4deac35cf99ca987beb69cd5a9eea48eab908dc101a4c5b8ba602f",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "13aa5751cc47416650ad3c976d1c001f32ca3b3d49caac777ae66e819a437298",
+        "README.md": "3601635d05225f14a04afb2c7651d98d50af958781095283c48d69e6af8eef2e"
+      }
+    },
+    {
+      "repository": "VorosEgyes/BirdNest",
+      "revision": "00170a9afc66f980d6df43b4681aeafdf95a8147",
+      "entry": "hardware/BirdNestV3/BirdNestV3.kicad_pro",
+      "sha256": "e47aeb66d0ec87438adb667fffe92c3543edebf6a9b7676d1ff1ee21893e1c0a",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "c4376bba63cdad8cd779c3e9fd8d7510c05b44d6cf52fc67bf25153adc17b8dc",
+        "README.md": "a0668a6e8bd7e763dec10416d6a8d94cd8dfb888dbb8d876234e0b5b01bc08ef"
+      }
+    },
+    {
+      "repository": "weymanxu/rp2040-macropad-firmware",
+      "revision": "2cd12da9f7730d8db7bf24ec253b9e74ad4e3ed0",
+      "entry": "hardware/RP2040-Macropad-V0.kicad_pro",
+      "sha256": "20743f513a3d628890ae429bad0a605f4c51f97d6c00b768845b511e68ea93d8",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "cb0f6bd217aab164536cbea5355672e57432449330cc871d128921284a484920",
+        "README.md": "33c57a66aee52aa1a02263cbec78450bb642d090b5dcc13350399234bf87251b"
+      },
+      "scope": "Repository grant applies to the selected design. No separate hardware grant or conflicting notice found in the pinned tree."
+    },
+    {
+      "repository": "windsorschmidt/reflow",
+      "revision": "96fc2ec3fa65cbd8dfdaf225b4b3147277c5fd29",
+      "entry": "pcb/reflow.kicad_pro",
+      "sha256": "5e298a23b1fd8b39a77eb4a5fb933e99b321f8b4c234ad813881ca420e819949",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE.txt",
+      "scope": "README.org describes the hardware and firmware and gives the MIT license. The firmware is outside this snapshot.",
+      "files": {
+        "LICENSE.txt": "e43a161f4950861fc594c0916c06bf55578acfe9510f171b9cd30e78083edded",
+        "README.org": "b9980a689c49224906a06d636874b7d6fb2eea3154ecbd57ae6feacfa8703fd6"
+      }
+    },
+    {
+      "repository": "ymkn/YM60JIS",
+      "revision": "52e0e669fd5684d59ef6b5a4aec84fb38bea4b6c",
+      "entry": "KiCAD/PCB/YM60JIS_PCB.kicad_pro",
+      "sha256": "948d5017865964be89919e44d86e6cb187b0832a2509a41a98c914f00ed79d91",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "991464d2d5c05fcdc345fc532383bc07b5b56d93db65f85a99966cd878f0512f",
+        "README.md": "472a90b3241fd84fd9200d213df73967b9ca73281df699aa3545e349a507eab5"
+      }
+    },
+    {
+      "repository": "YousefAliAicha/aegis-embedded-system",
+      "revision": "744616022beb672b3dab76616a55dee9589e0ee3",
+      "entry": "hardware/aegis.kicad_pro",
+      "sha256": "5d299bc42d392fcb39f6540a694183bcc8f13d1ef88fbe0b6130a685d7189ed9",
+      "repository_license": "MIT",
+      "hardware_license": "MIT",
+      "grant": "LICENSE",
+      "files": {
+        "LICENSE": "c7ea3774e4d83fff5de833a21dbb229724159650e99277bc84e4ff0f6d75c390",
+        "README.md": "9dd6c160eba96132680c6fe3854cc272ad0be7f8a3878ba1a3aef1e5fc14674b"
+      }
+    }
+  ]
+}

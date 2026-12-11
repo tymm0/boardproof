@@ -127,6 +127,9 @@ impl Surface {
         } else {
             (other, self)
         };
+        if let Some(index) = &target.boundary {
+            return index.touches_probe(probe);
+        }
         if probe
             .region
             .iter()
@@ -142,16 +145,11 @@ impl Surface {
             return true;
         }
         probe.region.iter().flat_map(|r| edges(r)).any(|(a, b)| {
-            target.boundary.as_ref().map_or_else(
-                || {
-                    target
-                        .region
-                        .iter()
-                        .flat_map(|r| edges(r))
-                        .any(|(c, d)| segments_touch(a, b, c, d))
-                },
-                |index| index.touches_edge(a, b),
-            )
+            target
+                .region
+                .iter()
+                .flat_map(|r| edges(r))
+                .any(|(c, d)| segments_touch(a, b, c, d))
         })
     }
 
@@ -702,6 +700,11 @@ impl SpatialIndex {
                                         .cloned()
                                         .collect()
                                 }
+                                // A diagonal track can span thousands of pour edges in
+                                // its bounding box while remaining entirely in a clearance.
+                                Some(index) if s.vertices < 64 && !index.touches_probe(s) => {
+                                    continue;
+                                }
                                 _ => boolean(&region, &s.region, Boolean::Intersection)?
                                     .into_iter()
                                     .flatten()
@@ -946,6 +949,24 @@ mod contact_tests {
         [(x, y), (x + size, y), (x + size, y + size), (x, y + size)]
             .map(|(x, y)| PointNm::new(x, y))
             .to_vec()
+    }
+
+    #[test]
+    fn indexed_clearance_filter_preserves_containment_crossings_and_holes() {
+        let mut plane = vec![square(0, 0, 1000), square(200, 200, 600)];
+        plane.extend((0..16).map(|i| square(10 + i * 10, 10, 5)));
+        let boundary = Boundary::build(&plane).unwrap();
+        for (ring, expected) in [
+            (square(250, 250, 100), false),
+            (square(25, 100, 50), true),
+            (square(-50, -50, 1100), true),
+            (square(190, 300, 100), true),
+            (square(200, 300, 100), true),
+            (square(1001, 500, 10), false),
+        ] {
+            let probe = Surface::new(Feature::Track(0), "F.Cu", None, vec![ring]).unwrap();
+            assert_eq!(boundary.touches_probe(&probe), expected);
+        }
     }
 
     #[test]

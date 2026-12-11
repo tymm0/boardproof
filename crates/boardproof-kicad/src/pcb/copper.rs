@@ -928,7 +928,7 @@ pub(super) fn decode(board: Node<'_, '_>, nets: &NetTable<'_>, g: &mut DesignGra
 }
 
 // Index endpoints in snap-sized cells; visit at most nine neighboring buckets.
-fn stitch(outline: &mut BoardOutline) {
+pub(crate) fn stitch(outline: &mut BoardOutline) {
     const SNAP: i64 = boardproof_ir::ENDPOINT_SNAP_TOLERANCE_NM;
     let snap_gap = |a: P, b: P| {
         let dx = a.x.abs_diff(b.x);

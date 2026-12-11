@@ -184,14 +184,12 @@ fn public_repository_hygiene_blocks_local_docs_and_references() {
 }
 
 #[test]
-fn corpus_manifest_contains_only_verified_permissive_licenses() {
-    let manifest_path = repo_root().join("tests/parity/corpus.json");
-    let raw = fs::read_to_string(&manifest_path).expect("read tests/parity/corpus.json");
-    let rows: Vec<Value> = serde_json::from_str(&raw).expect("parse corpus.json");
-    assert!(
-        !rows.is_empty(),
-        "tests/parity/corpus.json must not be empty"
-    );
+fn corpus_reviews_pin_permissive_hardware_grants() {
+    let path = repo_root().join("tests/corpus/license-review.json");
+    let raw = fs::read_to_string(path).expect("read license reviews");
+    let reviews: Value = serde_json::from_str(&raw).expect("parse reviews");
+    let rows = reviews["projects"].as_array().expect("project reviews");
+    assert!(rows.len() >= 150);
 
     const PERMISSIVE_SPDX: &[&str] = &[
         "MIT",
@@ -203,12 +201,15 @@ fn corpus_manifest_contains_only_verified_permissive_licenses() {
         "CERN-OHL-P-2.0",
     ];
 
-    for row in &rows {
+    for row in rows {
         let repo = row["repository"].as_str().expect("repository");
         let rev = row["revision"].as_str().expect("revision");
-        let license = row["license"]
-            .as_str()
-            .unwrap_or_else(|| panic!("corpus entry {repo} is missing explicit SPDX `license`"));
+        let license = row["hardware_license"].as_str().expect("hardware SPDX");
+        let grant = row["grant"].as_str().expect("hardware grant");
+        assert_eq!(
+            row["files"][grant].as_str().expect("grant digest").len(),
+            64
+        );
         assert!(
             PERMISSIVE_SPDX.contains(&license),
             "corpus entry {repo} uses non-permissive or unapproved license `{license}`"

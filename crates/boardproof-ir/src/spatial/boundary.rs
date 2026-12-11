@@ -87,6 +87,21 @@ impl Boundary {
                 .is_some()
         })
     }
+    /// Disjoint rings cannot overlap unless one encloses a vertex of the
+    /// other. Check containment in both directions, then exact edge contact.
+    pub fn touches_probe(&self, probe: &super::Surface) -> bool {
+        probe
+            .region
+            .iter()
+            .filter_map(|r| r.first())
+            .any(|&p| self.contains(p))
+            || self.seeds_in(&probe.bounds).any(|p| probe.contains(p))
+            || probe
+                .region
+                .iter()
+                .flat_map(|r| edges(r))
+                .any(|(a, b)| self.touches_edge(a, b))
+    }
     pub fn touches_edge(&self, a: P, b: P) -> bool {
         let search = AABB::from_corners([a.x as f64, a.y as f64], [b.x as f64, b.y as f64]);
         self.edges

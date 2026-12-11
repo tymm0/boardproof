@@ -2,19 +2,17 @@
 
 Build the independent reader with cargo build -p boardproof-kicad --example netlist.
 The default comparison uses the compatibility fixtures. To include all pinned
-permissive real-board projects, run python tests/parity/check.py --reader PATH --corpus-cache CACHE.
+permissive real-board projects, supply --corpus-cache CACHE and --hierarchy-cache SNAPSHOTS.
 Pass a matching kicad-cli via --kicad when it is outside PATH.
 """
 import argparse
 import collections
 import json
 import os
-import io
-import urllib.request
-import zipfile
 import shutil
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
@@ -73,80 +71,33 @@ def compare(project, kicad, reader, out, exact_names=False):
     return True
 
 
-def _fetch(url):
-    headers = {"User-Agent": "boardproof-parity-check"}
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=90) as response:
-        return response.read()
-
-
-PERMISSIVE_LICENSES = {
-    "MIT",
-    "Apache-2.0",
-    "BSD-2-Clause",
-    "BSD-3-Clause",
-    "ISC",
-    "CC0-1.0",
-    "CERN-OHL-P-2.0",
-}
-
-
-def corpus_projects(cache):
-    rows = json.loads(Path(__file__).with_name("corpus.json").read_text(encoding="utf-8"))
-    for row in rows:
-        lic = row.get("license")
-        if lic not in PERMISSIVE_LICENSES:
-            raise ValueError(
-                f"{row.get('repository')}: license {lic!r} is not in permissive allowlist"
-            )
-        revision = row["revision"]
-        repo = row["repository"]
-        folder = cache / repo / revision
-        project = folder / row["entry"]
-        if not project.is_file():
-            with tempfile.TemporaryDirectory(dir=cache) as tmp:
-                staging = Path(tmp) / "sources"
-                if "files" in row:
-                    for rel in row["files"]:
-                        dest = staging / rel
-                        dest.parent.mkdir(parents=True, exist_ok=True)
-                        url = f"https://raw.githubusercontent.com/{repo}/{revision}/{rel}"
-                        dest.write_bytes(_fetch(url))
-                else:
-                    url = f"https://codeload.github.com/{repo}/zip/{revision}"
-                    archive = zipfile.ZipFile(io.BytesIO(_fetch(url)))
-                    with archive:
-                        for member in archive.infolist():
-                            rel = PurePosixPath(*PurePosixPath(member.filename).parts[1:])
-                            if rel.suffix not in (".kicad_pro", ".kicad_sch"):
-                                continue
-                            dest = (staging / rel).resolve()
-                            if not dest.is_relative_to(staging.resolve()):
-                                raise ValueError(f"unsafe archive member in {repo}")
-                            dest.parent.mkdir(parents=True, exist_ok=True)
-                            dest.write_bytes(archive.read(member))
-                folder.parent.mkdir(parents=True, exist_ok=True)
-                staging.rename(folder)
-        yield project
-
-
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("projects", nargs="*", type=Path)
     parser.add_argument("--kicad", default="kicad-cli")
     parser.add_argument("--corpus-cache", type=Path, help="fetch and verify the pinned real-board corpus in this directory")
+    parser.add_argument("--hierarchy-cache", type=Path, help="verify the pinned multi-sheet cohort")
+    parser.add_argument("--offline", action="store_true", help="require verified cached snapshots for both corpora")
     parser.add_argument("--exact-names", action="store_true", help="also compare KiCad-generated net names")
     parser.add_argument("--reader", required=True)
     args = parser.parse_args()
     if not args.projects:
         fixtures = Path(__file__).resolve().parents[1] / "fixtures" / "compat"
         args.projects = sorted(fixtures.glob("*/main.kicad_sch"))
-    if args.corpus_cache:
-        args.corpus_cache.mkdir(parents=True, exist_ok=True)
-        args.projects.extend(corpus_projects(args.corpus_cache))
+    if args.corpus_cache or args.hierarchy_cache:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "corpus"))
+        from pins import ensure_cached, load_manifest, load_parity
+
+        rows, digest = load_manifest()
+        print(f"Primary corpus SHA-256 {digest}")
+        if args.corpus_cache:
+            args.projects.extend(ensure_cached(row, args.corpus_cache, offline=args.offline)
+                                 for row in load_parity(rows))
+        if args.hierarchy_cache:
+            args.projects.extend(ensure_cached(row, args.hierarchy_cache, offline=args.offline)
+                                 for row in rows if row.get("parity"))
     if not args.projects:
         parser.error("no compatibility schematics found")
     passed = 0

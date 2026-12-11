@@ -22,7 +22,7 @@ type Result<T> = std::result::Result<T, ParseError>;
 struct Circuit {
     count: usize,
     bus_members: Vec<(usize, String, String, usize)>,
-    bus_port_lanes: Vec<(usize, bus::PortLane, usize)>,
+    bus_port_lanes: Vec<(usize, bus::PortLane, usize, bool)>,
     bus_entries: Vec<(usize, usize)>,
     wire_edges: Vec<(usize, usize)>,
     wire_labels: Vec<(usize, String)>,
@@ -51,30 +51,47 @@ impl Circuit {
         bus::connect(&self, &mut sets);
         let bus_members: BTreeSet<_> = self.bus_members.iter().map(|m| m.3).collect();
         let mut bus_names = BTreeMap::new();
+        let mut local_labels = BTreeMap::new();
         let mut names = BTreeMap::new();
-        for (id, rank, name) in self.candidates {
+        for (order, (id, rank, name)) in self.candidates.into_iter().enumerate() {
+            let root = sets.find_mut(id);
+            if rank == 3 {
+                local_labels.entry((root, name.clone())).or_insert(order);
+            }
             let candidate = (rank, name.matches('/').count(), name);
             if bus_members.contains(&id) {
-                let best = bus_names
-                    .entry(sets.find(id))
-                    .or_insert_with(|| candidate.clone());
-                if candidate < *best {
-                    *best = candidate.clone();
-                }
+                bus_names
+                    .entry(root)
+                    .or_insert_with(Vec::new)
+                    .push(candidate.clone());
             }
-            let best = names
-                .entry(sets.find_mut(id))
-                .or_insert_with(|| candidate.clone());
+            let best = names.entry(root).or_insert_with(|| candidate.clone());
             if candidate < *best {
                 *best = candidate;
             }
         }
         // A local wire label selecting an identically named bus member inherits
         // the driving bus's sheet qualification, even across a sheet port.
-        for (id, (_, _, bus)) in bus_names {
-            if let Some((2, _, name)) = names.get_mut(&id) {
-                if bus.rsplit('/').next() == name.rsplit('/').next() {
-                    *name = bus;
+        for (id, buses) in bus_names {
+            if let Some((3, _, name)) = names.get_mut(&id) {
+                // Prefer a matching local bus member over a wire alias. If two
+                // buses meet at this wire, preserve the first local label.
+                let driver = buses
+                    .iter()
+                    .filter_map(|(rank, depth, bus)| {
+                        let order = local_labels.get(&(id, bus.clone())).copied();
+                        (order.is_some() || bus.rsplit('/').next() == name.rsplit('/').next())
+                            .then_some((
+                                *rank,
+                                *depth,
+                                bus.rsplit_once('/').map(|(sheet, _)| sheet),
+                                order.unwrap_or(usize::MAX),
+                                bus,
+                            ))
+                    })
+                    .min();
+                if let Some((_, _, _, _, bus)) = driver {
+                    name.clone_from(bus);
                 }
             }
         }
@@ -131,9 +148,9 @@ impl Circuit {
             let rank = if virtual_component {
                 8
             } else if named {
-                5
-            } else {
                 6
+            } else {
+                7
             };
             let candidate = (rank, 0, format!("{prefix}-({base}{suffix})"));
             let best = names.entry(root).or_insert_with(|| candidate.clone());
@@ -143,11 +160,11 @@ impl Circuit {
         }
         let mut used: BTreeSet<_> = names
             .values()
-            .filter(|n| n.0 < 5)
+            .filter(|n| n.0 < 6)
             .map(|n| n.2.clone())
             .collect();
         for (rank, _, name) in names.values_mut() {
-            if *rank >= 5 && !used.insert(name.clone()) {
+            if *rank >= 6 && !used.insert(name.clone()) {
                 let base = name.clone();
                 for i in 1.. {
                     *name = format!("{base}_{i}");
@@ -162,7 +179,7 @@ impl Circuit {
             let (rank, _, name) = &names[&root];
             let pin = &mut g.components[c].pins[p];
             pin.net = name.clone();
-            pin.net_origin = Some(if *rank < 5 {
+            pin.net_origin = Some(if *rank < 6 {
                 boardproof_ir::NetNameOrigin::Named
             } else if counts[&root] == 1 {
                 boardproof_ir::NetNameOrigin::Unconnected
@@ -417,6 +434,13 @@ fn net_text(raw: &str) -> String {
         .replace("{lbrace}", "{")
         .replace("{rbrace}", "}")
 }
+// KiCad qualifies a blank local label with the sheet path and this sentinel.
+// Keep the raw name for connectivity and for non-label paths such as sheet names.
+fn scoped_label(sheet_name: &str, label: &str) -> String {
+    let label = if label.is_empty() { "<NO NET>" } else { label };
+    format!("{sheet_name}/{label}")
+}
+
 fn qualified(sheet: &Sheet, name: &str) -> String {
     format!("{}/{name}", sheet.name)
 }
@@ -558,7 +582,13 @@ impl Decoder<'_> {
                     } else {
                         name
                     };
-                    let id = w.at(p, self.c);
+                    // Stacked NC pins occupy a common symbol coordinate without
+                    // forming an electrical connection.
+                    let id = if kind == "no_connect" {
+                        self.c.node()
+                    } else {
+                        w.at(p, self.c)
+                    };
                     if let Some(power) = power.filter(|_| kind == "power_in") {
                         let local = scalar(power, 0) == Some("local");
                         let rail = if val.is_empty() { name } else { &val };
@@ -568,7 +598,7 @@ impl Decoder<'_> {
                         }
                         self.c.candidates.push((
                             id,
-                            if local { 2 } else { 1 },
+                            if local { 3 } else { 1 },
                             if local {
                                 qualified(sheet, rail)
                             } else {
@@ -577,9 +607,9 @@ impl Decoder<'_> {
                         ));
                     } else if kind == "power_in" && hidden && !name.is_empty() {
                         self.c.named("", name, id);
-                        self.c.candidates.push((id, 1, name.into()));
+                        self.c.candidates.push((id, 2, name.into()));
                     }
-                    let nc = ncs.contains(&p);
+                    let nc = kind == "no_connect" || ncs.contains(&p);
                     for number in pin_numbers(number, pin.span())? {
                         by_number.entry(number.clone()).or_default().push(id);
                         self.c
@@ -689,8 +719,8 @@ impl Decoder<'_> {
                     let scoped = tag(n) != "global_label";
                     let rank = match tag(n) {
                         "global_label" => 0,
-                        "label" => 2,
-                        _ => 3,
+                        "label" => 3,
+                        _ => 4,
                     };
                     let names = buses.label(p, name, self.c, n.span(), false)?;
                     if names.is_none() {
@@ -712,7 +742,7 @@ impl Decoder<'_> {
                             id,
                             rank,
                             if scoped {
-                                qualified(&sheet, &member)
+                                scoped_label(&sheet.name, &member)
                             } else {
                                 member
                             },
@@ -740,7 +770,7 @@ impl Decoder<'_> {
                             });
                         for (member, id) in members {
                             self.c.named(&format!("port{path}"), &member, id);
-                            self.c.candidates.push((id, 4, format!("{name}/{member}")));
+                            self.c.candidates.push((id, 5, format!("{name}/{member}")));
                         }
                     }
                     let inst = instance(n, self.project, &sheet.path);
@@ -827,9 +857,42 @@ pub(super) fn load(
     Ok(())
 }
 
+// Decode a single document without following paths supplied by a fuzz input.
+#[cfg(feature = "fuzzing")]
+pub(super) fn decode_sheet(source: &str) -> Result<()> {
+    let doc = parse(source)?;
+    let mut graph = DesignGraph::default();
+    let mut circuit = Circuit::default();
+    let sheet = Sheet {
+        file: "input.kicad_sch".into(),
+        path: String::new(),
+        name: String::new(),
+        dnp: false,
+        in_bom: true,
+        on_board: true,
+    };
+    Decoder {
+        c: &mut circuit,
+        g: &mut graph,
+        project: "input",
+        aliases: &BTreeMap::new(),
+        board: false,
+    }
+    .sheet(&doc, sheet, &mut Vec::new())?;
+    circuit.finish(&mut graph);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blank_local_label_retains_its_sheet_in_the_net_name() {
+        assert_eq!(scoped_label("", ""), "/<NO NET>");
+        assert_eq!(scoped_label("/analog", ""), "/analog/<NO NET>");
+        assert_eq!(scoped_label("/analog", "CLK"), "/analog/CLK");
+    }
 
     #[test]
     fn variable_expansion_handles_nested_unknown_and_cyclic_values() {

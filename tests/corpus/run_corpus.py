@@ -1,114 +1,20 @@
-"""Run BoardProof across the pinned real-world open-source KiCad corpus.
-
-Fetches `.kicad_pro`, `.kicad_sch`, `.kicad_pcb`, and `.kicad_dru` files from
-the pinned GitHub revisions in `tests/parity/corpus.json` into a reusable cache
-directory, runs `boardproof check` on every project, and reports parse success
-rate, timeouts/panics, latency (p50/p95/max), and per-rule hit distribution.
-
-Usage:
-  python tests/corpus/run_corpus.py --bin target/release/boardproof --cache .corpus-cache
-"""
-
+"""Measure the pinned corpus with a stable invocation and a verified offline cache."""
 from __future__ import annotations
 
 import argparse
 import collections
-import io
+import concurrent.futures
 import json
 import math
 import os
 import subprocess
-import sys
-import tempfile
 import time
-import urllib.request
 import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
-KICAD_SUFFIXES = (".kicad_pro", ".kicad_sch", ".kicad_pcb", ".kicad_dru")
+from pins import MANIFEST, ensure_cached, load_manifest
+
 DEFAULT_AS_OF = "2026-12-01"
-PERMISSIVE_LICENSES = {
-    "MIT",
-    "Apache-2.0",
-    "BSD-2-Clause",
-    "BSD-3-Clause",
-    "ISC",
-    "CC0-1.0",
-    "CERN-OHL-P-2.0",
-}
-
-
-def github_headers() -> dict[str, str]:
-    headers = {"User-Agent": "boardproof-corpus-runner"}
-    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    return headers
-
-
-def fetch_bytes(url: str, timeout: int = 90) -> bytes:
-    req = urllib.request.Request(url, headers=github_headers())
-    with urllib.request.urlopen(req, timeout=timeout) as response:
-        return response.read()
-
-
-def ensure_cached(row: dict, cache: Path) -> Path:
-    repo = row["repository"]
-    revision = row["revision"]
-    entry = row["entry"]
-    folder = cache / repo / revision
-    project = folder / entry
-    marker = folder / ".corpus_v2_with_pcb"
-    if project.is_file() and marker.is_file():
-        return project
-
-    folder.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=cache) as tmp:
-        staging = Path(tmp) / "sources"
-        staging.mkdir(parents=True, exist_ok=True)
-        if "files" in row:
-            files = list(row["files"])
-            # Also grab sibling .kicad_pcb / .kicad_dru if entry is a .kicad_pro
-            pcb_rel = str(PurePosixPath(entry).with_suffix(".kicad_pcb"))
-            if pcb_rel not in files:
-                files.append(pcb_rel)
-            for rel in files:
-                dest = staging / rel
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                url = f"https://raw.githubusercontent.com/{repo}/{revision}/{rel}"
-                try:
-                    dest.write_bytes(fetch_bytes(url))
-                except Exception:
-                    if rel in row["files"]:
-                        raise
-        else:
-            url = f"https://codeload.github.com/{repo}/zip/{revision}"
-            archive = zipfile.ZipFile(io.BytesIO(fetch_bytes(url)))
-            with archive:
-                staging_resolved = staging.resolve()
-                for member in archive.infolist():
-                    if member.is_dir():
-                        continue
-                    parts = PurePosixPath(member.filename).parts[1:]
-                    if not parts:
-                        continue
-                    rel = PurePosixPath(*parts)
-                    if rel.suffix not in KICAD_SUFFIXES:
-                        continue
-                    dest = (staging / rel).resolve()
-                    if not dest.is_relative_to(staging_resolved):
-                        raise ValueError(f"unsafe archive member in {repo}: {member.filename}")
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    dest.write_bytes(archive.read(member))
-
-        (staging / ".corpus_v2_with_pcb").write_text("ok\n", encoding="utf-8")
-        if folder.exists():
-            import shutil
-
-            shutil.rmtree(folder)
-        staging.rename(folder)
-
-    return project
 
 
 def percentile(values: list[float], pct: float) -> float:
@@ -119,77 +25,91 @@ def percentile(values: list[float], pct: float) -> float:
     return ordered[idx]
 
 
-def run_board(
-    bin_path: Path,
-    project: Path,
-    timeout: int,
-    check_determinism: bool,
-) -> dict:
-    cmd = [
-        str(bin_path),
-        "check",
-        str(project),
-        "--format",
-        "json",
-        "--as-of",
-        DEFAULT_AS_OF,
-    ]
-    env1 = {**os.environ, "RAYON_NUM_THREADS": "1"}
-    t0 = time.perf_counter()
-    try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=timeout,
-            env=env1,
-        )
-    except subprocess.TimeoutExpired:
-        return {
-            "status": "timeout",
-            "exit_code": None,
-            "runtime_ms": round((time.perf_counter() - t0) * 1000.0, 1),
-            "error": f"timed out after {timeout}s",
-        }
-
-    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-    if proc.returncode not in (0, 1):
-        return {
-            "status": "parse_or_crash",
-            "exit_code": proc.returncode,
-            "runtime_ms": elapsed_ms,
-            "error": (proc.stderr or proc.stdout).strip()[:600],
-        }
-
-    report = json.loads(proc.stdout)
-    determinism_ok = True
-    if check_determinism:
-        env8 = {**os.environ, "RAYON_NUM_THREADS": "8"}
-        proc8 = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=timeout,
-            env=env8,
-        )
-        determinism_ok = proc8.returncode == proc.returncode and proc8.stdout == proc.stdout
-
-    by_rule = collections.Counter(d["rule_id"] for d in report.get("diagnostics", []))
-    by_sev = collections.Counter(d["severity"] for d in report.get("diagnostics", []))
-    proj = report.get("project", {})
+def run_board(binary, row, folder, timeout, determinism, reports):
+    cmd = [str(binary.resolve()), "check", row["entry"], "--format", "json",
+           "--color", "never", "--as-of", DEFAULT_AS_OF, "--fab", "jlcpcb"]
+    first = None
+    for threads in ((1, 8) if determinism else (1,)):
+        env = {**os.environ, "RAYON_NUM_THREADS": str(threads)}
+        start = time.perf_counter()
+        try:
+            proc = subprocess.run(cmd, cwd=folder, capture_output=True, timeout=timeout, env=env)
+        except subprocess.TimeoutExpired:
+            return {"status": "timeout", "threads": threads, "error": f"exceeded {timeout}s"}
+        elapsed = (time.perf_counter() - start) * 1000
+        if proc.returncode not in (0, 1) or b"panicked" in proc.stderr:
+            error = proc.stderr.decode("utf8", "replace")
+            status = {2: "invalid_run", 3: "parse_error"}.get(proc.returncode, "crash")
+            if "panicked" in error or "stack overflow" in error:
+                status = "crash"
+            elif first is not None and status == "parse_error":
+                status = "nondeterministic"
+            return {"status": status, "exit_code": proc.returncode, "threads": threads, "error": error[:600]}
+        if first is None:
+            first = proc
+            runtime = elapsed
+        elif (first.returncode, first.stdout) != (proc.returncode, proc.stdout):
+            return {"status": "nondeterministic", "error": "exit code or JSON bytes differ"}
+    report = json.loads(first.stdout)
+    if report["schema"] != "boardproof.report.v1":
+        raise ValueError("unexpected CLI report schema")
+    project = report["project"]
+    if (project["entry"] != Path(row["entry"]).with_suffix(".kicad_pcb").as_posix()
+            or int(project["kicad_version_detected"]) != row["version"]
+            or project["copper_layers"] != row["layers"]):
+        raise ValueError("entry, KiCad version or copper layer count disagrees with manifest")
+    findings = report["diagnostics"]
+    if not isinstance(findings, list) or not all(isinstance(d, dict) and "severity" in d and "rule_id" in d
+                                                 for d in findings):
+        raise ValueError("invalid diagnostic list")
+    if reports:
+        dest = reports / (row["sha256"] + ".json")
+        dest.write_bytes(first.stdout)
     return {
-        "status": "ok" if determinism_ok else "nondeterministic",
-        "exit_code": proc.returncode,
-        "runtime_ms": elapsed_ms,
-        "copper_layers": proj.get("copper_layers"),
-        "kicad_version": proj.get("kicad_version_detected"),
-        "total_diagnostics": len(report.get("diagnostics", [])),
-        "by_severity": dict(sorted(by_sev.items())),
-        "by_rule": dict(sorted(by_rule.items())),
-        "determinism_ok": determinism_ok,
+        "status": "ok", "exit_code": first.returncode, "runtime_ms": round(runtime, 3),
+        "copper_layers": project["copper_layers"], "kicad_version": project["kicad_version_detected"],
+        "total_diagnostics": len(findings),
+        "by_severity": dict(sorted(collections.Counter(d["severity"] for d in findings).items())),
+        "by_rule": dict(sorted(collections.Counter(d["rule_id"] for d in findings).items())),
+        "engine_coverage": project.get("engine_coverage", {}),
     }
+
+
+def evaluate(row, args):
+    try:
+        ensure_cached(row, args.cache, offline=args.offline)
+    except (ValueError, OSError, RuntimeError, zipfile.BadZipFile) as exc:
+        return {**row, "status": "fetch_error", "error": str(exc)}
+    try:
+        folder = args.cache / row["repository"] / row["revision"]
+        result = run_board(args.bin, row, folder, args.timeout, args.determinism, args.reports)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        result = {"status": "invalid_run", "error": str(exc)}
+    return {**row, **result}
+
+
+def summarize(results, digest, determinism):
+    statuses = collections.Counter(r["status"] for r in results)
+    times = [r["runtime_ms"] for r in results if r["status"] == "ok"]
+    totals, boards = collections.Counter(), collections.Counter()
+    for result in results:
+        totals.update(result.get("by_rule", {}))
+        boards.update(result.get("by_rule", {}).keys())
+    return {
+        "schema": 1, "manifest_sha256": digest, "as_of": DEFAULT_AS_OF,
+        "threads": [1, 8] if determinism else [1], "fab": "jlcpcb",
+        "total_boards": len(results), "ok_boards": len(times), "statuses": dict(sorted(statuses.items())),
+        "parse_rate_pct": 100 * len(times) / len(results) if results else 0,
+        "latency_ms": {"p50": percentile(times, 50), "p95": percentile(times, 95), "max": max(times, default=0)},
+        "rule_distribution": {rule: {"boards": boards[rule], "total": totals[rule]} for rule in sorted(totals)},
+        "boards": results,
+    }
+
+
+def passes(summary, minimum):
+    # Infrastructure failures, invalid reports, crashes and byte differences are never tolerated.
+    return (summary["total_boards"] > 0 and set(summary["statuses"]) <= {"ok", "parse_error"}
+            and summary["ok_boards"] / summary["total_boards"] >= minimum)
 
 
 def render_markdown(summary: dict) -> str:
@@ -198,9 +118,8 @@ def render_markdown(summary: dict) -> str:
         "",
         f"- **Boards evaluated:** {summary['total_boards']}",
         f"- **Clean parse & run:** {summary['ok_boards']} / {summary['total_boards']} ({summary['parse_rate_pct']:.1f}%)",
-        f"- **Parse/crash failures:** {summary['parse_or_crash']}",
-        f"- **Timeouts:** {summary['timeouts']}",
-        f"- **Nondeterministic runs:** {summary['nondeterministic']}",
+        f"- **Manifest SHA-256** `{summary['manifest_sha256']}`",
+        f"- **Outcomes** `{summary['statuses']}`",
         f"- **Latency (ms):** p50 = `{summary['latency_ms']['p50']}`, p95 = `{summary['latency_ms']['p95']}`, max = `{summary['latency_ms']['max']}`",
         "",
         "## Per-Rule Hit Distribution",
@@ -211,12 +130,12 @@ def render_markdown(summary: dict) -> str:
     for rule_id, stats in sorted(summary["rule_distribution"].items()):
         lines.append(f"| `{rule_id}` | {stats['boards']} | {stats['total']} |")
 
-    failures = [b for b in summary["boards"] if b["status"] != "ok"]
+    failures = [b for b in summary.get("boards", []) if b["status"] != "ok"]
     if failures:
         lines.extend(["", "## Failures", ""])
         for b in failures:
             lines.append(
-                f"- **{b['repository']}** (`{b['entry']}`): `{b['status']}` (exit={b['exit_code']}, {b['runtime_ms']} ms) — `{b.get('error', '')}`"
+                f"- **{b['repository']}** (`{b['entry']}`): `{b['status']}` (exit={b.get('exit_code')}, {b.get('runtime_ms', '-')} ms) — `{b.get('error', '')}`"
             )
     return "\n".join(lines) + "\n"
 
@@ -224,12 +143,11 @@ def render_markdown(summary: dict) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, required=True, help="Path to boardproof executable")
-    parser.add_argument(
-        "--manifest",
-        type=Path,
-        default=Path(__file__).resolve().parents[1] / "parity" / "corpus.json",
-        help="Path to pinned corpus manifest JSON",
-    )
+    parser.add_argument("--manifest", type=Path, default=MANIFEST)
+    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--aggregate-only", action="store_true", help="omit project details from published output")
+    parser.add_argument("--reports", type=Path, help="Private per-board JSON for calibration")
+    parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--cache", type=Path, required=True, help="Directory for cached repositories")
     parser.add_argument("--timeout", type=int, default=30, help="Per-board timeout in seconds")
     parser.add_argument("--limit", type=int, default=0, help="Optional limit on number of boards")
@@ -241,85 +159,30 @@ def main() -> int:
     parser.add_argument(
         "--min-parse-rate",
         type=float,
-        default=0.95,
+        default=0.995,
         help="Minimum clean parse & execution rate required for exit code 0",
     )
     parser.add_argument("--json-out", type=Path, help="Optional JSON summary output path")
     parser.add_argument("--markdown-out", type=Path, help="Optional Markdown summary output path")
     args = parser.parse_args()
 
-    rows = json.loads(args.manifest.read_text(encoding="utf-8"))
-    for row in rows:
-        lic = row.get("license")
-        if lic not in PERMISSIVE_LICENSES:
-            raise SystemExit(
-                f"Refusing to fetch {row.get('repository')}: license {lic!r} is not in "
-                f"permissive allowlist {sorted(PERMISSIVE_LICENSES)}"
-            )
-    if args.limit > 0:
-        rows = rows[: args.limit]
-    args.cache.mkdir(parents=True, exist_ok=True)
-
+    if not 0 < args.min_parse_rate <= 1 or args.limit < 0 or args.jobs < 1 or args.timeout < 1:
+        parser.error("invalid threshold, limit, job count or timeout")
+    rows, digest = load_manifest(args.manifest, full=not args.limit)
+    if args.limit:
+        rows = rows[:args.limit]
+    if args.reports:
+        args.reports.mkdir(parents=True, exist_ok=True)
     results = []
-    rule_boards: collections.Counter[str] = collections.Counter()
-    rule_totals: collections.Counter[str] = collections.Counter()
-    runtimes: list[float] = []
-
-    for row in rows:
-        repo = row["repository"]
-        entry = row["entry"]
-        try:
-            project = ensure_cached(row, args.cache)
-            res = run_board(args.bin, project, args.timeout, args.determinism)
-        except Exception as exc:
-            res = {
-                "status": "fetch_error",
-                "exit_code": None,
-                "runtime_ms": 0.0,
-                "error": str(exc),
-            }
-        res["repository"] = repo
-        res["revision"] = row["revision"]
-        res["entry"] = entry
-        results.append(res)
-
-        if res["status"] == "ok":
-            runtimes.append(res["runtime_ms"])
-            for rule_id, count in res["by_rule"].items():
-                rule_boards[rule_id] += 1
-                rule_totals[rule_id] += count
-        print(
-            f"[{res['status']:15}] {repo:45} | {res['runtime_ms']:7.1f} ms | "
-            f"layers={res.get('copper_layers')} | diags={res.get('total_diagnostics', '-')}",
-            flush=True,
-        )
-
-    total = len(results)
-    ok = sum(1 for r in results if r["status"] == "ok")
-    parse_or_crash = sum(1 for r in results if r["status"] == "parse_or_crash")
-    timeouts = sum(1 for r in results if r["status"] == "timeout")
-    nondet = sum(1 for r in results if r["status"] == "nondeterministic")
-    parse_rate = (ok / total) if total else 0.0
-
-    summary = {
-        "total_boards": total,
-        "ok_boards": ok,
-        "parse_or_crash": parse_or_crash,
-        "timeouts": timeouts,
-        "nondeterministic": nondet,
-        "parse_rate_pct": round(parse_rate * 100.0, 2),
-        "latency_ms": {
-            "p50": round(percentile(runtimes, 50), 1),
-            "p95": round(percentile(runtimes, 95), 1),
-            "max": round(max(runtimes) if runtimes else 0.0, 1),
-        },
-        "rule_distribution": {
-            rule_id: {"boards": rule_boards[rule_id], "total": rule_totals[rule_id]}
-            for rule_id in sorted(rule_totals)
-        },
-        "boards": results,
-    }
-
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        for result in pool.map(lambda row: evaluate(row, args), rows):
+            results.append(result)
+            if not args.aggregate_only:
+                print(f"[{result['status']}] {result['repository']} {result.get('error', '')}", flush=True)
+    summary = summarize(results, digest, args.determinism)
+    summary["limited"] = bool(args.limit)
+    if args.aggregate_only:
+        del summary["boards"]
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
@@ -327,16 +190,8 @@ def main() -> int:
         args.markdown_out.parent.mkdir(parents=True, exist_ok=True)
         args.markdown_out.write_text(render_markdown(summary), encoding="utf-8")
 
-    print(
-        f"\nCorpus summary: {ok}/{total} ok ({summary['parse_rate_pct']:.1f}%), "
-        f"p50={summary['latency_ms']['p50']} ms, p95={summary['latency_ms']['p95']} ms, "
-        f"max={summary['latency_ms']['max']} ms",
-        flush=True,
-    )
-
-    if nondet > 0 or timeouts > 0 or parse_rate < args.min_parse_rate:
-        return 1
-    return 0
+    print(f"{summary['ok_boards']}/{len(rows)} successful, latency (ms) {summary['latency_ms']}")
+    return 0 if passes(summary, args.min_parse_rate) else 1
 
 
 if __name__ == "__main__":

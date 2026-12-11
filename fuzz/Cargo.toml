@@ -1,0 +1,55 @@
+[package]
+name = "boardproof-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+boardproof-sexpr = { path = "../crates/boardproof-sexpr" }
+boardproof-ir = { path = "../crates/boardproof-ir" }
+boardproof-kicad = { path = "../crates/boardproof-kicad", features = ["fuzzing"] }
+
+[profile.release]
+overflow-checks = true
+
+[[bin]]
+name = "sexpr"
+path = "fuzz_targets/sexpr.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pcb"
+path = "fuzz_targets/pcb.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "schematic"
+path = "fuzz_targets/schematic.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "edges"
+path = "fuzz_targets/edges.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "polygon_padstack"
+path = "fuzz_targets/polygon_padstack.rs"
+test = false
+doc = false
+bench = false

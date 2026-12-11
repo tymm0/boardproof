@@ -101,6 +101,8 @@ fn fabrication_and_assembly_fixtures() {
         ("dfm005_edge_and_cutout", "near_curve", JLC, &[5], 1),
         ("dfm005_edge_and_cutout", "clear_curve", JLC, &[5], 0),
         ("dfm009_acute_junctions", "teardrop", JLC, &[9], 0),
+        ("dfm009_acute_junctions", "overlap", JLC, &[9], 0),
+        ("dfm009_acute_junctions", "near_endpoint", JLC, &[9], 1),
         ("dfm009_acute_junctions", "pad_entry", JLC, &[9], 1),
         ("dfm010_0402_tombstone", "wide_trace", JLC, &[10], 1),
         ("dfm011_via_in_pad", "numbered_thermal", JLC, &[11], 0),

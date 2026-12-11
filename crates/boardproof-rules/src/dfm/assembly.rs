@@ -276,6 +276,11 @@ pub(super) fn junctions(ctx: &AnalysisContext<'_>, out: &mut Vec<Diagnostic>) {
                         if u.mid.is_some() || Curve::line(u.start, u.end).point_distance(at) > 1.0 {
                             continue;
                         }
+                        // Collinear overlap has no wedge. In particular a tap within
+                        // 1 nm of an endpoint must not create a spurious zero-degree ray.
+                        if orient(at, away, u.start) == orient(at, away, u.end) {
+                            continue;
+                        }
                         let Some(theta) = [u.start, u.end]
                             .into_iter()
                             .filter(|q| *q != at)
@@ -321,9 +326,12 @@ pub(super) fn junctions(ctx: &AnalysisContext<'_>, out: &mut Vec<Diagnostic>) {
                     _ => continue,
                 };
                 let f = Feature::Track(i);
+                // Two non-parallel straight tracks have at most one junction.
+                // Both endpoints may witness it under the 1 nm contact tolerance.
+                let site_key = (!matches!(s.feature, Feature::Track(_))).then_some(at);
                 if degrees <= 1e-8
                     || degrees + 1e-8 >= limit
-                    || !seen.insert((at, f.min(s.feature), f.max(s.feature)))
+                    || !seen.insert((site_key, f.min(s.feature), f.max(s.feature)))
                 {
                     continue;
                 }

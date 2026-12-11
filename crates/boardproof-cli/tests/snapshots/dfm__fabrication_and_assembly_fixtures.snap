@@ -517,6 +517,22 @@ expression: summaries
       ]
     ]
   ],
+  "dfm009_acute_junctions/near_endpoint": [
+    [
+      "DFM-009",
+      "acute_junction",
+      "warning",
+      "F.Cu",
+      null,
+      null,
+      null,
+      [],
+      [
+        "A"
+      ]
+    ]
+  ],
+  "dfm009_acute_junctions/overlap": [],
   "dfm009_acute_junctions/pad_entry": [
     [
       "DFM-009",

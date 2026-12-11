@@ -28,11 +28,17 @@ fn group(name: &str) -> Option<(&str, &str)> {
     }
     None
 }
-fn vector(name: &str) -> Option<(&str, &str, &str)> {
-    let (base, range) = name.strip_suffix(']')?.rsplit_once('[')?;
+fn vector(name: &str) -> Option<(&str, &str, &str, &str)> {
+    // A whole vector may be active-low, e.g. ~{BE[0..3]} expands to ~{BE0}, ...
+    let (body, suffix) = if name.starts_with("~{") && name.ends_with("]}") {
+        (&name[..name.len() - 1], "}")
+    } else {
+        (name, "")
+    };
+    let (base, range) = body.strip_suffix(']')?.rsplit_once('[')?;
     let (a, b) = range.split_once("..")?;
     let index = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    (!base.is_empty() && index(a) && index(b)).then_some((base, a, b))
+    (!base.is_empty() && index(a) && index(b)).then_some((base, a, b, suffix))
 }
 
 fn group_members(text: &str) -> impl Iterator<Item = &str> {
@@ -107,14 +113,14 @@ impl<'a> Buses<'a> {
                 for member in members {
                     todo.push((prefix.clone(), member, active.clone()));
                 }
-            } else if let Some((base, lo, hi)) = vector(term) {
+            } else if let Some((base, lo, hi, suffix)) = vector(term) {
                 let lo = lo.parse::<u32>().map_err(|_| error("invalid bus index"))?;
                 let hi = hi.parse::<u32>().map_err(|_| error("invalid bus index"))?;
                 if hi.abs_diff(lo) > 65535 {
                     return Err(error("bus range exceeds supported width"));
                 }
                 for n in lo.min(hi)..=lo.max(hi) {
-                    out.insert(format!("{prefix}{base}{n}"));
+                    out.insert(format!("{prefix}{base}{n}{suffix}"));
                 }
             } else {
                 out.insert(format!("{prefix}{term}"));
@@ -137,23 +143,24 @@ impl<'a> Buses<'a> {
         let bus = self.wiring.at(p, c);
         self.wiring.taps.insert(p);
         let mut result = vec![];
-        let port = vector(name)
-            .filter(|_| sheet_pin)
-            .and_then(|(prefix, a, b)| {
-                let a = a.parse::<u32>().ok()?;
-                let b = b.parse::<u32>().ok()?;
-                Some((prefix, a.min(b), a.max(b)))
-            });
+        let port = vector(name).and_then(|(prefix, a, b, suffix)| {
+            let a = a.parse::<u32>().ok()?;
+            let b = b.parse::<u32>().ok()?;
+            Some((prefix, a.min(b), a.max(b), suffix))
+        });
         for member in self.expand(name, span)? {
             let id = c.node();
             // Two wired sheet ports can rename a vector across the hierarchy.
             // Ordinary labels on the trunk always retain the full signal name.
-            if let Some((prefix, first, last)) = port {
-                let index = member[prefix.len()..]
+            if let Some((prefix, first, last, suffix)) = port {
+                let index = member
+                    .strip_prefix(prefix)
+                    .and_then(|s| s.strip_suffix(suffix))
+                    .ok_or_else(|| ParseError::at(span, "invalid bus member"))?
                     .parse()
                     .map_err(|_| ParseError::at(span, "invalid port index"))?;
                 c.bus_port_lanes
-                    .push((bus, PortLane { first, last, index }, id));
+                    .push((bus, PortLane { first, last, index }, id, sheet_pin));
             }
             let key = if let Some((prefix, _)) = group {
                 member
@@ -193,8 +200,15 @@ pub(super) fn connect(c: &Circuit, sets: &mut UnionFind<usize>) {
     let mut members = BTreeMap::new();
     let mut labels = BTreeMap::new();
     let mut ports = BTreeMap::new();
-    for (bus, lane, id) in &c.bus_port_lanes {
+    for (bus, lane, id, _) in c.bus_port_lanes.iter().filter(|v| v.3) {
         if let Some(other) = ports.insert((sets.find(*bus), lane), *id) {
+            sets.union(*id, other);
+        }
+    }
+    // A trunk label can rename a vector at a sheet pin. Do not short two
+    // unrelated equal-width labels on a trunk without a corresponding port.
+    for (bus, lane, id, _) in c.bus_port_lanes.iter().filter(|v| !v.3) {
+        if let Some(&other) = ports.get(&(sets.find(*bus), lane)) {
             sets.union(*id, other);
         }
     }
@@ -234,6 +248,34 @@ pub(super) fn connect(c: &Circuit, sets: &mut UnionFind<usize>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn active_low_vectors_and_trunk_renaming_preserve_lane_identity() {
+        let doc = parse("(kicad_sch)").unwrap();
+        let mut c = Circuit::default();
+        let aliases = BTreeMap::new();
+        let mut buses = Buses::read(doc.roots().next().unwrap(), &mut c, &aliases).unwrap();
+        let p = P::new(0, 0);
+        let span = Span::new(1, 1, 0);
+        let port = buses
+            .label(p, "D[0..1]", &mut c, span, true)
+            .unwrap()
+            .unwrap();
+        let trunk = buses
+            .label(p, "DCMI_D[0..1]", &mut c, span, false)
+            .unwrap()
+            .unwrap();
+        let other = buses
+            .label(p, "~{BE[0..3]}", &mut c, span, false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(other[0].0, "~{BE0}");
+        let mut sets = UnionFind::new(c.count);
+        connect(&c, &mut sets);
+        assert!(sets.equiv(trunk[0].1, port[0].1));
+        assert!(!sets.equiv(trunk[0].1, port[1].1));
+        assert!(!sets.equiv(trunk[0].1, other[0].1));
+    }
 
     #[test]
     fn nested_members_and_bus_splices_preserve_lanes() {
