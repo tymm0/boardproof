@@ -30,22 +30,20 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
-      - name: Check benchmark, fuzz, and release harnesses
+      - name: Check the standalone fuzz workspace
         run: |
           cargo +stable fmt --manifest-path fuzz/Cargo.toml --all -- --check
-          python3 -m unittest discover -s tests/corpus -p 'test_*.py'
-          python3 -m unittest discover -s scripts/release -p 'test_*.py'
 
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Check public repository hygiene
-        run: python3 scripts/release/check_public_hygiene.py
+        run: cargo xtask hygiene
 
       - name: Verify generated rules reference matches CLI catalog
         run: |
           cargo build --locked --bin boardproof
-          python3 scripts/release/generate_rules_doc.py --bin target/debug/boardproof --check
+          cargo xtask docs --bin target/debug/boardproof --check
 
   native-ipc:
     name: Native KiCad editor
@@ -102,11 +100,7 @@ jobs:
           if [ "${RUNNER_OS}" = "Windows" ]; then
             BIN="target/debug/boardproof.exe"
           fi
-          PYTHON="python3"
-          if ! command -v python3 >/dev/null 2>&1; then
-            PYTHON="python"
-          fi
-          "${PYTHON}" tests/ci/determinism_digests.py generate \
+          cargo xtask determinism generate \
             --bin "${BIN}" \
             --out "digests-${{ matrix.os }}.json"
 
@@ -132,29 +126,28 @@ jobs:
           merge-multiple: true
           path: digests
 
-      - name: Compare SHA-256 digests across Linux, macOS, and Windows
-        run: |
-          python3 tests/ci/determinism_digests.py compare \
-            digests/digests-ubuntu-latest.json \
-            digests/digests-macos-latest.json \
-            digests/digests-windows-latest.json
-
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Cargo registry and target
         uses: Swatinem/rust-cache@v2
 
+      - name: Compare SHA-256 digests across Linux, macOS, and Windows
+        run: |
+          cargo xtask determinism compare \
+            digests/digests-ubuntu-latest.json \
+            digests/digests-macos-latest.json \
+            digests/digests-windows-latest.json
+
       - name: Build CLI binary
         run: cargo build --bin boardproof --locked
 
       - name: Validate emitted SARIF against official OASIS SARIF 2.1.0 schema
         run: |
-          python3 -m pip install --quiet jsonschema
           curl -fsSL \
             "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json" \
             -o "${RUNNER_TEMP}/sarif-schema-2.1.0.json"
-          python3 tests/ci/determinism_digests.py generate \
+          cargo xtask determinism generate \
             --bin target/debug/boardproof \
             --out "${RUNNER_TEMP}/digests-schema-check.json" \
             --sarif-schema "${RUNNER_TEMP}/sarif-schema-2.1.0.json"

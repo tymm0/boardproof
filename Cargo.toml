@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "xtask",
     "crates/boardproof-sexpr",
     "crates/boardproof-ir",
     "crates/boardproof-kicad",

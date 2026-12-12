@@ -35,7 +35,7 @@ jobs:
       # Keep designs and full diagnostics on this runner. Never share them via Actions caches.
       - name: Run BoardProof across pinned real-world KiCad corpus
         run: |
-          python3 tests/corpus/run_corpus.py \
+          cargo xtask corpus \
             --bin target/release/boardproof \
             --cache "$RUNNER_TEMP/boardproof-snapshots" \
             --determinism --aggregate-only \
@@ -46,7 +46,7 @@ jobs:
 
       - name: Check labels, independent width audit and seeded defects
         run: |
-          python3 tests/corpus/accuracy.py --bin target/release/boardproof \
+          cargo xtask accuracy --bin target/release/boardproof \
             --cache "$RUNNER_TEMP/boardproof-snapshots" --reports "$RUNNER_TEMP/boardproof-reports" \
             --require-release --aggregate-only --out accuracy.json
 
@@ -107,7 +107,7 @@ jobs:
       - name: Verify schematic netlist parity vs kicad-cli (compat fixtures + permissive corpus)
         run: |
           status=0
-          TMPDIR=/tmp python3 tests/parity/check.py \
+          TMPDIR=/tmp cargo xtask parity \
             --reader target/release/examples/netlist \
             --hierarchy-cache "$RUNNER_TEMP/boardproof-snapshots" \
             --corpus-cache "$RUNNER_TEMP/boardproof-snapshots" \
@@ -134,7 +134,7 @@ jobs:
             -p boardproof-kicad --example measure_ingestion
       - name: Check warm-cache ceilings
         run: |
-          python3 tests/ci/performance.py --bin target/release/boardproof \
+          cargo xtask performance --bin target/release/boardproof \
             --reader target/release/examples/measure_ingestion --cache "$RUNNER_TEMP/boardproof-snapshots" --out performance.json
       - name: Profile ingestion with Criterion
         run: cargo bench --locked -p boardproof-rules --bench ingestion -- --sample-size 10
@@ -161,7 +161,7 @@ jobs:
       - name: Run smoke on pushes and 10 million cases nightly or on demand
         env:
           RUNS: ${{ github.event_name == 'push' && '2500' || '2000000' }}
-        run: python3 fuzz/run.py --jobs 2 --runs "$RUNS"
+        run: cargo xtask fuzz --jobs 2 --runs "$RUNS"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

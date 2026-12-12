@@ -239,8 +239,7 @@ fn public_repository_hygiene_blocks_local_docs_and_references() {
     ];
     let self_allowlist = [
         "crates/boardproof-cli/tests/quality_gates.rs",
-        "scripts/release/check_public_hygiene.py",
-        "scripts/release/test_release_tools.py",
+        "xtask/src/hygiene.rs",
     ];
 
     for raw in out.stdout.split(|&b| b == 0).filter(|s| !s.is_empty()) {
@@ -261,6 +260,7 @@ fn public_repository_hygiene_blocks_local_docs_and_references() {
             || rel.starts_with("action/")
             || rel.starts_with("plugins/")
             || rel.starts_with("scripts/")
+            || rel.starts_with("xtask/")
             || rel.starts_with(".github/")
             || (rel.starts_with("crates/") && rel.ends_with(".rs"))
             || rel == "tests/corpus/smoke/README.md";

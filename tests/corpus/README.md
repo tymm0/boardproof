@@ -40,17 +40,16 @@ fresh cache when moving from a previous snapshot format.
 
 ## Reproduce the corpus run
 
-Use Python 3.11 or newer from the repository root. Only the benchmark downloader
-needs network access. The CLI reads a verified local snapshot.
+Run these commands from the repository root. The downloader uses `curl` to fetch missing snapshots. The CLI reads verified local files.
 
 ```sh
 cargo build --locked --release --bin boardproof
-python3 tests/corpus/run_corpus.py --bin target/release/boardproof \
+cargo xtask corpus --bin target/release/boardproof \
   --cache target/pinned --determinism --jobs 3 --timeout 90 \
   --reports target/reports --json-out target/summary.json --markdown-out target/summary.md
-python3 tests/corpus/accuracy.py --bin target/release/boardproof \
+cargo xtask accuracy --bin target/release/boardproof \
   --cache target/pinned --reports target/reports --require-release --out target/accuracy.json
-python3 -m unittest discover -s tests/corpus -p 'test_*.py'
+cargo test --locked -p xtask corpus
 ```
 
 Add `--offline` to the corpus command to disallow downloads. Use a fresh report
@@ -73,7 +72,7 @@ For differential testing use KiCad 10 and the independent netlist reader.
 
 ```sh
 cargo build --release --locked -p boardproof-kicad --example netlist
-python3 tests/parity/check.py --reader target/release/examples/netlist \
+cargo xtask parity --reader target/release/examples/netlist \
   --hierarchy-cache target/pinned --corpus-cache target/pinned
 cargo test --locked -p boardproof-cli --test semantic -- --ignored
 ```
@@ -126,7 +125,7 @@ Zero recall with any positive blocks release. With at least five real defects,
 minimum recall is 90% for exact or high confidence and 85% for medium confidence.
 Default errors and warnings with fewer positives require at least three passing
 seeded cases and the fixture suite. Missing denominators remain unknown.
-Use `--aggregate-only` on both Python commands to reproduce CI publication.
+Use `--aggregate-only` on the corpus and accuracy commands to reproduce CI publication.
 Full diagnostics under `--reports` and local source files stay private.
 
 ## Performance, reproducibility and fuzzing
@@ -134,7 +133,7 @@ Full diagnostics under `--reports` and local source files stay private.
 ```sh
 cargo build --release --locked -p boardproof-cli --bin boardproof \
   -p boardproof-kicad --example measure_ingestion
-python3 tests/ci/performance.py --bin target/release/boardproof \
+cargo xtask performance --bin target/release/boardproof \
   --reader target/release/examples/measure_ingestion --cache target/pinned \
   --offline --out target/performance.json
 cargo bench --locked -p boardproof-rules --bench ingestion
@@ -152,7 +151,7 @@ On Linux install the nightly in `fuzz/rust-toolchain.toml`, then run
 
 ```sh
 cargo install cargo-fuzz --version 0.13.1 --locked
-python3 fuzz/run.py --jobs 2
+cargo xtask fuzz --jobs 2
 ```
 
 This runs two million libFuzzer executions per target with overflow checks,

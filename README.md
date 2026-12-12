@@ -62,7 +62,7 @@ The built-in 4-layer JLCPCB profile covers rigid FR-4, 1 oz outer copper, green 
    - **Runner-local by default:** all publishing flags (`log-findings`, `write-step-summary`, `post-pr-comment`, `upload-sarif`, `upload-html-artifact`) default to `false` so private hardware findings stay strictly on the runner until opted in.
    - Supports variant-scoped idempotent PR comments, GitHub Code Scanning SARIF upload, and offline HTML/JSON report artifacts.
 3. **KiCad 9/10 PCB Editor**
-   - The [native Rust plugin](plugins/kicad-native/README.md) runs the same verification pipeline in a desktop window, with live selection, saved-file checks, filtering, waiver copying and the offline HTML viewer. The native package needs no Python environment or separate CLI installation.
+   - The [native Rust plugin](plugins/kicad-native/README.md) runs the same verification pipeline in a desktop window, with live selection, saved-file checks, filtering, waiver copying and the offline HTML viewer. The native package runs without a separate CLI installation.
    - Use KiCad 9 or 10 on Windows and KiCad 10.0.1 or later on Linux and macOS for PCM installation. Older installations can use the CLI and offline viewer.
 
 ## Documentation

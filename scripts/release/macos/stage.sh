@@ -23,7 +23,7 @@ codesign --verify --strict "$PLUGIN_BINARY"
 # Exercise the production formula generator against these same pinned archives.
 src="$t/homebrew-boardproof"
 mkdir -p "$src/Formula"
-python scripts/release/homebrew.py "$manifest" "$TAG" --local-assets "$assets" > "$src/Formula/boardproof.rb"
+cargo xtask homebrew "$manifest" "$TAG" --local-assets "$assets" > "$src/Formula/boardproof.rb"
 git -C "$src" init -q
 git -C "$src" add Formula
 git -C "$src" -c user.name=CI -c user.email=ci@example.invalid commit -qm "Local test formula"

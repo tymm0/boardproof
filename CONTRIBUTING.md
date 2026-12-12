@@ -25,12 +25,13 @@ For suspected vulnerabilities, follow the [security policy](SECURITY.md) and rep
 ## Development Prerequisites
 
 - **Rust `1.85+`** (workspace MSRV; edition `2024`) with `rustfmt` and `clippy`
-- **Python `3.11+`** for development and tests, including the standard library `tomllib` module. The editor itself is a native Rust executable. Its build requires CMake and a C/C++ toolchain.
+- **CMake and a C/C++ toolchain** for the native editor. On Windows, the CMake bundled with Visual Studio works.
+- **curl** to download missing corpus snapshots and pinned KiCad schemas for packaging.
 - **Node.js `20+`** (for GitHub Action tests in `action/tests/action.test.mjs`)
 
 ## Running Tests & Quality Checks
 
-Before opening a pull request, run the full local verification suite:
+From the repository root, run `cargo xtask verify` before opening a pull request. The Rust task runner checks the workspace, generated reference, Action, and native editor. Run `cargo xtask --help` to list individual tasks. To run the checks separately, use the commands below.
 
 ```bash
 # Rust formatting, lints, and workspace test suite
@@ -40,11 +41,10 @@ cargo test --workspace --locked
 
 # Keep generated rules documentation in sync with catalog.rs
 cargo build --locked --bin boardproof
-python3 scripts/release/generate_rules_doc.py --bin target/debug/boardproof --check
+cargo xtask docs --bin target/debug/boardproof --check
 
-# Release scripts & public repository hygiene tests
-python3 scripts/release/check_public_hygiene.py
-python3 -m unittest discover -s scripts/release -p 'test_*.py' -v
+# Release and corpus tests run with the workspace suite above
+cargo xtask hygiene
 
 # GitHub Action unit & integration tests
 node --test action/tests/action.test.mjs
@@ -61,7 +61,7 @@ Every rule change should include:
 - Waiver coverage and deterministic `insta` snapshot tests under `crates/boardproof-cli/tests/`.
 - Updated `RuleCatalogEntry` metadata in `crates/boardproof-config/src/catalog.rs` with a valid `config_example` (automatically validated by `quality_gates.rs`), plus regenerated `guides/rules-reference.md`:
   ```bash
-  python3 scripts/release/generate_rules_doc.py --bin target/debug/boardproof
+  cargo xtask docs --bin target/debug/boardproof
   ```
 
 ## Release Process & Code Signing
@@ -75,12 +75,12 @@ Publication requires a matching existing version tag and commit, either on a tag
 3. Enforce the CLI size limit, reproduce the Linux x86-64 build and verify all CLI and editor hashes. Check native package schemas, notices, executable identity and permissions. On both Mac architectures test the local Homebrew tap, signed editor window, live KiCad 9.0.9 and 10.0.8 selection readback and unchanged board. Staged extraction tests the editor independently of PCM permissions.
 4. **Sync Action pins.** After publication, update `action/release-manifest.json` from the verified release manifest.
    ```bash
-   python3 scripts/release/assemble_manifest.py sync --from-manifest boardproof-v1.0.0-manifest.json
+   cargo xtask sync --from-manifest boardproof-v1.0.0-manifest.json
    ```
 5. **KiCad PCM submission.** Follow the [submission guide](./guides/kicad-pcm-submission.md) for each target's ZIP and metadata.
 6. Once authorized, use the verified release manifest to render `Formula/boardproof.rb` for the planned `tymm0/homebrew-boardproof` tap. Review both archive URLs and digests. The generator writes to stdout and never publishes.
    ```bash
-   python3 scripts/release/homebrew.py boardproof-v1.0.0-manifest.json v1.0.0 > boardproof.rb
+   cargo xtask homebrew boardproof-v1.0.0-manifest.json v1.0.0 > boardproof.rb
    ```
    Validate actual public PCM, Homebrew and release downloads separately on clean native hosts.
 

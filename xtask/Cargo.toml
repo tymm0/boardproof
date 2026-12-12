@@ -1,0 +1,30 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+publish = false
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = "1"
+clap.workspace = true
+flate2 = "1"
+indexmap = { version = "2", features = ["serde"] }
+jsonschema = { version = "0.33", default-features = false }
+rayon.workspace = true
+regex = "1"
+roxmltree = "0.20"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar = { version = "0.4", default-features = false }
+tempfile = "3"
+time = "0.3"
+toml.workspace = true
+wait-timeout = "0.2"
+walkdir = "2"
+zip = { version = "4.6", default-features = false, features = ["deflate-flate2"] }
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 # BoardProof for the KiCad PCB Editor
 
-BoardProof runs the Rust verification engines inside a desktop application launched by KiCad. It works on saved design files. The package needs no Python interpreter, pip or separate BoardProof CLI at runtime. Public catalog installation and automatic upgrades remain unverified.
+BoardProof runs the Rust verification engines inside a desktop application launched by KiCad. It works on saved design files. The package includes everything needed to run verification. Public catalog installation and automatic upgrades remain unverified.
 
 ## Choose a package
 
@@ -26,7 +26,7 @@ macOS executables use local ad hoc signatures. These do not establish Apple trus
 
 ## Developer build
 
-Use the repository's pinned release Rust toolchain, CMake and the native build tools for your target. The artifact workflow builds and tests six native variants. Its Python tooling checks the KiCad schemas and prepares notices on the build machine. Only the native executable, metadata, icons, licenses and notices go into the PCM ZIP. The workflow verifies ZIP contents and hashes. Testing the actual PCM installation, including the installed file permissions and update behavior, is a separate step.
+Use the repository's pinned release Rust toolchain, CMake and the native build tools for your target. The artifact workflow builds and tests six native variants. The Rust task runner checks the KiCad schemas and prepares notices on the build machine. Only the native executable, metadata, icons, licenses and notices go into the PCM ZIP. The workflow verifies ZIP contents and hashes. Testing the actual PCM installation, including the installed file permissions and update behavior, is a separate step.
 
 Build the native binary and run the IPC and GUI tests from the repository root. With CMake 4 and the bundled NNG source, set the environment variable `CMAKE_POLICY_VERSION_MINIMUM=3.5`. Use a CMake version that supports your installed compiler.
 
@@ -35,9 +35,9 @@ cargo test --locked -p boardproof-native --features native
 cargo build --release --locked -p boardproof-native --features native
 ```
 
-For example, package a locally built Windows x64 executable with the following commands. Install `jsonschema==4.25.1` on the build machine to check the pinned KiCad schemas.
+For example, package a locally built Windows x64 executable with the following commands. The `--require-official-schemas` option fetches the pinned KiCad schemas via `curl`, verifies their SHA-256 hashes and validates both manifests.
 
 ```sh
-python scripts/release/native_notices.py --target x86_64-pc-windows-msvc --out target/notices.txt
-python scripts/release/package_native_pcm.py --target x86_64-pc-windows-msvc --version 1.0.0 --binary target/release/boardproof-kicad.exe --notices target/notices.txt --require-official-schemas --out-zip target/boardproof-native-windows-x64.zip
+cargo xtask notices --target x86_64-pc-windows-msvc --out target/notices.txt
+cargo xtask package-native --target x86_64-pc-windows-msvc --version 1.0.0 --binary target/release/boardproof-kicad.exe --notices target/notices.txt --require-official-schemas --out-zip target/boardproof-native-windows-x64.zip
 ```

@@ -8,7 +8,7 @@ docs/
 **/*.rs.bk
 *.pdb
 
-# Python development tools
+# Local environments and caches from earlier checkouts
 __pycache__/
 *.py[cod]
 *$py.class
