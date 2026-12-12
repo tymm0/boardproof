@@ -5,7 +5,7 @@ Local-first, deterministic KiCad 8/9/10 PCB & schematic verification directly on
 ## Security & Privacy Model
 
 - **Runner-local verification.** The default `version: source` builds the CLI from the selected Action revision with stable Rust and `cargo build --locked --release`. Cargo may download build dependencies. BoardProof checks your design offline.
-- **Release verification.** This revision ships with an empty release manifest. For a prebuilt release, select an Action revision that pins both the archive and executable SHA-256 digests for your runner. The installer checks each cache hit against the executable pin. For an offline runner, set `BOARDPROOF_BINARY_PATH` to a trusted, compatible local binary.
+- **Release verification.** With this Action revision, set `version: v1.0.0` to download the prebuilt CLI. The [release manifest](release-manifest.json) pins both the archive and executable SHA-256 digests for all six targets. The installer checks each cache hit against the executable pin. The original `action@v1.0.0` tag predates these pins and defaults to a source build. For an offline runner, set `BOARDPROOF_BINARY_PATH` to a trusted, compatible local binary.
 - **Runner-Local Default Mode:** All publishing inputs (`log-findings`, `write-step-summary`, `post-pr-comment`, `upload-sarif`, `upload-html-artifact`) default to `false`. By default, nothing is posted to Pull Requests, `$GITHUB_STEP_SUMMARY` stays empty, no artifacts or SARIF are uploaded, and run logs print only concise pass/fail counts while full reports remain on the runner filesystem at `json-path`, `sarif-path`, and `html-path`.
 
 ## Example Workflow

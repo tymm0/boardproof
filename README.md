@@ -23,7 +23,7 @@ See the complete [Rules & Fabricator Profiles Reference](guides/rules-reference.
 
 ## Quick Start
 
-The native PCB Editor plugin includes the verification engine. Install the ZIP for your OS and CPU through KiCad’s Plugin and Content Manager (PCM). Public distribution is pending. See the [Installation Guide](guides/installation.md) for current availability, macOS Homebrew plans, release archives and source builds.
+Download the CLI or [native PCB Editor plugin](plugins/kicad-native/README.md) from [BoardProof v1.0.0](https://github.com/tymm0/boardproof/releases/tag/v1.0.0). The plugin includes the verification engine. In KiCad’s Plugin and Content Manager (PCM), choose **Install from File** and select the plugin ZIP for your OS and CPU. See the [Installation Guide](guides/installation.md) for checksums, platform support and source builds.
 
 ```bash
 # 1. Inspect a KiCad project and scaffold boardproof.toml

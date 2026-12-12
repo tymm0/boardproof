@@ -1,6 +1,35 @@
 {
-  "schema_version": 1,
+  "aliases": {
+    "v1": "v1.0.0"
+  },
   "default_repository": "tymm0/boardproof",
-  "aliases": {},
-  "releases": {}
+  "releases": {
+    "v1.0.0": {
+      "aarch64-apple-darwin": {
+        "binary_sha256": "cbb363bae17d39447d5956ae47687d47886a3a5a3ec4dfe9c0813367b189aaef",
+        "sha256": "80d5daa5fb8c61fb6d99a50517bbc582e3eef6078b35a0c3a2080ffa1351a554"
+      },
+      "aarch64-pc-windows-msvc": {
+        "binary_sha256": "28270576a67ac2db702cfff78300e76f0a796c50b188121121e026aee5fb5e81",
+        "sha256": "544ea8c00277c514b20cb15f3a507b30deeaeb7444f5efbc71dd3b7a305d5792"
+      },
+      "aarch64-unknown-linux-musl": {
+        "binary_sha256": "f2ac1012af1f3e254134b7bc7f3bdc94a3386fe3b88f7a1d7be7d58f94d2f27d",
+        "sha256": "7119c3a99c067ce1bf32c555e8752c527eec35f798c0653960068a6114c36e16"
+      },
+      "x86_64-apple-darwin": {
+        "binary_sha256": "c3635d497d18761500589d2128c539714a7c99fec4a32adf92914e54840b94c8",
+        "sha256": "38a377338ba1e8dc5578ca779b33c4e8006e7c6fa70283adbbdfcc2cfb7d91c2"
+      },
+      "x86_64-pc-windows-msvc": {
+        "binary_sha256": "de2a6d9587a991ea2acd3d85ccb1b71039453cedb255c67c4ed2d73556c0a5a0",
+        "sha256": "2a217552809b022d6dd05036a9bff90cf24252ec88cba946fae7aa2fe54ecf26"
+      },
+      "x86_64-unknown-linux-musl": {
+        "binary_sha256": "e158a528141dee41c42ba6890f8292bf4f3725eeeb708c44261b66e7c045993a",
+        "sha256": "daec58c6bd1c35386242863e864235197b9685945361bfdb800bcf982d191350"
+      }
+    }
+  },
+  "schema_version": 1
 }

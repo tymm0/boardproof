@@ -4,7 +4,7 @@ The BoardProof CLI is a single self-contained native executable (`< 12 MiB`) wit
 
 ## KiCad 9 and 10
 
-The native Rust editor includes the verification engine. No separate CLI, interpreter, or network download is needed at runtime. The public release, PCM catalog listing and Homebrew tap are pending.
+Download the native editor ZIP from [BoardProof v1.0.0](https://github.com/tymm0/boardproof/releases/tag/v1.0.0). It includes the verification engine and runs offline without a separate CLI. The PCM catalog listing and Homebrew tap are pending.
 
 1. Choose the [native ZIP for your OS and CPU](../plugins/kicad-native/README.md). Verify its SHA-256 against a trusted checksum. Use KiCad 9 or 10 on Windows and 10.0.1 or later on Linux and macOS.
 2. Open **Plugin and Content Manager → Install from File**, select the ZIP and apply changes. Enable **Preferences → Plugins → Enable KiCad API** and restart KiCad.
@@ -20,7 +20,7 @@ The macOS CLI has a local ad hoc signature. Apple has not verified the publisher
 
 ## Prebuilt Release Binaries
 
-The six planned v1.0.0 archives are listed below. Windows executables are unsigned and may trigger SmartScreen warnings. Verify integrity and provenance before running a download.
+Choose the v1.0.0 archive for your platform below. Windows executables are unsigned and may trigger SmartScreen warnings. Verify integrity and provenance before running a download.
 
 | Platform | Architecture | Release Archive | Format |
 | :--- | :--- | :--- | :--- |
