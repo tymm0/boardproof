@@ -47,39 +47,26 @@ jobs:
           cargo build --locked --bin boardproof
           python3 scripts/release/generate_rules_doc.py --bin target/debug/boardproof --check
 
-  kicad-ipc-plugin:
-    name: KiCad IPC Plugin Tests (pytest)
+  native-ipc:
+    name: Native KiCad editor
     runs-on: ubuntu-latest
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
-
-      - name: Build CLI for plugin integration tests
-        run: cargo build --locked --bin boardproof
-
-      - name: Install plugin and test dependencies
-        run: python -m pip install -r plugins/kicad-ipc/requirements.txt jsonschema pytest
-
-      - name: Run KiCad IPC plugin pytest suite
-        working-directory: plugins/kicad-ipc
-        run: python -m pytest
-
-      - name: Package and validate KiCad PCM archive against official schemas
+      - name: Install desktop build dependencies
         run: |
-          python3 scripts/release/package_pcm.py \
-            --version 1.0.0 \
-            --out-zip "${RUNNER_TEMP}/org.boardproof.kicad-ipc-1.0.0.zip" \
-            --submission-metadata-out "${RUNNER_TEMP}/pcm-submission-metadata.json" \
-            --validate \
-            --require-official-schemas
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake pkg-config libxkbcommon-dev libwayland-dev libgl1-mesa-dev libx11-dev
+      - name: Check native IPC, desktop and verification
+        run: |
+          cargo clippy --locked -p boardproof-native --features native --all-targets -- -D warnings
+          cargo test --locked -p boardproof-native --features native
+          cargo test --locked -p boardproof-cli --test pipeline
 
   test:
     name: Test & Determinism (${{ matrix.os }})

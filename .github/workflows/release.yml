@@ -234,79 +234,13 @@ jobs:
           echo "Rebuild binary SHA-256: ${REBUILD_SHA}"
           test "${PRIMARY_SHA}" = "${REBUILD_SHA}"
 
-  package-pcm:
-    name: Package & Validate KiCad PCM Archive
-    needs: [preflight, build]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-
-      - name: Download all 6 target metadata files
-        uses: actions/download-artifact@v4
-        with:
-          pattern: release-target-*
-          merge-multiple: true
-          path: dist
-
-      - name: Assemble temporary release manifest for PCM embedding
-        run: |
-          python3 scripts/release/assemble_manifest.py build \
-            --tag "${{ needs.preflight.outputs.tag }}" \
-            --repository "${GITHUB_REPOSITORY}" \
-            --archives-dir dist/archives --meta dist/meta/*.json \
-            --sums-out "${RUNNER_TEMP}/prelim-sums.txt" \
-            --manifest-out "${RUNNER_TEMP}/release-manifest.json"
-
-      - name: Set up Python and install official KiCad PCM schema dependencies
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install kicad-python, jsonschema, and pytest
-        run: python -m pip install -r plugins/kicad-ipc/requirements.txt jsonschema pytest
-
-      - name: Package and validate KiCad PCM zip against official api.v1/pcm.v1/pcm.v2 schemas
-        if: needs.preflight.outputs.pcm_version != ''
-        env:
-          SOURCE_DATE_EPOCH: ${{ needs.preflight.outputs.source_date_epoch }}
-        run: |
-          PCM_VER="${{ needs.preflight.outputs.pcm_version }}"
-          TAG="${{ needs.preflight.outputs.tag }}"
-          ZIP_NAME="org.boardproof.kicad-ipc-${PCM_VER}.zip"
-          python3 scripts/release/package_pcm.py \
-            --version "${PCM_VER}" \
-            --out-zip "dist/pcm/${ZIP_NAME}" \
-            --release-manifest "${RUNNER_TEMP}/release-manifest.json" \
-            --submission-metadata-out "dist/pcm/pcm-submission-metadata.json" \
-            --download-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${ZIP_NAME}" \
-            --source-date-epoch "${SOURCE_DATE_EPOCH}" \
-            --validate \
-            --require-official-schemas
-
-      - name: Run KiCad IPC plugin pytest suite against packaged Linux release binary
-        run: |
-          set -euo pipefail
-          TAG="${{ needs.preflight.outputs.tag }}"
-          tar -xzf "dist/archives/boardproof-${TAG}-x86_64-unknown-linux-musl.tar.gz" \
-            -C "${RUNNER_TEMP}"
-          export BOARDPROOF_TEST_BINARY="${RUNNER_TEMP}/boardproof-${TAG}-x86_64-unknown-linux-musl/boardproof"
-          test -x "${BOARDPROOF_TEST_BINARY}"
-          cp "${RUNNER_TEMP}/release-manifest.json" plugins/kicad-ipc/release_manifest.json
-          (cd plugins/kicad-ipc && python -m pytest)
-
-      - name: Upload validated KiCad PCM archive and submission metadata
-        if: needs.preflight.outputs.pcm_version != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-pcm
-          path: dist/pcm/*
-          if-no-files-found: error
-          retention-days: 7
+  native-ipc:
+    needs: preflight
+    uses: ./.github/workflows/native-ipc.yml
 
   assemble:
     name: Verify and assemble release bundle
-    needs: [preflight, build, reproducibility-check, package-pcm]
+    needs: [preflight, build, reproducibility-check, native-ipc]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -319,11 +253,11 @@ jobs:
           merge-multiple: true
           path: staged/targets
 
-      - name: Download validated KiCad PCM package
+      - name: Download all validated native KiCad packages
         if: needs.preflight.outputs.pcm_version != ''
         uses: actions/download-artifact@v4
         with:
-          name: release-pcm
+          pattern: native-pcm-*
           path: staged/pcm
 
       - name: Assemble final release directory, SHA256SUMS.txt, and pinned manifest
@@ -335,9 +269,10 @@ jobs:
           cp staged/targets/archives/* release-assets/
           FLAGS=()
           if [ -n "${PCM_VER}" ]; then
-            PCM_ZIP="org.boardproof.kicad-ipc-${PCM_VER}.zip"
-            cp "staged/pcm/${PCM_ZIP}" staged/pcm/pcm-submission-metadata.json release-assets/
-            FLAGS+=(--extra-checksum-file "release-assets/${PCM_ZIP}")
+            python3 scripts/release/assemble_native.py --version "$PCM_VER" --repository "$GITHUB_REPOSITORY" --input staged/pcm --out release-assets
+            for asset in release-assets/boardproof-kicad-*; do
+              FLAGS+=(--extra-checksum-file "$asset")
+            done
           fi
           python3 scripts/release/assemble_manifest.py build \
             --tag "${TAG}" \
@@ -381,7 +316,6 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_ANALYTICS: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
-      PIP_DISABLE_PIP_VERSION_CHECK: '1'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -396,16 +330,15 @@ jobs:
         run: |
           (cd release-assets && shasum -a 256 -c SHA256SUMS.txt)
           python scripts/release/validate_macos.py
-      - name: Test local tap, staged PCM and KiCad-managed Python
+      - uses: actions/download-artifact@v4
+        if: needs.preflight.outputs.pcm_version != ''
+        with:
+          name: ipc-acceptance-${{ matrix.host }}
+          path: ${{ runner.temp }}/harness
+      - name: Test local tap, signed native window, live IPC and canvas selection
         if: needs.preflight.outputs.pcm_version != ''
         run: |
-          python -m pip install -r plugins/kicad-ipc/requirements.txt jsonschema
-          bash scripts/release/macos/stage.sh
-      - name: Exercise HTTPS, first-run consent and live PCB Editor
-        if: needs.preflight.outputs.pcm_version != ''
-        timeout-minutes: 6
-        run: |
-          "$VPY" -u scripts/release/macos/smoke.py install
+          bash scripts/release/macos/stage.sh ipc::live::packaged_editor
           cmp tests/corpus/smoke/plant133/Plant1337.kicad_pcb "$RUNNER_TEMP/project/Plant1337.kicad_pcb"
 
   publish:

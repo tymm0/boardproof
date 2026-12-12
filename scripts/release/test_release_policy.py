@@ -8,7 +8,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import assemble_manifest
-import package_pcm
 import release_policy as policy
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -69,7 +68,7 @@ class ReleasePolicyTests(unittest.TestCase):
         self.assertIn("kicad: ['9.0.9', '10.0.8']", WORKFLOW)
         for name in ("require_signing", "notarytool", "trusted-signing-action", "MACOS_CERTIFICATE"):
             self.assertNotIn(name, WORKFLOW)
-        self.assertIn("macos/smoke.py install", WORKFLOW)
+        self.assertIn("macos/stage.sh", WORKFLOW)
         self.assertIn("ad hoc", policy.release_notes("v1.0.0", "1.0.0", "owner/repo"))
 
     def test_final_bundle_rejects_incorrect_targets_and_signature_metadata(self):
@@ -108,21 +107,26 @@ class ReleasePolicyTests(unittest.TestCase):
                                   "1.0.0-rc.1", "1.0.0")
         self.assertEqual(plan["pcm_version"], "")
         self.assertGreaterEqual(WORKFLOW.count("if: needs.preflight.outputs.pcm_version != ''"), 3)
-        self.assertNotIn("pcm-", policy.release_notes(tag, plan["pcm_version"], "owner/repo"))
+        self.assertNotIn("boardproof-kicad-", policy.release_notes(tag, plan["pcm_version"], "owner/repo"))
         notes = policy.release_notes("v1.0.0", "1.0.0", "owner/repo")
         self.assertIn("`< 12 MiB`", notes)
-        self.assertIn("org.boardproof.kicad-ipc-1.0.0.zip", notes)
-        with tempfile.TemporaryDirectory() as tmp:
-            manifest = Path(tmp) / "manifest.json"
-            manifest.write_text(json.dumps({"aliases": {}, "releases": {tag: {}}}))
-            with self.assertRaisesRegex(ValueError, "stable CLI"):
-                package_pcm.package_pcm_zip(repo_root=ROOT, version="1.0.0",
-                    release_manifest_path=manifest, out_zip=Path(tmp)/"bad.zip")
+        self.assertIn("boardproof-kicad-1.0.0-<target>.zip", notes)
+
+    def test_release_requires_native_builds_and_live_editor_checks(self):
+        native = (ROOT / ".github/workflows/native-ipc.yml").read_text()
+        self.assertIn("workflow_call:", native)
+        self.assertIn("uses: ./.github/workflows/native-ipc.yml", WORKFLOW)
+        self.assertIn("needs: [preflight, build, reproducibility-check, native-ipc]", WORKFLOW)
+        self.assertIn("package_native_pcm.py", native)
+        self.assertIn("cargo test --locked -p boardproof-native --features native", native)
+        self.assertIn("ipc::live::packaged_editor", WORKFLOW)
+        self.assertIn("assemble_native.py", WORKFLOW)
+        self.assertNotIn("pip install -r", WORKFLOW + native)
 
     def test_documented_python_and_all_rule_anchors(self):
         guide = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
         self.assertIn("Python `3.11+`", guide)
-        self.assertIn("runtime minimum remains Python 3.9", guide)
+        self.assertIn("cargo test --locked -p boardproof-native --features native", guide)
         doc = (ROOT / "guides/rules-reference.md").read_text(encoding="utf-8")
         links = re.findall(r"\]\(#([^)]+)\)", doc)
         self.assertEqual(len(set(links)), 36)

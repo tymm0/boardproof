@@ -1,0 +1,166 @@
+name: Native KiCad editor
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_RUST_TOOLCHAIN: "1.95.0"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+
+jobs:
+  native:
+    name: Build and verify (${{ matrix.target }})
+    if: github.event.repository.private == false
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+          - target: aarch64-apple-darwin
+            os: macos-15
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RELEASE_RUST_TOOLCHAIN }}
+          targets: ${{ matrix.target }}
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: native-${{ matrix.target }}-${{ env.RELEASE_RUST_TOOLCHAIN }}
+
+      - name: Install Linux desktop build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake pkg-config libxkbcommon-dev libwayland-dev libgl1-mesa-dev libx11-dev
+
+      - name: Check the native editor and its IPC protocol tests
+        run: |
+          cargo clippy --locked -p boardproof-native --features native --all-targets --target "$TARGET" -- -D warnings
+          cargo test --locked -p boardproof-native --features native --target "$TARGET"
+          cargo test --locked -p boardproof-cli --test pipeline --target "$TARGET"
+
+      - name: Prepare live editor acceptance harness
+        if: runner.os == 'macOS'
+        run: |
+          cargo test --locked -p boardproof-native --features native --target "$TARGET" --no-run --message-format=json \
+            | python3 -c 'import json, sys, shutil
+          paths = [m["executable"] for m in map(json.loads, sys.stdin) if m.get("executable") and m["target"]["name"] == "boardproof-kicad"]
+          (path,) = paths
+          shutil.copyfile(path, "ipc-acceptance")'
+          strip -S ipc-acceptance
+          codesign --force --sign - --timestamp=none ipc-acceptance
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: ipc-acceptance-${{ matrix.os }}
+          path: ipc-acceptance
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Build native editor and apply local ad hoc signature on Macs
+        run: |
+          cargo build --locked --release -p boardproof-native --features native --target "$TARGET"
+          binary="target/$TARGET/release/boardproof-kicad"
+          if [[ "$RUNNER_OS" == Windows ]]; then binary+=".exe"; fi
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            codesign --force --sign - --timestamp=none "$binary"
+            codesign --verify --strict "$binary"
+          fi
+          echo "BINARY=$binary" >> "$GITHUB_ENV"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+
+      # Schema validation runs on the build host only.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          architecture: ${{ runner.os == 'Windows' && 'x64' || runner.arch == 'ARM64' && 'arm64' || 'x64' }}
+
+      - name: Resolve native package version
+        id: package
+        run: |
+          version=$(python -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Verify package tests and build the offline PCM ZIP
+        if: "!contains(steps.package.outputs.version, '-')"
+        run: |
+          python -m pip install jsonschema==4.25.1
+          python -m unittest discover -s scripts/release -p 'test_native*.py' -v
+          version="${{ steps.package.outputs.version }}"
+          mkdir -p dist/native
+          archive="dist/native/boardproof-kicad-$version-$TARGET.zip"
+          python scripts/release/native_notices.py --target "$TARGET" --out notices.txt
+          python scripts/release/package_native_pcm.py --version "$version" --target "$TARGET" \
+            --binary "$BINARY" --out-zip "$archive" --notices notices.txt \
+            --require-official-schemas > dist/native/checksums.json
+          cat dist/native/checksums.json
+          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
+
+      - name: Verify archive and extracted payload hashes and Unix mode
+        if: "!contains(steps.package.outputs.version, '-')"
+        run: |
+          python - <<'PY'
+          import json, os, subprocess, sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0, "scripts/release")
+          from package_binary import sha256_file, verify_macos
+
+          archive = Path(os.environ["ARCHIVE"])
+          pins = json.loads((archive.parent / "checksums.json").read_bytes())
+          assert pins["target"] == os.environ["TARGET"]
+          assert sha256_file(archive) == pins["sha256"]
+          assert pins["entrypoint"] == Path(os.environ["BINARY"]).name
+          member = "plugins/" + pins["entrypoint"]
+          extracted = Path("extracted candidate")
+          with zipfile.ZipFile(archive) as zf:
+              assert (zf.getinfo(member).external_attr >> 16) == 0o100755
+              assert "plugins/THIRD-PARTY-NOTICES.txt" in zf.namelist()
+              assert not any(name.endswith((".py", "requirements.txt")) for name in zf.namelist())
+              if os.name == "nt":
+                  zf.extract(member, extracted)
+          executable = extracted / member
+          if os.name == "posix":
+              subprocess.run(["unzip", "-q", archive, member, "-d", extracted], check=True)
+              assert executable.stat().st_mode & 0o777 == 0o755
+          assert sha256_file(executable) == pins["binary_sha256"] == sha256_file(Path(os.environ["BINARY"]))
+          if sys.platform == "darwin":
+              verify_macos(executable, pins["target"])
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: "!contains(steps.package.outputs.version, '-')"
+        with:
+          name: native-pcm-${{ matrix.target }}
+          path: dist/native/
+          if-no-files-found: error
+          retention-days: 7

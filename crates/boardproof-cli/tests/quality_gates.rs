@@ -239,9 +239,7 @@ fn public_repository_hygiene_blocks_local_docs_and_references() {
     ];
     let self_allowlist = [
         "crates/boardproof-cli/tests/quality_gates.rs",
-        "plugins/kicad-ipc/tests/test_manifests_and_assets.py",
         "scripts/release/check_public_hygiene.py",
-        "scripts/release/package_pcm.py",
         "scripts/release/test_release_tools.py",
     ];
 

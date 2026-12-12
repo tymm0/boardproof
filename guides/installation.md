@@ -1,20 +1,20 @@
 # Installing BoardProof
 
-BoardProof ships as a single self-contained native executable (`< 12 MiB`) with **zero runtime dependencies**, **zero network I/O**, and **0% runtime AI**.
+The BoardProof CLI is a single self-contained native executable (`< 12 MiB`) with **zero runtime dependencies**, **zero network I/O**, and **0% runtime AI**.
 
 ## KiCad 9 and 10
 
-**Start with KiCad’s Plugin and Content Manager (PCM).** The v1.0.0 release, public PCM listing and Homebrew tap are pending. Until then you can [build from source](#building-from-source-rust-185) and [test a locally built PCM ZIP](kicad-pcm-submission.md).
+The native Rust editor includes the verification engine. No separate CLI, interpreter, or network download is needed at runtime. The public release, PCM catalog listing and Homebrew tap are pending.
 
-1. Once listed, search for **BoardProof** in PCM, install it and apply the changes. KiCad sets up the plugin’s Python dependencies.
-2. Enable **Preferences → Plugins → Enable KiCad API**. Open a saved board in PCB Editor and choose **Run BoardProof Check**.
-3. If the CLI is missing, choose **Download verified official release** or browse to a local executable. The plugin only downloads the CLI with your permission. It verifies the archive and executable SHA-256 values before installation and checks the managed executable again before launch.
+1. Choose the [native ZIP for your OS and CPU](../plugins/kicad-native/README.md). Verify its SHA-256 against a trusted checksum. Use KiCad 9 or 10 on Windows and 10.0.1 or later on Linux and macOS.
+2. Open **Plugin and Content Manager → Install from File**, select the ZIP and apply changes. Enable **Preferences → Plugins → Enable KiCad API** and restart KiCad.
+3. Open a saved board in PCB Editor and choose **Run BoardProof Check**. Select a manufacturer and silkscreen process, or use the project settings. Select a finding to highlight it.
 
-KiCad 8 users and anyone running checks from a terminal can use the CLI directly.
+On Linux and macOS, older PCM versions can remove executable permissions. Upgrade KiCad or use the standalone CLI and HTML report. KiCad 8 supports the file-based CLI workflow.
 
 ## macOS
 
-The planned official tap will select a SHA-256-pinned archive for Apple Silicon or Intel. **After the tap is published**, install with `brew install tymm0/boardproof/boardproof`. To remove it, run `brew uninstall tymm0/boardproof/boardproof`. KiCad can find both Homebrew prefixes even when started from Finder.
+The planned official tap will select a SHA-256-pinned archive for Apple Silicon or Intel. **After the tap is published**, install with `brew install tymm0/boardproof/boardproof`. To remove it, run `brew uninstall tymm0/boardproof/boardproof`. Homebrew installs the standalone CLI.
 
 The macOS CLI has a local ad hoc signature. Apple has not verified the publisher or notarized the binary. Gatekeeper may block a download, including one with a valid checksum. Keep security protections enabled. Prefer PCM or Homebrew when available, or build from source.
 
@@ -89,4 +89,4 @@ cargo install --path crates/boardproof-cli --locked
 
 - **CLI:** Copy the verified `boardproof` (or `boardproof.exe`) executable to the offline workstation. `boardproof check` performs zero network I/O and never touches or modifies KiCad design files.
 - **GitHub Action (self-hosted offline runners):** Pre-install `boardproof` on the runner and export `BOARDPROOF_BINARY_PATH=/path/to/boardproof`. See [action/README.md](../action/README.md).
-- **KiCad 9/10 IPC Plugin:** See [plugins/kicad-ipc/README.md](../plugins/kicad-ipc/README.md) and [guides/kicad-pcm-submission.md](./kicad-pcm-submission.md) for offline wheelhouse installation and local binary selection.
+- **KiCad editor** — [installation and troubleshooting](../plugins/kicad-native/README.md) and [package verification](./kicad-pcm-submission.md).

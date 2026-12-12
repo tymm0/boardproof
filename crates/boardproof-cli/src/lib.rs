@@ -1,30 +1,25 @@
 //! Full CLI entrypoint, subcommands, configuration resolution, and read-only path safety for `boardproof`.
 
 pub mod commands;
+pub mod pipeline;
 pub mod safety;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
-use boardproof_config::{
-    CliOverrides, ConfigError, EffectiveConfig, Fab, IsoDate, Silkscreen, discover_and_load,
-};
-use boardproof_kicad::{KicadLoadError, LoadMode, load_design, normalize_posix_path};
+use boardproof_config::{CliOverrides, ConfigError, Fab, IsoDate, Silkscreen};
+use boardproof_kicad::{KicadLoadError, LoadMode};
 use boardproof_report::{
-    BoardStats, FailThreshold, HtmlReportOptions, ProjectSummary, RunStatus, TerminalOptions,
-    build_report_v1, render_html_with_index, render_json, render_markdown, render_sarif,
+    FailThreshold, RunStatus, TerminalOptions, render_json, render_markdown, render_sarif,
     render_terminal,
-};
-use boardproof_rules::{
-    AnalysisContext, DfmEngine, ReturnPathEngine, RuleDescriptor, RunMetadata, SemanticEngine,
-    SpatialIndex, ThermalEngine, VerificationEngine, run_engines_with_config,
 };
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use miette::{GraphicalReportHandler, GraphicalTheme};
 
-use crate::safety::{OutputRequest, collect_protected_inputs, validate_output_paths};
+use crate::pipeline::{AnalysisRequest, CheckError};
+use crate::safety::OutputRequest;
 
 const VERSION_STRING: &str = concat!(
     env!("CARGO_PKG_VERSION"),
@@ -351,14 +346,6 @@ fn resolve_color(when: ColorWhen, stdout_is_tty: bool) -> bool {
     }
 }
 
-fn current_utc_iso_date() -> IsoDate {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let days = (secs / 86_400) as i64;
-    IsoDate::from_unix_days(days)
-}
-
 fn render_config_error<WErr: Write>(err: &ConfigError, stderr: &mut WErr) {
     match err {
         ConfigError::Validation(diag) => {
@@ -380,27 +367,6 @@ fn render_config_error<WErr: Write>(err: &ConfigError, stderr: &mut WErr) {
             let _ = writeln!(stderr, "error: {other}");
         }
     }
-}
-
-fn report_path(path: &Path, root: &Path) -> String {
-    let absolute = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    let common = absolute
-        .components()
-        .zip(root.components())
-        .take_while(|(a, b)| a == b)
-        .count();
-    if common == 0 {
-        // An external input on another Windows volume has no relative path.
-        return path
-            .file_name()
-            .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
-    }
-    let mut relative = PathBuf::new();
-    for _ in root.components().skip(common) {
-        relative.push("..");
-    }
-    relative.extend(absolute.components().skip(common));
-    normalize_posix_path(&relative)
 }
 
 fn write_output_file(path: &Path, content: &str) -> Result<(), std::io::Error> {
@@ -453,7 +419,7 @@ fn run_check<WOut: Write, WErr: Write>(
 ) -> ExitCode {
     let total_start = args.verbose.then(Instant::now);
 
-    // 1. Validate `--as-of` strictly before doing anything else.
+    // Validate `--as-of` strictly before doing anything else.
     let explicit_as_of: Option<IsoDate> = match args.as_of.as_deref() {
         Some(raw) => match IsoDate::parse(raw) {
             Ok(date) => Some(date),
@@ -465,74 +431,6 @@ fn run_check<WOut: Write, WErr: Write>(
         None => None,
     };
 
-    // 2. Discover & validate `boardproof.toml` BEFORE finalizing multi-project directory discovery.
-    let raw_target = args.target.as_deref().unwrap_or_else(|| Path::new("."));
-    let loaded_cfg = match discover_and_load(args.config.as_deref(), raw_target) {
-        Ok(loaded) => loaded,
-        Err(err) => {
-            render_config_error(&err, stderr);
-            return match err {
-                ConfigError::Io { .. } => exit_code::as_exit_code(exit_code::IO_OR_PARSE),
-                ConfigError::NotFound { .. }
-                | ConfigError::Validation(_)
-                | ConfigError::InvalidOverride { .. } => {
-                    exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG)
-                }
-            };
-        }
-    };
-
-    if args.verbose {
-        match loaded_cfg.source.path() {
-            Some(path) => {
-                let _ = writeln!(stderr, "[verbose] loaded config: {}", path.display());
-            }
-            None => {
-                let _ = writeln!(stderr, "[verbose] using built-in default configuration");
-            }
-        }
-    }
-
-    // A configured entry can disambiguate the requested directory within its scope.
-    let effective_target: PathBuf = match loaded_cfg.resolved_project_entry() {
-        Some(config_entry) => {
-            let explicit_target_wins = args.target.is_some()
-                && (!raw_target.is_dir()
-                    || !safety::canonicalize_best_effort(&config_entry)
-                        .starts_with(safety::canonicalize_best_effort(raw_target)));
-            if explicit_target_wins {
-                if args.verbose && config_entry != raw_target {
-                    let _ = writeln!(
-                        stderr,
-                        "[verbose] explicit CLI target `{}` overrides [project].entry `{}`",
-                        raw_target.display(),
-                        config_entry.display()
-                    );
-                }
-                raw_target.to_path_buf()
-            } else {
-                if args.verbose {
-                    let _ = writeln!(
-                        stderr,
-                        "[verbose] selected target from [project].entry: {}",
-                        config_entry.display()
-                    );
-                }
-                if !config_entry.is_file() {
-                    let _ = writeln!(
-                        stderr,
-                        "error: configured project entry does not exist: {}",
-                        config_entry.display()
-                    );
-                    return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
-                }
-                config_entry
-            }
-        }
-        None => raw_target.to_path_buf(),
-    };
-
-    // 4. Merge CLI overrides onto parsed config.
     let overrides = CliOverrides {
         fab: args.fab,
         silkscreen: args.silkscreen,
@@ -545,7 +443,6 @@ fn run_check<WOut: Write, WErr: Write>(
         variant: args.variant.clone(),
     };
 
-    // 5. Enforce Read-Only Output Path Safety BEFORE opening or mutating any file.
     let mut output_requests = Vec::new();
     if let Some(p) = args.json_out.as_deref() {
         output_requests.push(OutputRequest {
@@ -572,14 +469,6 @@ fn run_check<WOut: Write, WErr: Write>(
         });
     }
 
-    let protected_inputs = collect_protected_inputs(&effective_target, loaded_cfg.source.path());
-    if let Err(err) = validate_output_paths(&output_requests, &protected_inputs) {
-        let _ = writeln!(stderr, "error: {err}");
-        return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
-    }
-
-    // 6. Load KiCad design target (strictly read-only).
-    let parse_start = args.verbose.then(Instant::now);
     let mode = if args.sch_only {
         LoadMode::Schematic
     } else if args.pcb_only {
@@ -587,254 +476,46 @@ fn run_check<WOut: Write, WErr: Write>(
     } else {
         LoadMode::All
     };
-    let mut graph = match load_design(
-        &effective_target,
+    let request = AnalysisRequest {
+        target: args.target.as_deref(),
+        config: args.config.as_deref(),
+        report_root: args.report_root.as_deref(),
+        overrides,
         mode,
-        args.variant
-            .as_deref()
-            .or(loaded_cfg.config.project.variant.as_deref()),
-    ) {
-        Ok(g) => g,
-        Err(e) => {
-            let _ = writeln!(stderr, "error: {e}");
-            return exit_code::as_exit_code(match e {
-                KicadLoadError::UnsupportedTarget { .. }
-                | KicadLoadError::Ambiguous { .. }
-                | KicadLoadError::UnknownVariant { .. } => exit_code::USAGE_OR_CONFIG,
-                _ => exit_code::IO_OR_PARSE,
+        as_of: explicit_as_of,
+        strict_waivers: args.strict_waivers,
+        fail_on: args.fail_on.into(),
+        output_requests: &output_requests,
+        verbose: args.verbose,
+    };
+    let analysis = match pipeline::analyze(request, stderr) {
+        Ok(analysis) => analysis,
+        Err(error) => {
+            if let CheckError::Config(config) = &error {
+                render_config_error(config, stderr);
+            } else {
+                let _ = writeln!(stderr, "error: {error}");
+            }
+            return exit_code::as_exit_code(match error {
+                CheckError::Design(
+                    KicadLoadError::UnsupportedTarget { .. }
+                    | KicadLoadError::Ambiguous { .. }
+                    | KicadLoadError::UnknownVariant { .. },
+                ) => exit_code::USAGE_OR_CONFIG,
+                CheckError::Config(ConfigError::Io { .. })
+                | CheckError::Design(_)
+                | CheckError::Geometry { .. } => exit_code::IO_OR_PARSE,
+                _ => exit_code::USAGE_OR_CONFIG,
             });
         }
     };
-    let outer_nm = graph
-        .stackup
-        .copper
-        .iter()
-        .filter(|(layer, cu)| matches!(layer.as_str(), "F.Cu" | "B.Cu") && !cu.inferred)
-        .map(|(_, cu)| cu.thickness_nm)
-        .max();
-    let config = match EffectiveConfig::resolve_for_board(
-        &loaded_cfg.config,
-        &overrides,
-        graph.metadata.copper_layers,
-        outer_nm,
-    ) {
-        Ok(cfg) => cfg,
-        Err(err) => {
-            render_config_error(&err, stderr);
-            return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
-        }
-    };
+    let report = &analysis.report;
+    let executed_descriptors = &analysis.options.executed_rules;
+    let destinations = &analysis.destinations;
 
-    for warning in &graph.warnings {
-        let _ = writeln!(stderr, "warning: {warning}");
-    }
-    let mut all_inputs = protected_inputs;
-    all_inputs.extend(graph.schematic_files.iter().map(PathBuf::from));
-    let destinations = match safety::checked_destinations(&output_requests, &all_inputs) {
-        Ok(paths) => paths,
-        Err(err) => {
-            let _ = writeln!(stderr, "error: {err}");
-            return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
-        }
-    };
-    // Keep actual input paths through the output-identity checks above.
-    if let Some(root) = args.report_root.as_ref().filter(|root| !root.is_dir()) {
-        let _ = writeln!(
-            stderr,
-            "error: --report-root must be a directory: {}",
-            root.display()
-        );
-        return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
-    }
-    let config_dir = loaded_cfg.source.path().map(|p| {
-        p.parent()
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .unwrap_or(Path::new("."))
-    });
-    let report_root = args
-        .report_root
-        .as_deref()
-        .or(config_dir)
-        .unwrap_or_else(|| {
-            if effective_target.is_absolute() {
-                if effective_target.is_dir() {
-                    effective_target.as_path()
-                } else {
-                    effective_target.parent().unwrap_or(Path::new("."))
-                }
-            } else {
-                Path::new(".")
-            }
-        });
-    let report_root = std::fs::canonicalize(report_root).unwrap_or_else(|_| report_root.to_owned());
-    let sheet_paths: std::collections::BTreeMap<_, _> = graph
-        .schematic_files
-        .iter()
-        .map(|file| (file.clone(), report_path(Path::new(file), &report_root)))
-        .collect();
-    for component in &mut graph.components {
-        component.file.clone_from(&sheet_paths[&component.file]);
-    }
-    for file in &mut graph.schematic_files {
-        *file = sheet_paths[file].clone();
-    }
-    graph.metadata.entry = report_path(Path::new(&graph.metadata.entry), &report_root);
-
-    for (name, net) in &mut graph.nets {
-        if let Some(annotation) = config.nets.get(name) {
-            use boardproof_config::NetRoleConfig as ConfigRole;
-            use boardproof_kicad::NetRole;
-            if let Some(role) = annotation.role {
-                net.role = match role {
-                    ConfigRole::Power => NetRole::PowerRail,
-                    ConfigRole::Ground => NetRole::Ground,
-                    ConfigRole::Clock => NetRole::Clock,
-                    ConfigRole::Signal => NetRole::Signal,
-                    ConfigRole::DiffPair => NetRole::HighSpeedGeneric,
-                    ConfigRole::I2c => match net.role {
-                        NetRole::I2cSda | NetRole::I2cScl => net.role,
-                        _ => NetRole::I2c,
-                    },
-                    ConfigRole::Usb => match net.role {
-                        NetRole::UsbDp | NetRole::UsbDm | NetRole::UsbCc => net.role,
-                        _ => NetRole::Usb,
-                    },
-                };
-            }
-            net.apply_voltage(annotation.voltage_v, annotation.max_voltage_v);
-        }
-    }
-
-    for c in &mut graph.components {
-        if let Some(override_) = config.components.get(&c.reference) {
-            if override_.usb_c_role.is_some() {
-                c.role = boardproof_kicad::ComponentRole::UsbC;
-            }
-            if override_.inductive_load == Some(true)
-                && c.role == boardproof_kicad::ComponentRole::Unknown
-            {
-                c.role = boardproof_kicad::ComponentRole::RelayOrSolenoid;
-            }
-        }
-    }
-    let spatial = match SpatialIndex::build(&graph) {
-        Ok(index) => index,
-        Err(error) => {
-            let _ = writeln!(
-                stderr,
-                "error: failed to analyze geometry in {}: {error}",
-                effective_target.display()
-            );
-            return exit_code::as_exit_code(exit_code::IO_OR_PARSE);
-        }
-    };
-    spatial.update_zone_metadata(&mut graph);
-
-    if let Some(start) = parse_start {
-        let _ = writeln!(
-            stderr,
-            "[verbose] ingestion + spatial index: {:.2} ms",
-            start.elapsed().as_secs_f64() * 1000.0
-        );
-    }
-
-    // 7. Determine deterministic effective date for waiver expiry.
-    let as_of_date = match explicit_as_of {
-        Some(d) => Some(d.to_string()),
-        None if config.has_dated_waivers() => Some(current_utc_iso_date().to_string()),
-        None => None,
-    };
-
-    let run = RunMetadata {
-        as_of_date,
-        strict_waivers: args.strict_waivers,
-        config_file: loaded_cfg
-            .source
-            .path()
-            .map(|p| report_path(p, &report_root)),
-    };
-    let ctx = AnalysisContext {
-        graph: &graph,
-        spatial: &spatial,
-        config: &config,
-        run: &run,
-    };
-
-    // 8. Run enabled verification engines + rule filtering + waiver application.
-    let rules_start = args.verbose.then(Instant::now);
-    let engines: [&dyn VerificationEngine; 4] = [
-        &SemanticEngine,
-        &DfmEngine,
-        &ReturnPathEngine,
-        &ThermalEngine,
-    ];
-    let executed_descriptors: Vec<RuleDescriptor> = engines
-        .iter()
-        .filter(|e| {
-            config.is_engine_enabled(e.id())
-                || e.rule_descriptors()
-                    .iter()
-                    .any(|d| config.force_enabled_rules.contains(d.id))
-        })
-        .flat_map(|e| e.rule_descriptors().iter().cloned())
-        .filter(|d| config.is_rule_enabled(d.id, d.engine))
-        .collect();
-
-    let diagnostics = run_engines_with_config(&engines, &ctx);
-
-    if let Some(start) = rules_start {
-        let _ = writeln!(
-            stderr,
-            "[verbose] verification engines + waivers: {:.2} ms",
-            start.elapsed().as_secs_f64() * 1000.0
-        );
-    }
-
-    // 9. Build canonical ReportV1.
-    let mut project = ProjectSummary::from_metadata(&graph.metadata, config.fab_profiles.clone());
-    project.fab = config.fab.map(|fab| fab.as_str().to_owned());
-    project.fab_note.clone_from(&config.fab_note);
-    if !config.fab_profiles.is_empty() || config.fab.is_some() {
-        project.silkscreen = Some(config.silkscreen.as_str().to_owned());
-    }
-    for rule in boardproof_rules::all_rule_catalog()
-        .iter()
-        .filter(|r| !r.is_meta())
-    {
-        let reason = if graph.schematic_files.is_empty()
-            && matches!(rule.domain.as_str(), "schematic" | "cross-domain")
-        {
-            Some("missing schematic")
-        } else if graph.metadata.copper_layers == 0
-            && (rule.domain.as_str() == "pcb" || matches!(rule.id, "EE-002" | "EE-004" | "EE-012"))
-        {
-            Some("missing pcb")
-        } else if rule.engine == "rp" {
-            project.return_path_skip_reason.as_deref()
-        } else {
-            None
-        };
-        if let Some(reason) = reason {
-            project
-                .skipped_rules
-                .insert(rule.id.to_owned(), reason.into());
-        }
-    }
-    if graph.metadata.copper_layers > 0 {
-        for id in DfmEngine::skipped_profile_rules(&ctx) {
-            project
-                .skipped_rules
-                .insert(id.into(), "no applicable fab profile".into());
-        }
-    }
-    project.record_engine_coverage(&executed_descriptors);
-    let report = build_report_v1(project, diagnostics, args.fail_on.into());
-    let board_stats = BoardStats::from_graph(&graph);
-    let copper_oz = infer_copper_oz_label(&graph);
-
-    // 10. Write any requested `--*-out` report files.
+    // Write any requested `--*-out` report files.
     if let Some(json_path) = destinations.get("--json-out") {
-        let text = match render_json(&report) {
+        let text = match render_json(report) {
             Ok(s) => s,
             Err(err) => {
                 let _ = writeln!(stderr, "error: {err}");
@@ -852,7 +533,7 @@ fn run_check<WOut: Write, WErr: Write>(
     }
 
     if let Some(sarif_path) = destinations.get("--sarif-out") {
-        let text = match render_sarif(&report, &executed_descriptors) {
+        let text = match render_sarif(report, executed_descriptors) {
             Ok(s) => s,
             Err(err) => {
                 let _ = writeln!(stderr, "error: {err}");
@@ -870,12 +551,7 @@ fn run_check<WOut: Write, WErr: Write>(
     }
 
     if let Some(html_path) = destinations.get("--html-out") {
-        let html_options = HtmlReportOptions {
-            stats: Some(board_stats),
-            copper_oz: copper_oz.clone(),
-            executed_rules: executed_descriptors.clone(),
-        };
-        let text = render_html_with_index(&report, &graph, &spatial, &html_options);
+        let text = analysis.html();
         if let Err(err) = write_output_file(html_path, &text) {
             let _ = writeln!(
                 stderr,
@@ -887,7 +563,7 @@ fn run_check<WOut: Write, WErr: Write>(
     }
 
     if let Some(md_path) = destinations.get("--markdown-out") {
-        let text = render_markdown(&report);
+        let text = render_markdown(report);
         if let Err(err) = write_output_file(md_path, &text) {
             let _ = writeln!(
                 stderr,
@@ -898,32 +574,32 @@ fn run_check<WOut: Write, WErr: Write>(
         }
     }
 
-    // 11. Render primary stdout format.
+    // Render primary stdout format.
     let rendered = match args.format {
         OutputFormat::Terminal => render_terminal(
-            &report,
+            report,
             &TerminalOptions {
                 color: resolve_color(args.color, stdout_is_tty),
                 quiet: args.quiet,
-                stats: Some(board_stats),
-                copper_oz,
+                stats: analysis.options.stats,
+                copper_oz: analysis.options.copper_oz,
             },
         ),
-        OutputFormat::Json => match render_json(&report) {
+        OutputFormat::Json => match render_json(report) {
             Ok(json) => json,
             Err(err) => {
                 let _ = writeln!(stderr, "error: {err}");
                 return exit_code::as_exit_code(exit_code::IO_OR_PARSE);
             }
         },
-        OutputFormat::Sarif => match render_sarif(&report, &executed_descriptors) {
+        OutputFormat::Sarif => match render_sarif(report, executed_descriptors) {
             Ok(sarif) => sarif,
             Err(err) => {
                 let _ = writeln!(stderr, "error: {err}");
                 return exit_code::as_exit_code(exit_code::IO_OR_PARSE);
             }
         },
-        OutputFormat::Markdown => render_markdown(&report),
+        OutputFormat::Markdown => render_markdown(report),
     };
 
     if let Err(err) = stdout.write_all(rendered.as_bytes()) {
@@ -942,17 +618,6 @@ fn run_check<WOut: Write, WErr: Write>(
     match report.summary.status {
         RunStatus::Pass => exit_code::as_exit_code(exit_code::PASS),
         RunStatus::Fail => exit_code::as_exit_code(exit_code::FAIL),
-    }
-}
-
-fn infer_copper_oz_label(graph: &boardproof_kicad::DesignGraph) -> Option<String> {
-    let fcu = graph.stackup.copper.get("F.Cu")?;
-    match fcu.thickness_nm {
-        17_000..=19_000 => Some("0.5oz".to_owned()),
-        33_000..=37_000 => Some("1oz".to_owned()),
-        68_000..=72_000 => Some("2oz".to_owned()),
-        nm if nm > 0 => Some(format!("{}um", nm / 1_000)),
-        _ => None,
     }
 }
 

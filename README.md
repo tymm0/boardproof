@@ -23,7 +23,7 @@ See the complete [Rules & Fabricator Profiles Reference](guides/rules-reference.
 
 ## Quick Start
 
-For KiCad 9/10, start with the Plugin and Content Manager (PCM) once BoardProof is listed. The plugin asks before downloading and verifying the CLI. You can also select a local executable. See the [Installation Guide](guides/installation.md) for current availability, macOS Homebrew plans, release archives and source builds.
+The native PCB Editor plugin includes the verification engine. Install the ZIP for your OS and CPU through KiCad’s Plugin and Content Manager (PCM). Public distribution is pending. See the [Installation Guide](guides/installation.md) for current availability, macOS Homebrew plans, release archives and source builds.
 
 ```bash
 # 1. Inspect a KiCad project and scaffold boardproof.toml
@@ -61,8 +61,9 @@ The built-in 4-layer JLCPCB profile covers rigid FR-4, 1 oz outer copper, green 
 2. **Official GitHub Action ([`action/README.md`](action/README.md)):**
    - **Runner-local by default:** all publishing flags (`log-findings`, `write-step-summary`, `post-pr-comment`, `upload-sarif`, `upload-html-artifact`) default to `false` so private hardware findings stay strictly on the runner until opted in.
    - Supports variant-scoped idempotent PR comments, GitHub Code Scanning SARIF upload, and offline HTML/JSON report artifacts.
-3. **KiCad 9/10 Python IPC API Plugin ([`plugins/kicad-ipc/README.md`](plugins/kicad-ipc/README.md)):**
-   - Apache-2.0 KiCad PCM plugin (`org.boardproof.kicad-ipc`) with live PCB canvas click-to-highlight (KiCad 10 `get_items_by_id` + KiCad 9 `get_items` fallback), capability-gated board markers, one-click HTML/SVG report launch, and right-click `boardproof.toml` waiver snippet generation.
+3. **KiCad 9/10 PCB Editor**
+   - The [native Rust plugin](plugins/kicad-native/README.md) runs the same verification pipeline in a desktop window, with live selection, saved-file checks, filtering, waiver copying and the offline HTML viewer. The native package needs no Python environment or separate CLI installation.
+   - Use KiCad 9 or 10 on Windows and KiCad 10.0.1 or later on Linux and macOS for PCM installation. Older installations can use the CLI and offline viewer.
 
 ## Documentation
 
@@ -70,7 +71,7 @@ The built-in 4-layer JLCPCB profile covers rigid FR-4, 1 oz outer copper, green 
 - [Configuration Guide (`boardproof.toml` & Waivers)](guides/configuration.md)
 - [Complete 33-Rule & Fabricator Profiles Reference](guides/rules-reference.md)
 - [GitHub Action Setup](action/README.md)
-- [KiCad 9/10 IPC Plugin Guide](plugins/kicad-ipc/README.md)
+- [KiCad 9/10 IPC Plugin Guide](plugins/kicad-native/README.md)
 - [KiCad PCM Packaging & Official Submission Guide](guides/kicad-pcm-submission.md)
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 

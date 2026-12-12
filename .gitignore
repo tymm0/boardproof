@@ -8,7 +8,7 @@ docs/
 **/*.rs.bk
 *.pdb
 
-# Python (KiCad IPC plugin)
+# Python development tools
 __pycache__/
 *.py[cod]
 *$py.class

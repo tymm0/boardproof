@@ -7,7 +7,7 @@ Consumes the 6 per-target metadata JSON files produced by `package_binary.py`
   - `boardproof-<tag>-manifest.json` (pinned archive + executable SHA-256 digests)
 
 Also provides `sync` to deterministically update `action/release-manifest.json`
-and `plugins/kicad-ipc/release_manifest.json` from a published release manifest.
+from a published release manifest.
 """
 
 from __future__ import annotations
@@ -135,7 +135,7 @@ def build_release_artifacts(
 
 
 def sync_consumer_manifest(source_manifest_path: Path, target_manifest_path: Path) -> dict[str, Any]:
-    """Merge a validated release manifest into an Action or KiCad IPC plugin manifest."""
+    """Merge a validated release manifest into an Action manifest."""
     source = json.loads(source_manifest_path.read_text(encoding="utf-8"))
     if source.get("schema_version") != 1:
         raise ValueError(f"Unsupported source manifest schema_version: {source.get('schema_version')!r}")
@@ -229,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_sync = sub.add_parser(
         "sync",
-        help="Merge a release manifest into action/release-manifest.json and plugins/kicad-ipc/release_manifest.json",
+        help="Merge a release manifest into action/release-manifest.json",
     )
     p_sync.add_argument("--from-manifest", required=True, type=Path)
     p_sync.add_argument(
@@ -237,7 +237,7 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         type=Path,
         default=[],
-        help="Consumer manifest path(s) to update (defaults to Action and KiCad IPC plugin manifests)",
+        help="Consumer manifest path(s) to update (defaults to the Action manifest)",
     )
 
     args = parser.parse_args(argv)
@@ -262,7 +262,6 @@ def main(argv: list[str] | None = None) -> int:
         repo_root = Path(__file__).resolve().parents[2]
         targets = args.target or [
             repo_root / "action" / "release-manifest.json",
-            repo_root / "plugins" / "kicad-ipc" / "release_manifest.json",
         ]
         for target_path in targets:
             sync_consumer_manifest(args.from_manifest, target_path)

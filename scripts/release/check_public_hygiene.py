@@ -40,9 +40,7 @@ LOCAL_DOCS = re.compile(r"""(?:^|[\s(\x60"'<\[=])[./\\]*docs[/\\]""")
 SELF_ALLOWLIST = {
     ".gitignore",
     "crates/boardproof-cli/tests/quality_gates.rs",
-    "plugins/kicad-ipc/tests/test_manifests_and_assets.py",
     "scripts/release/check_public_hygiene.py",
-    "scripts/release/package_pcm.py",
     "scripts/release/test_release_tools.py",
 }
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -19,7 +20,6 @@ if str(SCRIPTS_DIR) not in sys.path:
 import assemble_manifest
 import check_public_hygiene
 import package_binary
-import package_pcm
 
 
 class ReleasePackagingTests(unittest.TestCase):
@@ -117,7 +117,7 @@ class ReleasePackagingTests(unittest.TestCase):
                 )
                 meta_paths.append(meta_out)
 
-            pcm_zip = tmp / "dist" / "org.boardproof.kicad-ipc-1.0.0.zip"
+            pcm_zip = tmp / "dist" / "boardproof-kicad-1.0.0-x86_64-unknown-linux-gnu.zip"
             pcm_zip.write_bytes(b"fake-pcm-zip")
 
             sums_out = tmp / "dist" / "SHA256SUMS.txt"
@@ -134,7 +134,7 @@ class ReleasePackagingTests(unittest.TestCase):
             self.assertEqual(manifest["aliases"], {"v1": "v1.0.0"})
             self.assertEqual(len(manifest["releases"]["v1.0.0"]), 6)
             self.assertEqual(len([ln for ln in sums_text.splitlines() if ln.strip()]), 7)
-            self.assertIn("org.boardproof.kicad-ipc-1.0.0.zip", sums_text)
+            self.assertIn("boardproof-kicad-1.0.0-x86_64-unknown-linux-gnu.zip", sums_text)
 
             invalid = tmp / "invalid-manifest.json"
             for change in ("missing", "extra"):
@@ -159,16 +159,8 @@ class ReleasePackagingTests(unittest.TestCase):
                     )
                 path.write_text(original)
 
-            # Sync into fresh consumer manifests and verify schema compatibility with plugin cli_bridge.
             action_manifest = tmp / "action-manifest.json"
-            plugin_manifest = tmp / "plugin-manifest.json"
             assemble_manifest.sync_consumer_manifest(manifest_out, action_manifest)
-            assemble_manifest.sync_consumer_manifest(manifest_out, plugin_manifest)
-
-            self.assertEqual(
-                action_manifest.read_text(encoding="utf-8"),
-                plugin_manifest.read_text(encoding="utf-8"),
-            )
 
             # Verify GitHub Action JS checksum parser & version resolver accept the generated artifacts.
             import shutil
@@ -199,89 +191,6 @@ class ReleasePackagingTests(unittest.TestCase):
                     text=True,
                 )
                 self.assertEqual(proc.returncode, 0, f"Action JS verification failed: {proc.stderr}")
-
-            # Verify KiCad IPC plugin cli_bridge parses & validates the synced manifest cleanly.
-            plugin_pkg = REPO_ROOT / "plugins" / "kicad-ipc"
-            if str(plugin_pkg) not in sys.path:
-                sys.path.insert(0, str(plugin_pkg))
-            from boardproof_kicad import cli_bridge
-
-            loaded = cli_bridge.load_release_manifest(plugin_manifest)
-            for triple in assemble_manifest.CANONICAL_TARGETS:
-                target = next(
-                    t for t in cli_bridge._PLATFORM_TABLE.values() if t.triple == triple
-                )
-                pin = cli_bridge.pinned_release(loaded, target, "v1")
-                self.assertEqual(pin.version, "v1.0.0")
-                self.assertEqual(
-                    pin.archive_sha256,
-                    manifest["releases"]["v1.0.0"][triple]["sha256"],
-                )
-                self.assertEqual(
-                    pin.binary_sha256,
-                    manifest["releases"]["v1.0.0"][triple]["binary_sha256"],
-                )
-
-    def test_pcm_packaging_is_deterministic_valid_and_computes_exact_metadata(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp_str:
-            tmp = Path(tmp_str)
-            zip_a = tmp / "a" / "org.boardproof.kicad-ipc-1.0.0.zip"
-            zip_b = tmp / "b" / "org.boardproof.kicad-ipc-1.0.0.zip"
-            sub_meta = tmp / "a" / "pcm-submission-metadata.json"
-
-            res_a = package_pcm.package_pcm_zip(
-                repo_root=REPO_ROOT,
-                version="1.0.0",
-                out_zip=zip_a,
-                submission_metadata_out=sub_meta,
-                source_date_epoch=1_750_000_000,
-            )
-            res_b = package_pcm.package_pcm_zip(
-                repo_root=REPO_ROOT,
-                version="1.0.0",
-                out_zip=zip_b,
-                source_date_epoch=1_750_000_000,
-            )
-            self.assertEqual(res_a["download_sha256"], res_b["download_sha256"])
-            self.assertEqual(res_a["download_size"], res_b["download_size"])
-            self.assertEqual(res_a["install_size"], res_b["install_size"])
-
-            val = package_pcm.validate_pcm_zip(zip_a, submission_metadata_path=sub_meta)
-            self.assertTrue(val["valid"])
-
-            # Verify submission metadata matches exact archive size and sha256.
-            loaded_sub = json.loads(sub_meta.read_text(encoding="utf-8"))
-            v0 = loaded_sub["versions"][0]
-            self.assertEqual(v0["version"], "1.0.0")
-            self.assertEqual(v0["download_sha256"], package_pcm.sha256_file(zip_a))
-            self.assertEqual(v0["download_size"], zip_a.stat().st_size)
-            self.assertGreater(v0["install_size"], v0["download_size"])
-
-            # Inside the zip, metadata.json must NOT carry download_* fields.
-            with zipfile.ZipFile(zip_a, "r") as zf:
-                inner_meta = json.loads(zf.read("metadata.json").decode("utf-8"))
-            self.assertNotIn("download_sha256", inner_meta["versions"][0])
-
-    def test_submission_metadata_is_bound_to_archive(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp) / "org.boardproof.kicad-ipc-1.0.0.zip"
-            submission = Path(tmp) / "pcm-submission-metadata.json"
-            package_pcm.package_pcm_zip(repo_root=REPO_ROOT, version="1.0.0", out_zip=archive)
-            with self.assertRaises(FileNotFoundError):
-                package_pcm.validate_pcm_zip(archive, submission_metadata_path=submission)
-            package_pcm.package_pcm_zip(repo_root=REPO_ROOT, version="1.0.0", out_zip=archive,
-                                        submission_metadata_out=submission)
-            original = submission.read_text()
-            for key, bad in (("identifier", "another.plugin"), ("version", "1.0.1"),
-                             ("download_size", 10), ("install_size", 10),
-                             ("download_sha256", "0" * 64),
-                             ("download_url", "https://example.invalid/other.zip")):
-                data = json.loads(original)
-                target = data if key == "identifier" else data["versions"][0]
-                target[key] = bad
-                submission.write_text(json.dumps(data))
-                with self.subTest(key=key), self.assertRaisesRegex(ValueError, "submission metadata"):
-                    package_pcm.validate_pcm_zip(archive, submission_metadata_path=submission)
 
     def test_release_archives_reject_missing_duplicate_or_extra_members(self):
         import io

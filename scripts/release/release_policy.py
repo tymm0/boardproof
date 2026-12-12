@@ -47,8 +47,8 @@ def resolve(env, cargo_version: str, pcm_version: str) -> dict[str, str]:
 
 def release_notes(tag: str, pcm_version: str, repository: str) -> str:
     pcm = (
-        f"- **KiCad 9/10 PCM plugin** — `org.boardproof.kicad-ipc-{pcm_version}.zip` "
-        "and `pcm-submission-metadata.json`\n" if pcm_version else ""
+        f"- **Native KiCad editor** — six `boardproof-kicad-{pcm_version}-<target>.zip` packages. "
+        "Choose the ZIP for your OS and CPU.\n" if pcm_version else ""
     )
     return f"""## BoardProof {tag}
 
@@ -59,9 +59,8 @@ Local KiCad 8, 9 and 10 PCB and schematic verification.
 - **CLI binaries (6 targets, stripped `< 12 MiB`)** for x86_64 and ARM64 on Linux (static musl), macOS and Windows.
 {pcm}- **Checksums and pinned manifest** — `SHA256SUMS.txt` and `boardproof-{tag}-manifest.json`
 
-For KiCad 9/10 prefer the stable PCM plugin. Approve the verified CLI download
-or point it at an existing CLI. See the [installation guide](https://github.com/{repository}/blob/{tag}/guides/installation.md)
-for Homebrew availability. Windows binaries are unsigned. macOS binaries carry
+See the [installation guide](https://github.com/{repository}/blob/{tag}/guides/installation.md)
+for supported KiCad versions and Homebrew availability. Windows binaries are unsigned. macOS binaries carry
 ad hoc signatures only. Apple has not authenticated the publisher or notarized
 these binaries. Gatekeeper may block downloaded files. Keep its protections enabled.
 
@@ -73,7 +72,7 @@ gh attestation verify boardproof-{tag}-x86_64-unknown-linux-musl.tar.gz --repo {
 gh attestation verify SHA256SUMS.txt --repo {repository}
 ```
 
-### Update Action and plugin pins
+### Update Action pins
 
 ```bash
 python3 scripts/release/assemble_manifest.py sync --from-manifest boardproof-{tag}-manifest.json
@@ -88,7 +87,7 @@ def main() -> None:
     import tomllib
 
     cargo = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))
-    pcm = json.loads(Path("plugins/kicad-ipc/metadata.json").read_text(encoding="utf-8"))
+    pcm = json.loads(Path("plugins/kicad-native/metadata.json").read_text(encoding="utf-8"))
     values = resolve(os.environ, cargo["workspace"]["package"]["version"], pcm["versions"][0]["version"])
     values["git_sha"] = git("rev-parse", "--short=7", "HEAD")
     values["source_date_epoch"] = git("log", "-1", "--format=%ct")
