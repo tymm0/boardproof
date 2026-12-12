@@ -29,6 +29,9 @@ jobs:
   preflight:
     name: Preflight, Version & Hygiene Gate
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
       pcm_version: ${{ steps.meta.outputs.pcm_version }}
@@ -57,6 +60,12 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_PUBLISH: ${{ inputs.publish_release }}
         run: cargo xtask release-policy
+
+      - name: Require a successful full campaign on the release commit
+        if: steps.meta.outputs.should_publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/full-campaign.sh release
 
       - name: Run public hygiene, formatting, Clippy, and workspace tests
         run: |

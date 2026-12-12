@@ -68,7 +68,9 @@ Every rule change should include:
 
 The release workflow builds six targets. To rehearse it, use a manual dispatch with `publish_release=false` or push a branch under `codex/release-dry-run/`. Branch rehearsals derive the version from Cargo. Manual rehearsals require a matching Cargo version and numeric PCM base version. All rehearsals use the same packaging checks as publication and retain only workflow artifacts. Use standard public GitHub-hosted runners within free allowances.
 
-Publication requires a matching existing version tag and commit, either on a tag push or by selecting that tag for manual publication. Prereleases distribute the CLI only. Stable releases also include six native KiCad PCM packages.
+Before tagging, confirm that the final commit passed the release rehearsal and a full [Real-Board Corpus & KiCad Parity](https://github.com/tymm0/boardproof/actions/workflows/corpus-parity.yml) run. Use **Run workflow** on the candidate branch if it has no full pass yet. Publishing checks the exact commit for a successful scheduled or manual run that completed the 10-million-case fuzz job. A push smoke test or skipped night cannot satisfy this check.
+
+Pushing the matching version tag starts publication. You can also select that tag for manual publication. Prereleases distribute the CLI only. Stable releases also include six native KiCad PCM packages.
 
 1. **Version alignment:** Ensure `Cargo.toml` (`[workspace.package].version`), `plugins/kicad-native/metadata.json` (`versions[0].version`), and `CHANGELOG.md` match the target release version.
 2. Both native macOS builds use `codesign --force --sign - --timestamp=none` on a copy of the final executable. Require the correct architecture, strict verification and an ad hoc signature before packaging. This conveys no Apple publisher trust. Windows builds are unsigned. No signing credentials are needed.

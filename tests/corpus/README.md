@@ -130,6 +130,17 @@ Full diagnostics under `--reports` and local source files stay private.
 
 ## Performance, reproducibility and fuzzing
 
+The [corpus workflow](../../.github/workflows/corpus-parity.yml) checks real boards,
+KiCad parity and performance alongside five fuzz targets.
+
+- Pushes to `main` run 2,500 fuzz executions per target (12,500 total).
+- At 05:17 UTC Monday through Saturday, the workflow compares `main` with its
+  last successful full run. Changes to the Rust workspace, Cargo configuration,
+  toolchain, tests, fuzz targets or corpus workflow trigger the full suite.
+  If there is no usable baseline, the full suite runs.
+- Sundays at 05:17 UTC and manual runs always run the full suite, including
+  two million executions per target (10 million total).
+
 ```sh
 cargo build --release --locked -p boardproof-cli --bin boardproof \
   -p boardproof-kicad --example measure_ingestion

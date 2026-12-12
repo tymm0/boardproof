@@ -4,8 +4,9 @@ on:
   push:
     branches: [main]
   schedule:
-    # Run nightly at 05:17 UTC
-    - cron: "17 5 * * *"
+    # At 05:17 UTC, check for relevant changes Monday–Saturday. Always run Sunday.
+    - cron: "17 5 * * 1-6"
+    - cron: "17 5 * * 0"
   workflow_dispatch:
 
 permissions:
@@ -16,7 +17,35 @@ env:
   KICAD_IMAGE: kicad/kicad:10.0
 
 jobs:
+  plan:
+    name: Select corpus and fuzz checks
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.changes.outputs.run }}
+    env:
+      CHECK_CHANGES: ${{ github.event.schedule == '17 5 * * 1-6' }}
+    steps:
+      - uses: actions/checkout@v6
+        if: env.CHECK_CHANGES == 'true'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$CHECK_CHANGES" == true ]]; then
+            bash .github/scripts/full-campaign.sh nightly
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   real-board-corpus:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     name: Real-Board Corpus (Pinned Permissive Boards)
     runs-on: ubuntu-latest
     steps:
@@ -70,6 +99,8 @@ jobs:
           retention-days: 14
 
   kicad-cli-parity:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     name: Differential Parity vs Official kicad-cli
     runs-on: ubuntu-latest
     steps:
@@ -121,6 +152,8 @@ jobs:
           cargo test --locked -p boardproof-cli --test semantic -- --ignored
 
   performance:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     name: Release latency and peak memory
     runs-on: ubuntu-24.04
     steps:
@@ -146,6 +179,8 @@ jobs:
           retention-days: 14
 
   fuzz:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
     name: Parser and geometry fuzzing
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -158,7 +193,7 @@ jobs:
         with:
           workspaces: fuzz
       - run: cargo install cargo-fuzz --version 0.13.1 --locked
-      - name: Run smoke on pushes and 10 million cases nightly or on demand
+      - name: Run smoke on pushes and 10 million cases on full runs
         env:
           RUNS: ${{ github.event_name == 'push' && '2500' || '2000000' }}
         run: cargo xtask fuzz --jobs 2 --runs "$RUNS"
