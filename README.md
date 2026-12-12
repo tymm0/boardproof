@@ -74,6 +74,7 @@ The built-in 4-layer JLCPCB profile covers rigid FR-4, 1 oz outer copper, green 
 - [KiCad 9/10 IPC Plugin Guide](plugins/kicad-native/README.md)
 - [KiCad PCM Packaging & Official Submission Guide](guides/kicad-pcm-submission.md)
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md) · [Security Policy](SECURITY.md)
 
 ## License
 

@@ -1,0 +1,48 @@
+name: Rule accuracy
+description: Report a false positive, missed finding, or incorrect measurement.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. A written example is enough. Keep private designs and generated reports off the issue.
+        [Report vulnerabilities privately](https://github.com/tymm0/boardproof/security/advisories/new).
+  - type: input
+    id: rule
+    attributes:
+      label: Rule ID or check name
+      placeholder: EE-005
+    validations:
+      required: true
+  - type: dropdown
+    id: discrepancy
+    attributes:
+      label: What went wrong?
+      options:
+        - False positive
+        - Missed finding
+        - Incorrect measurement or location
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: BoardProof and KiCad versions
+      description: Include the commit if you built BoardProof from source.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Minimal design and settings
+      description: Describe the relevant connections or geometry. Include any fab profile, zone fill state, or configuration that affects the check.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Actual and expected finding
+      description: Explain what BoardProof reported or missed and why. A calculation or link to a public specification can help.
+    validations:
+      required: true

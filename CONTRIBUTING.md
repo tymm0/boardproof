@@ -2,6 +2,10 @@
 
 Thank you for your interest in contributing to BoardProof! BoardProof is a local-first, deterministic KiCad 8/9/10 verification suite written in Rust under the **Apache License 2.0**.
 
+Please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Use [Discussions](https://github.com/tymm0/boardproof/discussions) for questions and the [issue forms](https://github.com/tymm0/boardproof/issues/new/choose) for bugs, incorrect findings, and feature requests. Use synthetic examples and review logs and reports for private design details before sharing them.
+
+For suspected vulnerabilities, follow the [security policy](SECURITY.md) and report privately.
+
 ## Core Engineering Principles
 
 1. **Exact Integer Geometry (`CoordNm = i64`):** All physical coordinates, widths, drills, and clearances are represented in integer nanometers (`1 mm = 1_000_000 nm`). Never parse coordinates through `f32` or rely on floating-point polygon booleans.

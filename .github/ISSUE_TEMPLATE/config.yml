@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/tymm0/boardproof/security/advisories/new
+    about: Send sensitive security reports directly to the maintainers.
+  - name: Ask a question
+    url: https://github.com/tymm0/boardproof/discussions
+    about: Get help with installation, configuration, or interpreting a finding.

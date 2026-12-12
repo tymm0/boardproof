@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest a verification rule, workflow improvement, or integration.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Use synthetic examples and omit confidential design details.
+        [Report vulnerabilities privately](https://github.com/tymm0/boardproof/security/advisories/new).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe your workflow and any workaround you use today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How should BoardProof help?
+      description: For a new rule, give an example that should trigger a finding and one that should pass.
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: Supporting references
+      description: Link to relevant public sources, such as datasheets or fabricator guidelines.

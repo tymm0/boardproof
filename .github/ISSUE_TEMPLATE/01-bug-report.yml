@@ -1,0 +1,45 @@
+name: Bug report
+description: Report a crash, unexpected behavior, or a documentation error.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Remove secrets, private paths, and proprietary design data from examples and logs.
+        [Report vulnerabilities privately](https://github.com/tymm0/boardproof/security/advisories/new).
+        For a false positive or missed finding, use the **Rule accuracy** form.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected area
+      options:
+        - CLI or project loading
+        - KiCad plugin
+        - Reports or HTML viewer
+        - GitHub Action
+        - Installation or packaging
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Versions and environment
+      description: Include the BoardProof version or commit, OS, and KiCad version if relevant. For documentation, link the page.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Give the smallest sequence of steps, including the command or settings you used.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What happened and what did you expect?
+      description: Include the exact error message or exit code if available.
+    validations:
+      required: true
