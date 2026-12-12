@@ -20,6 +20,10 @@ An Apache-2.0, local-first KiCad 9 and KiCad 10 PCB Editor plugin (`org.boardpro
 | **KiCad 8** | Use the standalone `boardproof check --html-out report.html` CLI and offline HTML/SVG viewer (KiCad 8 has no IPC API). |
 | **KiCad Schematic Editor (9 / 10)** | Schematic and cross-domain EE checks execute automatically when launched from the PCB Editor or CLI. |
 
+## Installation
+
+Use [KiCad PCM](../../guides/installation.md) once listed. The public listing and Homebrew tap are pending. For local testing, use PCM’s **Install from File** with a validated ZIP. Enable the KiCad API and launch **Run BoardProof Check** in PCB Editor.
+
 ## Binary Discovery & Air-Gapped Setup
 
 The plugin never downloads binaries silently in the background. It locates the Apache-2.0 `boardproof` CLI in deterministic priority order:
@@ -27,8 +31,11 @@ The plugin never downloads binaries silently in the background. It locates the A
 1. `BOARDPROOF_BIN` environment variable.
 2. Explicit path saved in `${KICAD_CONFIG_HOME}/boardproof/settings.json`.
 3. Managed cached binary in `${KICAD_CACHE_HOME}/boardproof/bin/boardproof[.exe]` (SHA-256 re-verified on every run).
-4. System `PATH` (`boardproof` installed via Cargo, Homebrew, Winget, or package manager).
-5. If discovery finds nothing, use **Browse** to select a local executable. From a source checkout, run `cargo build --locked --release --bin boardproof` in the repository root and select `target/release/boardproof` (`boardproof.exe` on Windows).
+4. System `PATH`.
+5. On macOS, `/opt/homebrew/bin/boardproof` and `/usr/local/bin/boardproof`, native prefix first.
+6. If automatic discovery finds no compatible executable, use **Browse** to select a local executable. From a source checkout, run `cargo build --locked --release --bin boardproof` in the repository root and select `target/release/boardproof` (`boardproof.exe` on Windows).
+
+Automatic discovery skips broken or incompatible PATH and Homebrew installations. Explicit overrides take priority. A failed managed checksum stops discovery.
 
 Downloads stay disabled until the packaged `release_manifest.json` supplies both the archive and executable SHA-256 digests for the platform. A download requires explicit consent. BoardProof verifies both digests before installation and checks the managed executable against the packaged digest before each launch.
 
@@ -42,7 +49,11 @@ For a direct launch from the plugin directory with KiCad running, use `python bo
 
 ### Offline Python Dependency Setup
 
-KiCad PCM automatically creates an isolated Python virtual environment and installs `requirements.txt` (`kicad-python`). For air-gapped environments, pre-install the matching `kicad-python` wheel into KiCad's plugin virtual environment using `pip install --no-index --find-links <wheelhouse> -r requirements.txt`.
+KiCad installs `requirements.txt` in an isolated environment. For offline setup, supply wheels for both pinned packages (`kicad-python` and `certifi`) and their dependencies. Run `pip install --no-index --find-links <wheelhouse> -r requirements.txt` in that environment.
+
+KiCad’s bundled macOS Python can lack the trusted roots needed to reach GitHub. For CLI downloads the plugin adds [certifi 2026.11.20](https://pypi.org/project/certifi/2026.11.20/) to the default trusted roots for this request only. It checks the certificate chain and hostname and refuses non-HTTPS redirects. No trust settings are changed globally.
+
+Certifi is an unmodified, separately installed [MPL-2.0 dependency](https://github.com/certifi/python-certifi/blob/master/LICENSE). The PCM ZIP contains a version pin. KiCad installs the CA bundle separately. If redistributing offline wheels, retain the license and notices and make the [matching source distribution](https://pypi.org/project/certifi/2026.11.20/#files) available to recipients.
 
 ## Running Tests
 

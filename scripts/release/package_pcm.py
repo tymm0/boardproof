@@ -10,7 +10,7 @@ Content Manager (PCM) archive following the KiCad 9/10 IPC plugin layout:
     │   └── icon.png                 (64x64 PCM store icon)
     └── plugins/
         ├── plugin.json              (KiCad IPC API v1 manifest)
-        ├── requirements.txt         (pinned kicad-python dependency)
+        ├── requirements.txt         (pinned kicad-python and certifi dependencies)
         ├── release_manifest.json    (pinned CLI binary SHA-256 hashes)
         ├── LICENSE                  (Apache-2.0)
         ├── NOTICE
@@ -224,6 +224,8 @@ def validate_pcm_zip(
 
     with zipfile.ZipFile(zip_path, "r") as zf:
         names = set(zf.namelist())
+        if len(names) != len(zf.infolist()):
+            raise ValueError("Duplicate PCM archive entries")
         for name in names:
             if name.startswith("/") or ".." in Path(name).parts:
                 raise ValueError(f"Unsafe archive entry path: {name!r}")
@@ -291,6 +293,26 @@ def validate_pcm_zip(
                 if token.lower() in lowered:
                     raise ValueError(f"Forbidden token {token!r} found inside PCM entry {name!r}")
 
+        # Bind the external catalog entry to this exact package even without jsonschema.
+        sub_meta = None
+        if submission_metadata_path is not None:
+            sub_meta = json.loads(submission_metadata_path.read_text(encoding="utf-8"))
+            manifest = json.loads(zf.read("plugins/release_manifest.json"))
+            repo = manifest.get("default_repository", "tymm0/boardproof")
+            version = _normalize_version(versions[0]["version"])
+            filename = f"{meta['identifier']}-{version}.zip"
+            if zip_path.name != filename:
+                raise ValueError(f"Expected PCM archive named {filename}")
+            expected = copy.deepcopy(meta)
+            expected["versions"][0].update(
+                download_sha256=sha256_file(zip_path),
+                download_size=zip_path.stat().st_size,
+                install_size=sum(info.file_size for info in zf.infolist()),
+                download_url=f"https://github.com/{repo}/releases/download/v{version}/{filename}",
+            )
+            if sub_meta != expected:
+                raise ValueError("PCM submission metadata does not match the packaged release")
+
     official_schemas_checked: list[str] = []
     try:
         import jsonschema  # type: ignore
@@ -302,8 +324,7 @@ def validate_pcm_zip(
             ("pcm.v1", meta),
             ("pcm.v2", meta),
         ]
-        if submission_metadata_path is not None and submission_metadata_path.is_file():
-            sub_meta = json.loads(submission_metadata_path.read_text(encoding="utf-8"))
+        if sub_meta is not None:
             checks.extend([("pcm.v1", sub_meta), ("pcm.v2", sub_meta)])
         for schema_name, instance in checks:
             schema = json.loads(

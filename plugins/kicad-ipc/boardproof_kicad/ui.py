@@ -665,10 +665,7 @@ def default_process_for(manufacturer: str) -> str:
 def _run_wx_results_window(controller: ResultsController) -> None:
     import wx  # type: ignore[import-not-found]
 
-    app = wx.GetApp()
-    owns_app = app is None
-    if app is None:
-        app = wx.App(False)
+    app = wx.GetApp() or wx.App(False)
 
     frame = wx.Frame(None, title="BoardProof Verification Results", size=(1020, 700))
     panel = wx.Panel(frame)
@@ -904,7 +901,8 @@ def _run_wx_results_window(controller: ResultsController) -> None:
     refresh_table()
     frame.Centre()
     frame.Show()
-    if owns_app:
+    # A previous modal dialog can leave an App without a running event loop.
+    if not wx.App.IsMainLoopRunning():
         app.MainLoop()
 
 

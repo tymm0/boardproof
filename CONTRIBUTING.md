@@ -62,20 +62,24 @@ Every rule change should include:
 
 ## Release Process & Code Signing
 
-The release workflow builds six targets. To rehearse it, use a manual dispatch with `publish_release=false` or push a branch under `codex/release-dry-run/`. Branch rehearsals derive the version from Cargo, skip signing and retain only workflow artifacts. Manual rehearsals can opt into signing.
+The release workflow builds six targets. To rehearse it, use a manual dispatch with `publish_release=false` or push a branch under `codex/release-dry-run/`. Branch rehearsals derive the version from Cargo. Manual rehearsals require a matching Cargo version and numeric PCM base version. All rehearsals use the same packaging checks as publication and retain only workflow artifacts. Use standard public GitHub-hosted runners within free allowances.
 
 Publication requires a matching existing version tag and commit, either on a tag push or by selecting that tag for manual publication. Prereleases distribute the CLI only. Stable releases also include the KiCad PCM package.
 
 1. **Version alignment:** Ensure `Cargo.toml` (`[workspace.package].version`), `plugins/kicad-ipc/metadata.json` (`versions[0].version`), and `CHANGELOG.md` match the target release version.
-2. **Code signing secrets** are mandatory for publication and signed rehearsals.
-   - **macOS Developer ID + Notarization:** `MACOS_CERTIFICATE_P12` (base64), `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`.
-   - **Windows Azure Trusted Signing:** `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `WINDOWS_TRUSTED_SIGNING_ENDPOINT`, `WINDOWS_TRUSTED_SIGNING_ACCOUNT`, `WINDOWS_TRUSTED_SIGNING_PROFILE`.
-3. **Checksums & SLSA provenance:** Archives are packaged **after** signing/notarization via `scripts/release/package_binary.py`, verified for `< 12 MiB` stripped binary size and Linux x86_64 bit-for-bit rebuild reproducibility, summed into `SHA256SUMS.txt`, and attested via `actions/attest-build-provenance`.
+2. Both native macOS builds use `codesign --force --sign - --timestamp=none` on a copy of the final executable. Require the correct architecture, strict verification and an ad hoc signature before packaging. This conveys no Apple publisher trust. Windows builds are unsigned. No signing credentials are needed.
+3. Enforce the 12 MiB limit, reproduce the Linux x86-64 build, verify the executable inside each final archive against its pin, and check the PCM submission metadata against the ZIP and official schemas. On Apple Silicon and Intel verify the packaged CLI and run stable builds through the runner-local tap, staged PCM, KiCad 9.0.9 and 10.0.8, verified TLS, consent, IPC and read-only checks. All four jobs must pass before publication. Only the guarded publication job may attest and publish.
 4. **Syncing Action & Plugin Pins:** After a release publishes `boardproof-<tag>-manifest.json`, pin the verified archive and binary hashes into `action/release-manifest.json` and `plugins/kicad-ipc/release_manifest.json`:
    ```bash
    python3 scripts/release/assemble_manifest.py sync --from-manifest boardproof-v1.0.0-manifest.json
    ```
 5. **KiCad PCM submission:** Follow [guides/kicad-pcm-submission.md](./guides/kicad-pcm-submission.md) using the release's `org.boardproof.kicad-ipc-<version>.zip` and `pcm-submission-metadata.json`.
+
+6. Once authorized, use the verified release manifest to render `Formula/boardproof.rb` for the planned `tymm0/homebrew-boardproof` tap. Review both archive URLs and digests. The generator writes to stdout and never publishes.
+   ```bash
+   python3 scripts/release/homebrew.py boardproof-v1.0.0-manifest.json v1.0.0 > boardproof.rb
+   ```
+   Validate actual public PCM, Homebrew and release downloads separately on clean native hosts.
 
 ## Licensing
 

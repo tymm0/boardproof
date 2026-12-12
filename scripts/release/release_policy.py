@@ -35,22 +35,14 @@ def resolve(env, cargo_version: str, pcm_version: str) -> dict[str, str]:
         head = git("rev-parse", "HEAD")
         if head != env["GITHUB_SHA"] or head != git("rev-parse", "--verify", f"{ref}^{{commit}}"):
             raise ValueError("Tag, workflow SHA and checkout must identify the same commit")
-        if cargo_version != tag[1:] or pcm_version != match[1]:
-            raise ValueError("Tag must match the Cargo version and PCM base version")
+    if cargo_version != tag[1:] or pcm_version != match[1]:
+        raise ValueError("Tag must match the Cargo version and PCM base version")
 
-    sign = publish or (event == "workflow_dispatch" and env["INPUT_REQUIRE_SIGNING"] == "true")
     return {
         "tag": tag,
         "pcm_version": "" if match[2] else match[1],
         "should_publish": str(publish).lower(),
-        "require_signing": str(sign).lower(),
     }
-
-
-def check_notarization(result: dict) -> None:
-    print(f"Apple submission {result.get('id')}: {result.get('status')}", flush=True)
-    if not result.get("id") or result.get("status") != "Accepted":
-        raise ValueError("Apple notarization was not accepted")
 
 
 def release_notes(tag: str, pcm_version: str, repository: str) -> str:
@@ -66,6 +58,12 @@ Local KiCad 8, 9 and 10 PCB and schematic verification.
 
 - **CLI binaries (6 targets, stripped `< 12 MiB`)** for x86_64 and ARM64 on Linux (static musl), macOS and Windows.
 {pcm}- **Checksums and pinned manifest** — `SHA256SUMS.txt` and `boardproof-{tag}-manifest.json`
+
+For KiCad 9/10 prefer the stable PCM plugin. Approve the verified CLI download
+or point it at an existing CLI. See the [installation guide](https://github.com/{repository}/blob/{tag}/guides/installation.md)
+for Homebrew availability. Windows binaries are unsigned. macOS binaries carry
+ad hoc signatures only. Apple has not authenticated the publisher or notarized
+these binaries. Gatekeeper may block downloaded files. Keep its protections enabled.
 
 ### Verify a download (Linux x86_64 example)
 
@@ -87,10 +85,6 @@ def main() -> None:
     if sys.argv[1:] == ["notes"]:
         print(release_notes(os.environ["TAG"], os.environ["PCM_VER"], os.environ["GITHUB_REPOSITORY"]))
         return
-    if sys.argv[1:] == ["notarization"]:
-        check_notarization(json.load(sys.stdin))
-        return
-
     import tomllib
 
     cargo = tomllib.loads(Path("Cargo.toml").read_text(encoding="utf-8"))

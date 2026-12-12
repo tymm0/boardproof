@@ -622,22 +622,31 @@ class KicadIpcBridge:
                 ),
             )
 
-        clear_sel = getattr(self._board, "clear_selection", None)
-        if callable(clear_sel):
-            clear_sel()
-
-        add_sel = getattr(self._board, "add_to_selection", None)
-        if callable(add_sel):
-            add_sel(matched)
+        expected = {extract_item_uuid(item) for item in matched}
+        if "" in expected:
+            return HighlightResult("error", 0, lookup_mode, "Matched PCB item has no UUID.")
+        try:
+            self._board.clear_selection()
+            self._board.add_to_selection(matched)
+            selected = {extract_item_uuid(item) for item in self._board.get_selection()}
+        except Exception as exc:
+            raise KicadIpcError(f"Could not confirm KiCad selection: {exc}") from exc
+        count = len(selected & expected)
+        if selected != expected:
+            return HighlightResult(
+                "error", count, lookup_mode,
+                f"KiCad selection differs from {diagnostic.rule_id} targets "
+                f"({count} of {len(expected)} confirmed).",
+            )
 
         centered = self._try_center_viewport(diagnostic.location.x_mm, diagnostic.location.y_mm)
         return HighlightResult(
             status="selected",
-            selected_count=len(matched),
+            selected_count=count,
             lookup_mode=lookup_mode,
             viewport_centered=centered,
             message=(
-                f"Selected {len(matched)} item(s) for {diagnostic.rule_id} "
+                f"Selected {count} item(s) for {diagnostic.rule_id} "
                 f"({lookup_mode.replace('_', ' ')})."
             ),
         )

@@ -1,2 +1,4 @@
 # Pinned official KiCad IPC API client library (supports KiCad 9 and KiCad 10+).
 kicad-python==0.7.1
+# Mozilla CA roots for macOS KiCad Python (MPL-2.0).
+certifi==2026.11.20

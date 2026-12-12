@@ -9,6 +9,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPTS_DIR.parents[1]
@@ -64,7 +65,6 @@ class ReleasePackagingTests(unittest.TestCase):
                 repo_root=REPO_ROOT,
                 out_dir=tmp / "out_a",
                 source_date_epoch=1_750_000_000,
-                signed=True,
             )
             meta_win_b = package_binary.package_release_binary(
                 tag="v1.0.0",
@@ -73,7 +73,6 @@ class ReleasePackagingTests(unittest.TestCase):
                 repo_root=REPO_ROOT,
                 out_dir=tmp / "out_b",
                 source_date_epoch=1_750_000_000,
-                signed=True,
             )
             self.assertEqual(meta_win_a["archive_sha256"], meta_win_b["archive_sha256"])
             zip_path = tmp / "out_a" / str(meta_win_a["archive"])
@@ -97,7 +96,8 @@ class ReleasePackagingTests(unittest.TestCase):
                     max_binary_bytes=1024,
                 )
 
-    def test_manifest_assembly_and_consumer_sync_roundtrip(self) -> None:
+    @patch.object(package_binary, "_sign_macos")
+    def test_manifest_assembly_and_consumer_sync_roundtrip(self, _sign) -> None:
         with tempfile.TemporaryDirectory() as tmp_str:
             tmp = Path(tmp_str)
             meta_paths: list[Path] = []
@@ -125,6 +125,7 @@ class ReleasePackagingTests(unittest.TestCase):
             sums_text, manifest = assemble_manifest.build_release_artifacts(
                 tag="v1.0.0",
                 meta_files=meta_paths,
+                archives_dir=tmp / "dist",
                 extra_checksum_files=[pcm_zip],
                 sums_out=sums_out,
                 manifest_out=manifest_out,
@@ -134,6 +135,29 @@ class ReleasePackagingTests(unittest.TestCase):
             self.assertEqual(len(manifest["releases"]["v1.0.0"]), 6)
             self.assertEqual(len([ln for ln in sums_text.splitlines() if ln.strip()]), 7)
             self.assertIn("org.boardproof.kicad-ipc-1.0.0.zip", sums_text)
+
+            invalid = tmp / "invalid-manifest.json"
+            for change in ("missing", "extra"):
+                malformed = json.loads(manifest_out.read_text(encoding="utf-8"))
+                targets = malformed["releases"]["v1.0.0"]
+                if change == "missing":
+                    del targets["aarch64-apple-darwin"]
+                else:
+                    targets["unsupported"] = targets["x86_64-apple-darwin"]
+                invalid.write_text(json.dumps(malformed), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    assemble_manifest.sync_consumer_manifest(invalid, tmp / "bad-pins.json")
+                self.assertFalse((tmp / "bad-pins.json").exists())
+
+            for path in meta_paths:
+                original = path.read_text()
+                wrong = dict(json.loads(original), binary_sha256="0" * 64)
+                path.write_text(json.dumps(wrong))
+                with self.subTest(target=path.stem), self.assertRaisesRegex(ValueError, "Executable pin"):
+                    assemble_manifest.build_release_artifacts(
+                        tag="v1.0.0", meta_files=meta_paths, archives_dir=tmp / "dist"
+                    )
+                path.write_text(original)
 
             # Sync into fresh consumer manifests and verify schema compatibility with plugin cli_bridge.
             action_manifest = tmp / "action-manifest.json"
@@ -237,6 +261,59 @@ class ReleasePackagingTests(unittest.TestCase):
             with zipfile.ZipFile(zip_a, "r") as zf:
                 inner_meta = json.loads(zf.read("metadata.json").decode("utf-8"))
             self.assertNotIn("download_sha256", inner_meta["versions"][0])
+
+    def test_submission_metadata_is_bound_to_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "org.boardproof.kicad-ipc-1.0.0.zip"
+            submission = Path(tmp) / "pcm-submission-metadata.json"
+            package_pcm.package_pcm_zip(repo_root=REPO_ROOT, version="1.0.0", out_zip=archive)
+            with self.assertRaises(FileNotFoundError):
+                package_pcm.validate_pcm_zip(archive, submission_metadata_path=submission)
+            package_pcm.package_pcm_zip(repo_root=REPO_ROOT, version="1.0.0", out_zip=archive,
+                                        submission_metadata_out=submission)
+            original = submission.read_text()
+            for key, bad in (("identifier", "another.plugin"), ("version", "1.0.1"),
+                             ("download_size", 10), ("install_size", 10),
+                             ("download_sha256", "0" * 64),
+                             ("download_url", "https://example.invalid/other.zip")):
+                data = json.loads(original)
+                target = data if key == "identifier" else data["versions"][0]
+                target[key] = bad
+                submission.write_text(json.dumps(data))
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, "submission metadata"):
+                    package_pcm.validate_pcm_zip(archive, submission_metadata_path=submission)
+
+    def test_release_archives_reject_missing_duplicate_or_extra_members(self):
+        import io
+        import warnings
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tag = "v1.0.0"
+            for triple in ("x86_64-pc-windows-msvc", "x86_64-unknown-linux-musl"):
+                target = package_binary.TARGETS[triple]
+                archive = Path(tmp) / target.archive_name(tag)
+                for binaries in ([], [target.exe, target.exe], [target.exe, "other"]):
+                    paths = [f"boardproof-{tag}-{triple}/{name}"
+                             for name in (*package_binary.RELEASE_DOCS, *binaries)]
+                    if target.ext == "zip":
+                        with zipfile.ZipFile(archive, "w") as zf, warnings.catch_warnings():
+                            warnings.filterwarnings("ignore", message="Duplicate name")
+                            for path in paths:
+                                info = zipfile.ZipInfo(path)
+                                info.external_attr = 0o100755 << 16
+                                zf.writestr(info, b"x")
+                    else:
+                        with tarfile.open(archive, "w:gz") as tf:
+                            directory = tarfile.TarInfo(f"boardproof-{tag}-{triple}")
+                            directory.type = tarfile.DIRTYPE
+                            tf.addfile(directory)
+                            for path in paths:
+                                member = tarfile.TarInfo(path)
+                                member.mode, member.size = 0o755, 1
+                                tf.addfile(member, io.BytesIO(b"x"))
+                    pins = dict(sha256=package_binary.sha256_file(archive), binary_sha256="0" * 64)
+                    with self.subTest(triple=triple, binaries=binaries), self.assertRaisesRegex(ValueError, "members"):
+                        package_binary.verified_executable(archive, tag, triple, pins)
 
     def test_public_hygiene_passes_on_repo_and_rejects_leaks(self) -> None:
         errors = check_public_hygiene.check_hygiene(REPO_ROOT)

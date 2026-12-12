@@ -9,6 +9,7 @@ import os
 import platform
 import re
 import shutil
+import ssl
 import stat
 import subprocess
 import tarfile
@@ -367,7 +368,7 @@ class DiscoveredBinary:
     """Resolved local `boardproof` CLI executable and its provenance."""
 
     path: Path
-    source: str  # "env" | "settings" | "managed_cache" | "path"
+    source: str  # "env" | "settings" | "managed_cache" | "path" | "homebrew"
     version_text: str = ""
     version_tuple: tuple[int, int, int] | None = None
 
@@ -464,6 +465,14 @@ def verify_managed_binary(path: Path, env: Mapping[str, str] | None = None) -> N
         verify_file_sha256(path, release.binary_sha256)
 
 
+def _homebrew_candidates() -> tuple[Path, ...]:
+    if platform.system() != "Darwin":
+        return ()
+    arm = Path("/opt/homebrew/bin/boardproof")
+    intel = Path("/usr/local/bin/boardproof")
+    return (arm, intel) if platform.machine().lower() in ("arm64", "aarch64") else (intel, arm)
+
+
 def discover_binary(
     *,
     env: Mapping[str, str] | None = None,
@@ -480,6 +489,7 @@ def discover_binary(
       3. Managed cached binary in `${KICAD_CACHE_HOME}/boardproof/bin/boardproof[.exe]`
          (verified against the packaged manifest before the version probe).
       4. System `PATH` lookup (`shutil.which("boardproof")`).
+      5. macOS Homebrew prefixes, native architecture first.
 
     Never triggers any network access.
     """
@@ -512,16 +522,52 @@ def discover_binary(
         if is_compatible_version(v_tuple, expected_managed_minor):
             return DiscoveredBinary(managed.resolve(), "managed_cache", v_text, v_tuple)
 
-    # 4. System PATH lookup
+    # Finder may omit Homebrew from PATH. Skip stale automatic discoveries,
+    # but never treat a managed checksum failure as a recoverable probe error.
     found = which_fn("boardproof")
-    if found:
-        candidate = Path(found)
-        if candidate.is_file():
-            verify_managed_binary(candidate, e)
+    candidates = [(Path(found), "path")] if found else []
+    candidates.extend((path, "homebrew") for path in _homebrew_candidates()
+                      if os.access(path, os.X_OK))
+    seen: set[Path] = set()
+    for candidate, source in candidates:
+        if not candidate.is_file() or candidate.resolve() in seen:
+            continue
+        seen.add(candidate.resolve())
+        verify_managed_binary(candidate, e)
+        try:
             v_text, v_tuple = probe(candidate)
-            return DiscoveredBinary(candidate.resolve(), "path", v_text, v_tuple)
+        except BoardProofCliError:
+            continue
+        if is_compatible_version(v_tuple):
+            return DiscoveredBinary(candidate.resolve(), source, v_text, v_tuple)
 
     return None
+
+
+class _HttpsOnlyRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.lower().startswith("https://"):
+            raise BoardProofCliError("Refusing a redirect to a non-HTTPS download.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _download_context() -> ssl.SSLContext:
+    """Keep system trust and add Mozilla roots for KiCad's bundled macOS Python."""
+    try:
+        context = ssl.create_default_context()
+        if platform.system() == "Darwin":
+            import certifi
+
+            context.load_verify_locations(cafile=certifi.where())
+        return context
+    except (ImportError, OSError) as exc:
+        raise BoardProofCliError(f"Cannot load HTTPS trust roots: {exc}") from exc
+
+
+def _download_opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=_download_context()), _HttpsOnlyRedirects()
+    )
 
 
 def _default_fetch_bytes(url: str, timeout: float = 60.0) -> bytes:
@@ -532,7 +578,7 @@ def _default_fetch_bytes(url: str, timeout: float = 60.0) -> bytes:
         headers={"User-Agent": "boardproof-kicad-ipc-plugin/1.0"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _download_opener().open(req, timeout=timeout) as resp:
             return resp.read()
     except urllib.error.URLError as exc:
         raise BoardProofCliError(f"Failed to download {url}: {exc}") from exc

@@ -20,7 +20,6 @@ class ReleasePolicyTests(unittest.TestCase):
         self.env = dict(
             GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/tags/v1.0.0",
             GITHUB_SHA="abc", INPUT_VERSION="v1.0.0", INPUT_PUBLISH="true",
-            INPUT_REQUIRE_SIGNING="false",
         )
 
     def test_publication_rejects_mismatched_ref_commit_and_versions(self):
@@ -37,10 +36,17 @@ class ReleasePolicyTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "Cargo version"):
                         policy.resolve(env, cargo, pcm)
                 plan = policy.resolve(env, "1.0.0", "1.0.0")
-                self.assertEqual(plan["require_signing"], "true")
                 self.assertEqual(plan["should_publish"], "true")
         self.assertIn("gh release create", WORKFLOW)
         self.assertIn("--verify-tag", WORKFLOW)
+
+    def test_rehearsals_require_cargo_and_pcm_alignment(self):
+        manual = dict(self.env, INPUT_PUBLISH="false", GITHUB_REF="refs/heads/main")
+        branch = dict(manual, GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/codex/release-dry-run/test")
+        for env, pcm in ((dict(manual, INPUT_VERSION="v1.2.3"), "1.0.0"),
+                         (manual, "1.2.3"), (branch, "1.2.3")):
+            with self.assertRaisesRegex(ValueError, "Cargo version"):
+                policy.resolve(env, "1.0.0", pcm)
 
     def test_dry_runs_cannot_reach_write_permissions_or_attestations(self):
         manual = dict(self.env, INPUT_PUBLISH="false", GITHUB_REF="refs/heads/main")
@@ -48,51 +54,52 @@ class ReleasePolicyTests(unittest.TestCase):
         for env in (manual, branch):
             plan = policy.resolve(env, "1.0.0", "1.0.0")
             self.assertEqual(plan["should_publish"], "false")
-            self.assertEqual(plan["require_signing"], "false")
         build, publish = WORKFLOW.split("\n  publish:\n")
         for op in (": write", "actions/attest-build-provenance", "gh release create"):
             self.assertNotIn(op, build)
             self.assertIn(op, publish)
         condition = publish.split("    steps:")[0]
-        for guard in ("github.ref_type == 'tag'", "should_publish == 'true'", "require_signing == 'true'"):
+        for guard in ("github.ref_type == 'tag'", "should_publish == 'true'", "needs: [preflight, assemble, macos-validation]"):
             self.assertIn(guard, condition)
 
-    def test_unsigned_macos_packaging_has_nonempty_arguments_under_nounset(self):
-        step = WORKFLOW.split("      - name: Package final release archive")[1].split("      - name:")[0]
-        # Bash 3 on macOS fails on an empty array expansion with set -u.
-        self.assertNotIn("FLAGS=()", step)
-        self.assertIn('FLAGS=(--source-date-epoch "${SOURCE_DATE_EPOCH}")', step)
-        self.assertIn('"${FLAGS[@]}"', step)
+    def test_native_matrix_gates_publication_without_credentials(self):
+        for label in ("macos-15-intel", "macos-15"):
+            self.assertIn(f"os: {label}\n", WORKFLOW)
+        self.assertIn("host: [macos-15, macos-15-intel]", WORKFLOW)
+        self.assertIn("kicad: ['9.0.9', '10.0.8']", WORKFLOW)
+        for name in ("require_signing", "notarytool", "trusted-signing-action", "MACOS_CERTIFICATE"):
+            self.assertNotIn(name, WORKFLOW)
+        self.assertIn("macos/smoke.py install", WORKFLOW)
+        self.assertIn("ad hoc", policy.release_notes("v1.0.0", "1.0.0", "owner/repo"))
 
-    def test_apple_acceptance_is_required(self):
-        for result in ({"status": "Invalid", "id": "a"}, {"id": "b"}, {"status": "Accepted"}):
-            with self.assertRaises(ValueError):
-                policy.check_notarization(result)
-        policy.check_notarization({"status": "Accepted", "id": "c"})
-        self.assertIn("--wait --output-format json | python3 scripts/release/release_policy.py notarization", WORKFLOW)
-
-    def test_final_bundle_rejects_unsigned_or_unnotarized_metadata(self):
+    def test_final_bundle_rejects_incorrect_targets_and_signature_metadata(self):
         with tempfile.TemporaryDirectory() as tmp:
             files = []
             for triple in assemble_manifest.CANONICAL_TARGETS:
                 path = Path(tmp) / f"{triple}.json"
                 files.append(path)
+                ext = "zip" if "windows" in triple else "tar.gz"
                 path.write_text(json.dumps(dict(
-                    version="v1.0.0", target=triple, archive=f"{triple}.zip",
-                    archive_sha256="a"*64, binary_sha256="b"*64, signed=True, notarized=True,
+                    version="v1.0.0", target=triple, archive=f"boardproof-v1.0.0-{triple}.{ext}",
+                    archive_sha256="a"*64, binary_sha256="b"*64,
+                    signature="adhoc" if "darwin" in triple else "none",
                 )))
-            assemble_manifest.build_release_artifacts(tag="v1.0.0", meta_files=files, require_signing=True)
+
+            def build(paths):
+                return assemble_manifest.build_release_artifacts(tag="v1.0.0", meta_files=paths, archives_dir=Path(tmp))
+
+            with patch.object(assemble_manifest, "verified_executable"):
+                build(files)
+            for invalid in (files[:-1], files + [files[0]]):
+                with self.assertRaises(ValueError):
+                    build(invalid)
             for path in files:
-                for flag in ("signed", "notarized"):
-                    if "linux" in path.name or ("windows" in path.name and flag == "notarized"):
-                        continue
-                    original = path.read_text()
-                    path.write_text(json.dumps({**json.loads(original), flag: False}))
+                original = path.read_text()
+                for field in ("signature", "target", "archive"):
+                    path.write_text(json.dumps({**json.loads(original), field: "invalid"}))
                     with self.assertRaises(ValueError):
-                        assemble_manifest.build_release_artifacts(tag="v1.0.0", meta_files=files, require_signing=True)
-                    path.write_text(original)
-        self.assertIn("--require-signing", WORKFLOW)
-        self.assertIn("Get-AuthenticodeSignature", WORKFLOW)
+                        build(files)
+                path.write_text(original)
 
     def test_prerelease_excludes_pcm_and_notes_render_literal_markdown(self):
         tag = "v1.0.0-rc.1"

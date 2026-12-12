@@ -270,7 +270,8 @@ def test_discover_binary_priority_order_and_zero_network(
     )
     assert found is not None and found.source == "path" and found.path == path_bin.resolve()
 
-    # 5. Returns None when nothing is installed locally
+    # Keep this independent of the test host installation.
+    monkeypatch.setattr("boardproof_kicad.cli_bridge._homebrew_candidates", lambda: ())
     found = discover_binary(
         env=base_env,
         settings=PluginSettings(),

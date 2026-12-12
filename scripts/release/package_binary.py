@@ -17,8 +17,12 @@ import io
 import json
 import os
 import re
+import shutil
+import stat
+import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import zipfile
 from dataclasses import dataclass
@@ -146,6 +150,63 @@ def _create_deterministic_zip(
             zf.writestr(info, src_path.read_bytes())
 
 
+RELEASE_DOCS = ("LICENSE", "NOTICE", "README.md")
+
+
+def verified_executable(archive: Path, tag: str, triple: str, pins: dict[str, str]) -> bytes:
+    """Independently check the exact archive layout and hash the payload without executing it."""
+    target = TARGETS[triple]
+    if sha256_file(archive) != pins["sha256"]:
+        raise ValueError(f"Archive pin mismatch for {triple}")
+    root = f"boardproof-{tag}-{triple}"
+    executable = f"{root}/{target.exe}"
+    expected = sorted(f"{root}/{name}" for name in (*RELEASE_DOCS, target.exe))
+    if target.ext == "zip":
+        with zipfile.ZipFile(archive) as zf:
+            if sorted(zf.namelist()) != expected or any(
+                not stat.S_ISREG(info.external_attr >> 16) for info in zf.infolist()
+            ):
+                raise ValueError(f"Invalid ZIP members for {triple}")
+            payload = zf.read(executable)
+    else:
+        with tarfile.open(archive, "r:gz") as tf:
+            if (sorted(tf.getnames()) != [root, *expected]
+                    or not tf.getmember(root).isdir()
+                    or not all(tf.getmember(name).isfile() for name in expected)
+                    or not tf.getmember(executable).mode & 0o111):
+                raise ValueError(f"Invalid tar members for {triple}")
+            payload = tf.extractfile(executable).read()
+    if not payload or hashlib.sha256(payload).hexdigest() != pins["binary_sha256"]:
+        raise ValueError(f"Executable pin mismatch for {triple}")
+    return payload
+
+
+def verify_version(binary: Path, tag: str) -> None:
+    output = subprocess.check_output([binary, "--version"], text=True).strip()
+    if output.split()[:2] != ["boardproof", tag.removeprefix("v")]:
+        raise ValueError(f"Expected boardproof {tag}, got {output!r}")
+
+
+def verify_macos(binary: Path, triple: str) -> None:
+    arch = {"x86_64-apple-darwin": "x86_64", "aarch64-apple-darwin": "arm64"}[triple]
+    actual = subprocess.check_output(["lipo", "-archs", binary], text=True).strip()
+    if actual != arch:
+        raise ValueError(f"Expected {arch}, found {actual} in {binary}")
+    subprocess.run(["codesign", "--verify", "--strict", "--verbose=2", binary], check=True)
+    details = subprocess.check_output(
+        ["codesign", "--display", "--verbose=4", binary], stderr=subprocess.STDOUT, text=True
+    )
+    if "Signature=adhoc" not in details.splitlines():
+        raise ValueError(f"Expected an ad hoc signature on {binary}")
+
+
+def _sign_macos(binary: Path, triple: str) -> None:
+    subprocess.run(
+        ["codesign", "--force", "--sign", "-", "--timestamp=none", binary], check=True
+    )
+    verify_macos(binary, triple)
+
+
 def package_release_binary(
     *,
     tag: str,
@@ -156,8 +217,6 @@ def package_release_binary(
     meta_out: Path | None = None,
     max_binary_bytes: int = MAX_BINARY_BYTES_DEFAULT,
     source_date_epoch: int | None = None,
-    signed: bool = False,
-    notarized: bool = False,
 ) -> dict[str, object]:
     if not TAG_RE.fullmatch(tag):
         raise ValueError(f"Invalid release tag: {tag!r} (expected vX.Y.Z)")
@@ -170,6 +229,23 @@ def package_release_binary(
     if not binary_path.is_file():
         raise FileNotFoundError(f"Compiled binary not found: {binary_path}")
 
+    epoch = parse_source_date_epoch(source_date_epoch)
+    if target.triple.endswith("-apple-darwin"):
+        # Never mutate the input or compute pins from pre-signing bytes.
+        with tempfile.TemporaryDirectory() as tmp:
+            staged = Path(tmp) / target.exe
+            shutil.copyfile(binary_path, staged)
+            staged.chmod(0o755)
+            _sign_macos(staged, target.triple)
+            return _package(target, tag, staged, repo_root, out_dir, meta_out, max_binary_bytes, epoch)
+
+    return _package(target, tag, binary_path, repo_root, out_dir, meta_out, max_binary_bytes, epoch)
+
+
+def _package(
+    target: ReleaseTarget, tag: str, binary_path: Path, repo_root: Path,
+    out_dir: Path, meta_out: Path | None, max_binary_bytes: int, epoch: int,
+) -> dict[str, object]:
     binary_size = binary_path.stat().st_size
     if binary_size == 0:
         raise ValueError(f"Compiled binary is empty: {binary_path}")
@@ -179,15 +255,13 @@ def package_release_binary(
             f"exceeding the {max_binary_bytes:,}-byte limit."
         )
 
-    required_docs = ["LICENSE", "NOTICE", "README.md"]
     entries: list[tuple[str, Path, int]] = [(target.exe, binary_path, 0o755)]
-    for doc_name in required_docs:
+    for doc_name in RELEASE_DOCS:
         doc_path = repo_root / doc_name
         if not doc_path.is_file():
             raise FileNotFoundError(f"Required release file missing: {doc_path}")
         entries.append((doc_name, doc_path, 0o644))
 
-    epoch = parse_source_date_epoch(source_date_epoch)
     archive_name = target.archive_name(tag)
     root_dir_name = f"boardproof-{tag}-{target.triple}"
     archive_path = out_dir / archive_name
@@ -209,8 +283,7 @@ def package_release_binary(
         "binary": target.exe,
         "binary_sha256": sha256_file(binary_path),
         "binary_size": binary_size,
-        "signed": bool(signed),
-        "notarized": bool(notarized),
+        "signature": "adhoc" if target.triple.endswith("-apple-darwin") else "none",
         "source_date_epoch": epoch,
     }
 
@@ -261,8 +334,6 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Override SOURCE_DATE_EPOCH for reproducible archive timestamps",
     )
-    parser.add_argument("--signed", action="store_true", help="Record binary as code-signed")
-    parser.add_argument("--notarized", action="store_true", help="Record binary as notarized")
     args = parser.parse_args(argv)
 
     meta = package_release_binary(
@@ -274,8 +345,6 @@ def main(argv: list[str] | None = None) -> int:
         meta_out=args.meta_out,
         max_binary_bytes=args.max_binary_bytes,
         source_date_epoch=args.source_date_epoch,
-        signed=args.signed,
-        notarized=args.notarized,
     )
     print(
         f"Packaged {meta['archive']} ({meta['archive_size']:,} bytes; "

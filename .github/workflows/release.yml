@@ -17,11 +17,6 @@ on:
         required: false
         default: false
         type: boolean
-      require_code_signing:
-        description: "Sign and notarize a rehearsal (mandatory for publication)"
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -40,7 +35,6 @@ jobs:
       source_date_epoch: ${{ steps.meta.outputs.source_date_epoch }}
       git_sha: ${{ steps.meta.outputs.git_sha }}
       should_publish: ${{ steps.meta.outputs.should_publish }}
-      require_signing: ${{ steps.meta.outputs.require_signing }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -53,7 +47,6 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_PUBLISH: ${{ inputs.publish_release }}
-          INPUT_REQUIRE_SIGNING: ${{ inputs.require_code_signing }}
         run: python3 scripts/release/release_policy.py
 
       - name: Install pinned Rust toolchain
@@ -96,10 +89,10 @@ jobs:
             exe: boardproof
             can_run_native: true
           - target: x86_64-apple-darwin
-            os: macos-15
+            os: macos-15-intel
             platform: macos
             exe: boardproof
-            can_run_native: false
+            can_run_native: true
           - target: aarch64-apple-darwin
             os: macos-15
             platform: macos
@@ -153,118 +146,38 @@ jobs:
           fi
           cargo build --release --locked --target "${{ matrix.target }}" --bin boardproof
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Smoke-test native release binary
         if: matrix.can_run_native
         shell: bash
         run: |
           set -euo pipefail
           BIN="target/${{ matrix.target }}/release/${{ matrix.exe }}"
-          "${BIN}" --version
+          PYTHONPATH=scripts/release python - "${BIN}" "${{ needs.preflight.outputs.tag }}" <<'PY'
+          from pathlib import Path
+          import sys
+          from package_binary import verify_version
+          verify_version(Path(sys.argv[1]), sys.argv[2])
+          PY
           "${BIN}" list-rules --json > /dev/null
           "${BIN}" schema > /dev/null
-
-      - name: Sign and notarize macOS binary (Developer ID + notarytool)
-        id: macos_sign
-        if: matrix.platform == 'macos' && needs.preflight.outputs.require_signing == 'true'
-        shell: bash
-        env:
-          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          BIN="target/${{ matrix.target }}/release/${{ matrix.exe }}"
-          : "${MACOS_CERTIFICATE_P12:?}" "${MACOS_SIGNING_IDENTITY:?}" "${APPLE_ID:?}"
-          : "${APPLE_APP_SPECIFIC_PASSWORD:?}" "${APPLE_TEAM_ID:?}"
-
-          KEYCHAIN_PATH="${RUNNER_TEMP}/boardproof-signing.keychain-db"
-          KEYCHAIN_PASS="$(openssl rand -hex 32)"
-          CERT_PATH="${RUNNER_TEMP}/cert.p12"
-          echo "${MACOS_CERTIFICATE_P12}" | base64 --decode > "${CERT_PATH}"
-
-          security create-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
-          security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
-          security unlock-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
-          security import "${CERT_PATH}" -P "${MACOS_CERTIFICATE_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
-          security set-key-partition-list -S apple-tool:,apple: -k "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
-          security list-keychain -d user -s "${KEYCHAIN_PATH}"
-
-          codesign --force --options runtime --timestamp --sign "${MACOS_SIGNING_IDENTITY}" "${BIN}"
-          codesign --verify --strict --verbose=2 "${BIN}"
-          echo "signed=true" >> "${GITHUB_OUTPUT}"
-
-          NOTARY_ZIP="${RUNNER_TEMP}/notary-${{ matrix.target }}.zip"
-          ditto -c -k --keepParent "${BIN}" "${NOTARY_ZIP}"
-          xcrun notarytool submit "${NOTARY_ZIP}" \
-            --apple-id "${APPLE_ID}" \
-            --password "${APPLE_APP_SPECIFIC_PASSWORD}" \
-            --team-id "${APPLE_TEAM_ID}" \
-            --wait --output-format json | python3 scripts/release/release_policy.py notarization
-          echo "notarized=true" >> "${GITHUB_OUTPUT}"
-
-      - name: Clean up ephemeral macOS signing keychain
-        if: always() && matrix.platform == 'macos' && needs.preflight.outputs.require_signing == 'true'
-        shell: bash
-        run: |
-          security delete-keychain "${RUNNER_TEMP}/boardproof-signing.keychain-db" 2>/dev/null || true
-          rm -f "${RUNNER_TEMP}/cert.p12"
-
-      - name: Sign Windows binary with Azure Trusted Signing
-        if: matrix.platform == 'windows' && needs.preflight.outputs.require_signing == 'true'
-        uses: azure/trusted-signing-action@v0
-        with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
-          endpoint: ${{ secrets.WINDOWS_TRUSTED_SIGNING_ENDPOINT }}
-          trusted-signing-account-name: ${{ secrets.WINDOWS_TRUSTED_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ secrets.WINDOWS_TRUSTED_SIGNING_PROFILE }}
-          files-folder: target/${{ matrix.target }}/release
-          files-folder-filter: boardproof.exe
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
-
-      - name: Verify Windows Authenticode signature
-        id: win_verify
-        if: matrix.platform == 'windows' && needs.preflight.outputs.require_signing == 'true'
-        shell: pwsh
-        run: |
-          $signature = Get-AuthenticodeSignature -LiteralPath "target/${{ matrix.target }}/release/boardproof.exe"
-          if ($signature.Status -ne 'Valid') { throw "Invalid Authenticode signature: $($signature.Status)" }
-          "signed=true" >> $env:GITHUB_OUTPUT
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
 
       - name: Package final release archive and record post-signing SHA-256
         shell: bash
         env:
           SOURCE_DATE_EPOCH: ${{ needs.preflight.outputs.source_date_epoch }}
-          MAC_SIGNED: ${{ steps.macos_sign.outputs.signed }}
-          MAC_NOTARIZED: ${{ steps.macos_sign.outputs.notarized }}
-          WIN_SIGNED: ${{ steps.win_verify.outputs.signed }}
         run: |
           set -euo pipefail
-          # macOS Bash 3 treats an empty array as unset under nounset.
-          FLAGS=(--source-date-epoch "${SOURCE_DATE_EPOCH}")
-          if [ "${MAC_SIGNED}" = "true" ] || [ "${WIN_SIGNED}" = "true" ]; then
-            FLAGS+=(--signed)
-          fi
-          if [ "${MAC_NOTARIZED}" = "true" ]; then
-            FLAGS+=(--notarized)
-          fi
           python scripts/release/package_binary.py \
             --tag "${{ needs.preflight.outputs.tag }}" \
             --target "${{ matrix.target }}" \
             --binary "target/${{ matrix.target }}/release/${{ matrix.exe }}" \
             --out-dir "dist/archives" \
             --meta-out "dist/meta/${{ matrix.target }}.json" \
-            "${FLAGS[@]}"
+            --source-date-epoch "${SOURCE_DATE_EPOCH}"
 
       - name: Upload target archive and metadata
         uses: actions/upload-artifact@v4
@@ -341,7 +254,7 @@ jobs:
           python3 scripts/release/assemble_manifest.py build \
             --tag "${{ needs.preflight.outputs.tag }}" \
             --repository "${GITHUB_REPOSITORY}" \
-            --meta dist/meta/*.json \
+            --archives-dir dist/archives --meta dist/meta/*.json \
             --sums-out "${RUNNER_TEMP}/prelim-sums.txt" \
             --manifest-out "${RUNNER_TEMP}/release-manifest.json"
 
@@ -426,13 +339,9 @@ jobs:
             cp "staged/pcm/${PCM_ZIP}" staged/pcm/pcm-submission-metadata.json release-assets/
             FLAGS+=(--extra-checksum-file "release-assets/${PCM_ZIP}")
           fi
-          if [ "${{ needs.preflight.outputs.require_signing }}" = true ]; then
-            FLAGS+=(--require-signing)
-          fi
-
           python3 scripts/release/assemble_manifest.py build \
             --tag "${TAG}" \
-            --meta staged/targets/meta/*.json \
+            --archives-dir release-assets --meta staged/targets/meta/*.json \
             "${FLAGS[@]}" \
             --repository "${GITHUB_REPOSITORY}" \
             --sums-out release-assets/SHA256SUMS.txt \
@@ -455,10 +364,54 @@ jobs:
             release-notes.md
           retention-days: 14
 
-  publish:
-    name: Attest and publish signed release
+  macos-validation:
+    name: Native distribution (${{ matrix.host }}, KiCad ${{ matrix.kicad }})
     needs: [preflight, assemble]
-    if: github.ref_type == 'tag' && needs.preflight.outputs.should_publish == 'true' && needs.preflight.outputs.require_signing == 'true'
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [macos-15, macos-15-intel]
+        kicad: ['9.0.9', '10.0.8']
+    env:
+      TAG: ${{ needs.preflight.outputs.tag }}
+      HOST_LABEL: ${{ matrix.host }}
+      KVER: ${{ matrix.kicad }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-bundle-${{ needs.preflight.outputs.tag }}
+      - name: Verify final archives, native signature and executable pins
+        run: |
+          (cd release-assets && shasum -a 256 -c SHA256SUMS.txt)
+          python scripts/release/validate_macos.py
+      - name: Test local tap, staged PCM and KiCad-managed Python
+        if: needs.preflight.outputs.pcm_version != ''
+        run: |
+          python -m pip install -r plugins/kicad-ipc/requirements.txt jsonschema
+          bash scripts/release/macos/stage.sh
+      - name: Exercise HTTPS, first-run consent and live PCB Editor
+        if: needs.preflight.outputs.pcm_version != ''
+        timeout-minutes: 6
+        run: |
+          "$VPY" -u scripts/release/macos/smoke.py install
+          cmp tests/corpus/smoke/plant133/Plant1337.kicad_pcb "$RUNNER_TEMP/project/Plant1337.kicad_pcb"
+
+  publish:
+    name: Attest and publish verified release
+    needs: [preflight, assemble, macos-validation]
+    if: github.ref_type == 'tag' && needs.preflight.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write

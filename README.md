@@ -23,7 +23,7 @@ See the complete [Rules & Fabricator Profiles Reference](guides/rules-reference.
 
 ## Quick Start
 
-Install a verified prebuilt binary (Linux, macOS, Windows) or build from source — see the [Installation Guide](guides/installation.md).
+For KiCad 9/10, start with the Plugin and Content Manager (PCM) once BoardProof is listed. The plugin asks before downloading and verifying the CLI. You can also select a local executable. See the [Installation Guide](guides/installation.md) for current availability, macOS Homebrew plans, release archives and source builds.
 
 ```bash
 # 1. Inspect a KiCad project and scaffold boardproof.toml
@@ -62,7 +62,7 @@ The built-in 4-layer JLCPCB profile covers rigid FR-4, 1 oz outer copper, green 
    - **Runner-local by default:** all publishing flags (`log-findings`, `write-step-summary`, `post-pr-comment`, `upload-sarif`, `upload-html-artifact`) default to `false` so private hardware findings stay strictly on the runner until opted in.
    - Supports variant-scoped idempotent PR comments, GitHub Code Scanning SARIF upload, and offline HTML/JSON report artifacts.
 3. **KiCad 9/10 Python IPC API Plugin ([`plugins/kicad-ipc/README.md`](plugins/kicad-ipc/README.md)):**
-   - Official Apache-2.0 KiCad PCM plugin (`org.boardproof.kicad-ipc`) with live PCB canvas click-to-highlight (KiCad 10 `get_items_by_id` + KiCad 9 `get_items` fallback), capability-gated board markers, one-click HTML/SVG report launch, and right-click `boardproof.toml` waiver snippet generation.
+   - Apache-2.0 KiCad PCM plugin (`org.boardproof.kicad-ipc`) with live PCB canvas click-to-highlight (KiCad 10 `get_items_by_id` + KiCad 9 `get_items` fallback), capability-gated board markers, one-click HTML/SVG report launch, and right-click `boardproof.toml` waiver snippet generation.
 
 ## Documentation
 

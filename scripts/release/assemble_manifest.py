@@ -2,7 +2,7 @@
 """Assemble SHA256SUMS.txt, release manifest JSON, and sync consumer pins.
 
 Consumes the 6 per-target metadata JSON files produced by `package_binary.py`
-(always after code signing and notarization) to generate:
+(always after any required signing) to generate:
   - `SHA256SUMS.txt` (standard two-space sha256sum format, sorted by filename)
   - `boardproof-<tag>-manifest.json` (pinned archive + executable SHA-256 digests)
 
@@ -13,12 +13,13 @@ and `plugins/kicad-ipc/release_manifest.json` from a published release manifest.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import sys
 from pathlib import Path
 from typing import Any
+
+from package_binary import TARGETS, sha256_file, verified_executable
 
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 STABLE_TAG_RE = re.compile(r"^v([0-9]+)\.[0-9]+\.[0-9]+$")
@@ -34,14 +35,6 @@ CANONICAL_TARGETS: tuple[str, ...] = (
 )
 
 
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def _validate_digest(value: Any, label: str) -> str:
     if not isinstance(value, str) or not HEX64_RE.fullmatch(value.lower()):
         raise ValueError(f"Invalid SHA-256 digest for {label}: {value!r}")
@@ -52,9 +45,9 @@ def build_release_artifacts(
     *,
     tag: str,
     meta_files: list[Path],
+    archives_dir: Path,
     extra_checksum_files: list[Path] | None = None,
     repository: str = "tymm0/boardproof",
-    require_signing: bool = False,
     sums_out: Path | None = None,
     manifest_out: Path | None = None,
 ) -> tuple[str, dict[str, Any]]:
@@ -77,14 +70,12 @@ def build_release_artifacts(
         if triple in targets_found:
             raise ValueError(f"Duplicate target metadata for {triple!r}")
 
-        if require_signing:
-            if triple.endswith(("apple-darwin", "windows-msvc")) and data.get("signed") is not True:
-                raise ValueError(f"Missing signature for {triple}")
-            if triple.endswith("apple-darwin") and data.get("notarized") is not True:
-                raise ValueError(f"Missing notarization for {triple}")
+        expected_signature = "adhoc" if triple.endswith("-apple-darwin") else "none"
+        if data.get("signature") != expected_signature:
+            raise ValueError(f"Expected signature type {expected_signature} for {triple}")
 
-        archive_name = str(data.get("archive") or "").strip()
-        if not archive_name or "/" in archive_name or "\\" in archive_name:
+        archive_name = data.get("archive")
+        if archive_name != TARGETS[triple].archive_name(tag):
             raise ValueError(f"Invalid archive filename in {meta_path}: {archive_name!r}")
 
         archive_sha = _validate_digest(data.get("archive_sha256"), f"{triple} archive")
@@ -99,6 +90,10 @@ def build_release_artifacts(
     missing = [t for t in CANONICAL_TARGETS if t not in targets_found]
     if missing:
         raise ValueError(f"Missing target metadata for: {', '.join(missing)}")
+
+    for triple, pins in targets_found.items():
+        archive = archives_dir / TARGETS[triple].archive_name(tag)
+        verified_executable(archive, tag, triple, pins)
 
     for extra_path in extra_checksum_files or []:
         if not extra_path.is_file():
@@ -154,6 +149,9 @@ def sync_consumer_manifest(source_manifest_path: Path, target_manifest_path: Pat
             raise ValueError(f"Invalid tag in source manifest: {tag!r}")
         if not isinstance(targets, dict):
             raise ValueError(f"Invalid target map for {tag}")
+        unexpected = set(targets).difference(CANONICAL_TARGETS)
+        if unexpected:
+            raise ValueError(f"Unexpected targets for {tag}: {sorted(unexpected)}")
         for triple in CANONICAL_TARGETS:
             entry = targets.get(triple)
             if not isinstance(entry, dict):
@@ -224,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="Additional release files (e.g. KiCad PCM .zip) to include in SHA256SUMS.txt",
     )
-    p_build.add_argument("--require-signing", action="store_true")
+    p_build.add_argument("--archives-dir", type=Path, required=True)
     p_build.add_argument("--repository", default="tymm0/boardproof")
     p_build.add_argument("--sums-out", required=True, type=Path)
     p_build.add_argument("--manifest-out", required=True, type=Path)
@@ -247,9 +245,9 @@ def main(argv: list[str] | None = None) -> int:
         sums_text, manifest = build_release_artifacts(
             tag=args.tag,
             meta_files=args.meta,
+            archives_dir=args.archives_dir,
             extra_checksum_files=args.extra_checksum_file,
             repository=args.repository,
-            require_signing=args.require_signing,
             sums_out=args.sums_out,
             manifest_out=args.manifest_out,
         )

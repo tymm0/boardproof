@@ -94,6 +94,7 @@ def test_requirements_pins_kicad_python() -> None:
     ]
     from importlib.metadata import version
 
+    assert f"certifi=={version('certifi')}" in lines
     assert f"kicad-python=={version('kicad-python')}" in lines
 
 

@@ -1,6 +1,6 @@
 # KiCad PCM Packaging & Official Submission Guide
 
-The BoardProof KiCad 9/10 IPC API plugin (`org.boardproof.kicad-ipc`, located in `plugins/kicad-ipc/`) is a 100% **Apache-2.0** package designed for KiCad's official Plugin and Content Manager (PCM) repository.
+The BoardProof KiCad 9/10 IPC API plugin (`org.boardproof.kicad-ipc`, located in `plugins/kicad-ipc/`) is an **Apache-2.0** package designed for KiCad's official Plugin and Content Manager (PCM) repository.
 
 ## PCM Package Layout
 
@@ -13,7 +13,7 @@ org.boardproof.kicad-ipc-1.0.0.zip
 │   └── icon.png                 # 64x64 PCM store icon
 └── plugins/
     ├── plugin.json              # KiCad IPC API v1 manifest (scopes: ["pcb"], Python >= 3.9)
-    ├── requirements.txt         # Pinned kicad-python dependency
+    ├── requirements.txt         # Pinned kicad-python and certifi dependencies
     ├── release_manifest.json    # Pinned SHA-256 digests for official boardproof CLI binaries
     ├── LICENSE                  # Apache License 2.0
     ├── NOTICE
@@ -65,8 +65,12 @@ python3 scripts/release/package_pcm.py \
 
 ## Air-Gapped / Offline Bootstrap
 
-- **Python dependency:** KiCad PCM automatically creates an isolated Python virtual environment and installs `requirements.txt` (`kicad-python`). In offline environments, pre-install the wheel into KiCad's plugin virtual environment with `pip install --no-index --find-links <wheelhouse> -r requirements.txt`.
+- KiCad installs pinned `kicad-python` and `certifi` requirements. For offline wheelhouses include both packages and their dependencies and follow the [licensing and setup instructions](../plugins/kicad-ipc/README.md#offline-python-dependency-setup).
 - **Rust CLI binary:** The plugin never downloads binaries silently. If `boardproof` is already on `PATH`, set via `BOARDPROOF_BIN`, or selected via **Browse...** in the first-run dialog, the plugin executes 100% offline. If the user explicitly chooses to download the official release binary, both the archive SHA-256 and extracted executable SHA-256 are verified strictly against `release_manifest.json` before execution (and re-verified on every launch).
+
+## Public installation gate
+
+The [four native feasibility jobs](https://github.com/tymm0/boardproof/actions/runs/48904842225) used a local tap, staged PCM files and local HTTPS archives. Repeat the full install with the public PCM catalog, actual GitHub release redirects and the published Homebrew tap when available. On Apple Silicon and Intel, test both KiCad 9 and 10 with clean environments, consent, hash verification, results, highlighting and unchanged board files. Record the versions, hashes and results before marking public installation verified.
 
 ## Official KiCad PCM Repository Submission Checklist
 

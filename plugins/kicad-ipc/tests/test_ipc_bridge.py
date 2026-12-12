@@ -96,6 +96,9 @@ class MockKiCad10Board:
     def add_to_selection(self, items: list[Any]) -> None:
         self.selected.extend(items)
 
+    def get_selection(self) -> list[Any]:
+        return list(self.selected)
+
     def pan_to(self, x_nm: int, y_nm: int) -> None:
         self.centered_to = (x_nm, y_nm)
 
@@ -129,6 +132,9 @@ class MockKiCad9Board:
 
     def add_to_selection(self, items: list[Any]) -> None:
         self.selected.extend(items)
+
+    def get_selection(self) -> list[Any]:
+        return list(self.selected)
 
 
 class MockMarkerCapableBoard(MockKiCad10Board):
@@ -235,6 +241,18 @@ def test_kicad10_uses_get_items_by_id_and_centers_viewport(tmp_path: Path) -> No
     assert board.centered_to == (12_500_000, 8_000_000)
 
 
+@pytest.mark.parametrize("wrong_ids", [[], ["other"], ["a"], ["a", "b", "other"]])
+def test_highlight_requires_confirmed_live_uuids(tmp_path, wrong_ids):
+    items = [MockBoardItem(uid, MockKOT.KOT_PCB_TRACE) for uid in ("a", "b", "other")]
+    board = MockKiCad10Board(items, tmp_path / "demo.kicad_pcb")
+    board.get_selection = lambda: [item for item in items if item.uuid in wrong_ids]
+    bridge = KicadIpcBridge(object(), board, server_version=ServerVersion(10, 0, 8), kot_enum=MockKOT)
+    result = bridge.highlight_diagnostic(_make_diag(uuids=("a", "b")))
+    assert result.status == "error"
+    assert result.selected_count == len(set(wrong_ids) & {"a", "b"})
+    assert not result.viewport_centered
+
+
 def test_kicad9_falls_back_to_scoped_get_items_and_client_uuid_filter(tmp_path: Path) -> None:
     board_path = tmp_path / "demo.kicad_pcb"
     board_path.write_text("(kicad_pcb (version 20241229))\n", encoding="utf-8")
@@ -254,6 +272,12 @@ def test_kicad9_falls_back_to_scoped_get_items_and_client_uuid_filter(tmp_path: 
     assert bridge.supports_get_items_by_id is False
     # Identical content modulo CRLF -> NOT marked as unsaved!
     assert bridge.has_unsaved_changes(board_path) is False
+
+    # Re-serialization alone can differ from disk. Never silently suppress the prompt.
+    saved = board_path.read_bytes()
+    board._live_sexpr = "(kicad_pcb\n  (version 20241229))\n"
+    assert bridge.has_unsaved_changes(board_path) is True
+    assert board_path.read_bytes() == saved
 
     # Mutate live S-expr -> unsaved changes detected!
     board._live_sexpr = "(kicad_pcb (version 20241229) (segment ...))\n"

@@ -321,6 +321,38 @@ def test_main_handles_ipc_disabled_unsaved_board_and_first_run_cancel(
     assert first_run_called == [True]
 
 
+def test_first_run_keeps_report_alive_through_results_and_cleans_up(tmp_path, monkeypatch):
+    board = tmp_path / "board.kicad_pcb"
+    binary = tmp_path / "boardproof"
+    events = []
+    reports = []
+
+    def setup(settings):
+        events.append("consent")
+        return binary
+
+    def runner(path, source, *, html_out, **kwargs):
+        assert (path, source) == (binary, board.resolve())
+        events.append("check")
+        html_out.write_text("report")
+        reports.append(html_out)
+        return CheckExecutionResult(parse_report_v1(_multi_engine_report_json()), 1, html_out, ())
+
+    def show(controller):
+        events.append("results")
+        assert controller.report and controller.html_report_path.read_text() == "report"
+        return "wx"
+
+    monkeypatch.setattr(plugin_main, "discover_binary", lambda **kwargs: None)
+    monkeypatch.setattr(plugin_main, "run_first_run_binary_dialog", setup)
+    monkeypatch.setattr(plugin_main, "ResultsController",
+                        lambda **kwargs: ResultsController(check_runner=runner, **kwargs))
+    monkeypatch.setattr(plugin_main, "launch_results_ui", show)
+    assert plugin_main.main(["--board", str(board)]) == 0
+    assert events == ["consent", "check", "results"]
+    assert not reports[0].parent.exists()
+
+
 def test_rerun_refreshes_document_prompts_and_honors_save_as(tmp_path, monkeypatch):
     original = tmp_path / "first.kicad_pcb"
     changed = tmp_path / "second.kicad_pcb"
