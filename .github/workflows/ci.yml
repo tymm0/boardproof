@@ -153,7 +153,7 @@ jobs:
             --sarif-schema "${RUNNER_TEMP}/sarif-schema-2.1.0.json"
 
   msrv:
-    name: MSRV (Rust 1.85)
+    name: MSRV (Rust 1.85, xtask 1.88)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -165,8 +165,14 @@ jobs:
       - name: Cache Cargo registry and target
         uses: Swatinem/rust-cache@v2
 
-      - name: Run workspace test suite on MSRV
-        run: cargo test --workspace --locked
+      - name: Test BoardProof crates on Rust 1.85
+        run: cargo test --workspace --exclude xtask --locked
+
+      - name: Install Rust 1.88
+        uses: dtolnay/rust-toolchain@1.88.0
+
+      - name: Test release and corpus tooling on Rust 1.88
+        run: cargo test -p xtask --locked
 
   release-size:
     name: Release Build & Binary Size Gate

@@ -26,6 +26,13 @@ pub fn read(path: impl AsRef<Path>) -> Result<Vec<u8>> {
     fs::read(path).with_context(|| format!("reading {}", path.display()))
 }
 
+/// Check local headers against the central directory before trusting any member.
+pub fn open_zip<R: Read + Seek>(reader: R) -> Result<zip::ZipArchive<R>> {
+    let mut archive = zip::ZipArchive::new(reader)?;
+    archive.validate_header_consistency()?;
+    Ok(archive)
+}
+
 pub fn load<T: DeserializeOwned>(path: impl AsRef<Path>) -> Result<T> {
     let path = path.as_ref();
     serde_json::from_slice(&read(path)?).with_context(|| format!("parsing {}", path.display()))

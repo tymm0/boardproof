@@ -24,7 +24,7 @@ For suspected vulnerabilities, follow the [security policy](SECURITY.md) and rep
 
 ## Development Prerequisites
 
-- **Rust `1.85+`** (workspace MSRV; edition `2024`) with `rustfmt` and `clippy`
+- **Rust `1.88+`** with `rustfmt` and `clippy` for `cargo xtask` and full workspace checks. The BoardProof crates still support Rust `1.85+` (edition `2024`).
 - **CMake and a C/C++ toolchain** for the native editor. On Windows, the CMake bundled with Visual Studio works.
 - **curl** to download missing corpus snapshots and pinned KiCad schemas for packaging.
 - **Node.js `20+`** (for GitHub Action tests in `action/tests/action.test.mjs`)

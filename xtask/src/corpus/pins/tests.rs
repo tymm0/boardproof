@@ -187,7 +187,7 @@ fn only_verified_snapshots_can_be_reused() -> Result<()> {
         notices: BTreeMap::from([("LICENSE".into(), sha("grant"))]),
     };
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    zip.set_comment(pin.revision.clone());
+    zip.set_comment(pin.revision.clone())?;
     for ext in ["pro", "pcb", "sch"] {
         zip.start_file(
             format!("repo/dir/a.kicad_{ext}"),
