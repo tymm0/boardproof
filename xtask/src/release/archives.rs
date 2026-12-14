@@ -104,10 +104,10 @@ pub fn unzip(bytes: &[u8], entry: &str) -> Result<Entries> {
     for index in 0..archive.len() {
         let mut member = archive.by_index(index)?;
         let name = member.name()?.into_owned();
-        // unix_mode() masks special permission bits. Verify the full stored mode.
+        // Require the exact Unix mode and zero DOS flags, as written by zip().
         ensure!(
             member.system() == zip::System::Unix
-                && member.external_attributes() >> 16 == (0o100000 | mode(&name, entry)),
+                && member.external_attributes() == (0o100000 | mode(&name, entry)) << 16,
             "wrong ZIP mode for {name}"
         );
         let mut data = vec![];
@@ -408,22 +408,32 @@ mod tests {
     }
 
     #[test]
-    fn reject_inconsistent_zip_names_and_special_permissions() -> Result<()> {
+    fn reject_inconsistent_zip_names() -> Result<()> {
         let files = Entries::from([("readme".into(), vec![1])]);
-        let bytes = zip(&files, "", 0)?;
+        let mut bytes = zip(&files, "", 0)?;
         assert_eq!(unzip(&bytes, "")?, files);
 
-        let mut mismatched = bytes.clone();
         // Change only the local header, leaving the central directory intact.
-        let name = mismatched.windows(6).position(|w| w == b"readme").unwrap();
-        mismatched[name] = b'R';
-        assert!(unzip(&mismatched, "").is_err());
+        let name = bytes.windows(6).position(|w| w == b"readme").unwrap();
+        bytes[name] = b'R';
+        let err = unzip(&bytes, "").unwrap_err();
+        assert_eq!(err.to_string(), "inconsistent ZIP headers");
+        Ok(())
+    }
 
-        let mut special = bytes;
-        let central = special.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
-        // The upper 16 bits of the central directory's external attributes hold the mode.
-        special[central + 40..central + 42].copy_from_slice(&0o104644_u16.to_le_bytes());
-        assert!(unzip(&special, "").is_err());
+    #[test]
+    fn reject_special_permissions_and_dos_attributes() -> Result<()> {
+        // Set one unexpected bit at a time on an otherwise valid regular file.
+        for extra in [0o4000 << 16, 0o2000 << 16, 0o1000 << 16, 0x01, 0x02, 0x10] {
+            let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+            let options = SimpleFileOptions::default()
+                .system(zip::System::Unix)
+                .external_attributes((0o100644 << 16) | extra);
+            archive.start_file("readme", options)?;
+            let bytes = archive.finish()?.into_inner();
+            let err = unzip(&bytes, "").unwrap_err();
+            assert_eq!(err.to_string(), "wrong ZIP mode for readme", "{extra:#x}");
+        }
         Ok(())
     }
 

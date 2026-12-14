@@ -153,26 +153,32 @@ jobs:
             --sarif-schema "${RUNNER_TEMP}/sarif-schema-2.1.0.json"
 
   msrv:
-    name: MSRV (Rust 1.85, xtask 1.88)
+    name: MSRV (${{ matrix.scope }}, Rust ${{ matrix.toolchain }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scope: BoardProof
+            toolchain: "1.85.0"
+            packages: --workspace --exclude xtask
+          - scope: xtask
+            toolchain: "1.88.0"
+            packages: -p xtask
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Install Rust 1.85
-        uses: dtolnay/rust-toolchain@1.85.0
+      - name: Install Rust ${{ matrix.toolchain }}
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
 
       - name: Cache Cargo registry and target
         uses: Swatinem/rust-cache@v2
 
-      - name: Test BoardProof crates on Rust 1.85
-        run: cargo test --workspace --exclude xtask --locked
-
-      - name: Install Rust 1.88
-        uses: dtolnay/rust-toolchain@1.88.0
-
-      - name: Test release and corpus tooling on Rust 1.88
-        run: cargo test -p xtask --locked
+      - name: Test ${{ matrix.scope }} on its minimum Rust version
+        run: cargo test ${{ matrix.packages }} --locked
 
   release-size:
     name: Release Build & Binary Size Gate

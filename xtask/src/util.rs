@@ -29,7 +29,9 @@ pub fn read(path: impl AsRef<Path>) -> Result<Vec<u8>> {
 /// Check local headers against the central directory before trusting any member.
 pub fn open_zip<R: Read + Seek>(reader: R) -> Result<zip::ZipArchive<R>> {
     let mut archive = zip::ZipArchive::new(reader)?;
-    archive.validate_header_consistency()?;
+    archive
+        .validate_header_consistency()
+        .context("inconsistent ZIP headers")?;
     Ok(archive)
 }
 
