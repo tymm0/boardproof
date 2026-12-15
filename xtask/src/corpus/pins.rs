@@ -261,7 +261,7 @@ impl Pin {
     }
 
     fn extract(&self, bytes: &[u8], dir: &Path) -> Result<()> {
-        let mut zip = zip::ZipArchive::new(Cursor::new(bytes))?;
+        let mut zip = open_zip(Cursor::new(bytes))?;
         ensure!(
             zip.comment() == self.revision.as_bytes(),
             "revision mismatch"
@@ -270,7 +270,8 @@ impl Pin {
         let mut remaining = MAX;
         for i in 0..zip.len() {
             let member = zip.by_index(i)?;
-            let Some((_, name)) = member.name().split_once('/') else {
+            let path = member.name()?;
+            let Some((_, name)) = path.split_once('/') else {
                 continue;
             };
             if member.is_dir() || (!self.notices.contains_key(name) && !self.included(name)) {

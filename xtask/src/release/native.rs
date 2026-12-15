@@ -280,7 +280,7 @@ impl Package {
         }
 
         #[cfg(not(unix))]
-        zip::ZipArchive::new(fs::File::open(archive)?)?.extract(tmp.path())?;
+        open_zip(fs::File::open(archive)?)?.extract(tmp.path())?;
         ensure!(sha(read(extracted)?) == hash, "extracted payload changed");
         write(&self.out_zip, &bytes)?;
         ensure!(read(self.out_zip)? == bytes, "archive changed on disk");

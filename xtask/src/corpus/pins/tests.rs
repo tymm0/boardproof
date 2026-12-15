@@ -172,10 +172,8 @@ fn reject_unsafe_or_ambiguous_paths() {
     }
 }
 
-#[test]
-fn only_verified_snapshots_can_be_reused() -> Result<()> {
-    let dir = tempdir()?;
-    let mut pin = Pin {
+fn snapshot_zip() -> Result<(Pin, Vec<u8>)> {
+    let pin = Pin {
         entry: "dir/a.kicad_pro".into(),
         repository: "a/b".into(),
         revision: "a".repeat(40),
@@ -187,7 +185,7 @@ fn only_verified_snapshots_can_be_reused() -> Result<()> {
         notices: BTreeMap::from([("LICENSE".into(), sha("grant"))]),
     };
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    zip.set_comment(pin.revision.clone());
+    zip.set_comment(pin.revision.clone())?;
     for ext in ["pro", "pcb", "sch"] {
         zip.start_file(
             format!("repo/dir/a.kicad_{ext}"),
@@ -197,7 +195,27 @@ fn only_verified_snapshots_can_be_reused() -> Result<()> {
     }
     zip.start_file("repo/LICENSE", zip::write::SimpleFileOptions::default())?;
     zip.write_all(b"grant")?;
-    let data = zip.finish()?.into_inner();
+    Ok((pin, zip.finish()?.into_inner()))
+}
+
+#[test]
+fn inconsistent_snapshot_headers_fail_before_any_extraction() -> Result<()> {
+    let dir = tempdir()?;
+    let (pin, mut data) = snapshot_zip()?;
+    // Change the last member's local name so earlier entries would otherwise be written.
+    let name = b"repo/LICENSE";
+    let offset = data.windows(name.len()).position(|w| w == name).unwrap();
+    data[offset] = b'R';
+    let err = pin.extract(&data, dir.path()).unwrap_err();
+    assert_eq!(err.to_string(), "inconsistent ZIP headers");
+    assert!(dir.path().read_dir()?.next().is_none());
+    Ok(())
+}
+
+#[test]
+fn only_verified_snapshots_can_be_reused() -> Result<()> {
+    let dir = tempdir()?;
+    let (mut pin, data) = snapshot_zip()?;
     assert!(pin.cached(dir.path(), true).is_err());
     let mut wrong = pin.clone();
     wrong.revision = "b".repeat(40);

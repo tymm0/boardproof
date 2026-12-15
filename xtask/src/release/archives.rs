@@ -11,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
-use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+use zip::{ZipWriter, write::SimpleFileOptions};
 
 pub const TARGETS: [&str; 6] = [
     "aarch64-apple-darwin",
@@ -76,6 +76,8 @@ pub fn zip(entries: &Entries, entry: &str, epoch: u64) -> Result<Vec<u8>> {
         t.second(),
     )?;
     let options = SimpleFileOptions::default()
+        // Preserve the same permissions and archive metadata on every build host.
+        .system(zip::System::Unix)
         .last_modified_time(stamp)
         .compression_method(zip::CompressionMethod::Deflated)
         .compression_level(Some(9));
@@ -91,7 +93,7 @@ pub fn unzip(bytes: &[u8], entry: &str) -> Result<Entries> {
     // Release ZIPs have no comment or ZIP64 footer. Compare the central record count
     // before using the name index, which can collapse duplicate filenames.
     let footer = bytes.last_chunk::<22>().context("short ZIP")?;
-    let mut archive = ZipArchive::new(Cursor::new(bytes))?;
+    let mut archive = open_zip(Cursor::new(bytes))?;
     ensure!(
         &footer[..4] == b"PK\x05\x06"
             && archive.len() == u16::from_le_bytes([footer[10], footer[11]]) as usize
@@ -101,9 +103,11 @@ pub fn unzip(bytes: &[u8], entry: &str) -> Result<Entries> {
     let mut result = Entries::new();
     for index in 0..archive.len() {
         let mut member = archive.by_index(index)?;
-        let name = member.name().to_owned();
+        let name = member.name()?.into_owned();
+        // Require the exact Unix mode and zero DOS flags, as written by zip().
         ensure!(
-            member.unix_mode() == Some(0o100000 | mode(&name, entry)),
+            member.system() == zip::System::Unix
+                && member.external_attributes() == (0o100000 | mode(&name, entry)) << 16,
             "wrong ZIP mode for {name}"
         );
         let mut data = vec![];
@@ -400,6 +404,36 @@ mod tests {
         })?;
         assert_eq!(read(p.binary)?, b"original");
         assert_eq!(load::<Value>(meta)?["binary_sha256"], sha("signed"));
+        Ok(())
+    }
+
+    #[test]
+    fn reject_inconsistent_zip_names() -> Result<()> {
+        let files = Entries::from([("readme".into(), vec![1])]);
+        let mut bytes = zip(&files, "", 0)?;
+        assert_eq!(unzip(&bytes, "")?, files);
+
+        // Change only the local header, leaving the central directory intact.
+        let name = bytes.windows(6).position(|w| w == b"readme").unwrap();
+        bytes[name] = b'R';
+        let err = unzip(&bytes, "").unwrap_err();
+        assert_eq!(err.to_string(), "inconsistent ZIP headers");
+        Ok(())
+    }
+
+    #[test]
+    fn reject_special_permissions_and_dos_attributes() -> Result<()> {
+        // Set one unexpected bit at a time on an otherwise valid regular file.
+        for extra in [0o4000 << 16, 0o2000 << 16, 0o1000 << 16, 0x01, 0x02, 0x10] {
+            let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+            let options = SimpleFileOptions::default()
+                .system(zip::System::Unix)
+                .external_attributes((0o100644 << 16) | extra);
+            archive.start_file("readme", options)?;
+            let bytes = archive.finish()?.into_inner();
+            let err = unzip(&bytes, "").unwrap_err();
+            assert_eq!(err.to_string(), "wrong ZIP mode for readme", "{extra:#x}");
+        }
         Ok(())
     }
 
