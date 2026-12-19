@@ -574,3 +574,55 @@ fn scope_v9_lookup_use_v10_uuid_and_verify_selection_even_after_fallback() {
         );
     }
 }
+
+#[test]
+fn external_engine_diagnostics_use_generic_pcb_primitive_fallback() {
+    let mut ext = finding();
+    ext.engine = "alpha".into();
+    ext.rule_id = "ALP-001".into();
+    let types = candidate_types(&ext);
+    assert!(types.contains(&FOOTPRINT));
+    assert!(types.contains(&PAD));
+    assert!(types.contains(&TRACE));
+    assert!(types.contains(&ARC));
+    assert!(types.contains(&VIA));
+    assert!(types.contains(&ZONE));
+    assert!(types.contains(&SHAPE));
+
+    let mut phase = 0;
+    fixture(
+        9,
+        move |name, body| {
+            let header = bytes(1, document(FILE));
+            let select = [header.clone(), bytes(2, bytes(1, TRACK))].concat();
+            match name {
+                "GetOpenDocuments" => ok("GetOpenDocumentsResponse", document(FILE)),
+                "GetItems" if phase == 0 => {
+                    let kinds = GetItems::decode(body).unwrap().types;
+                    assert!(kinds.contains(&TRACE));
+                    assert!(kinds.contains(&ZONE));
+                    phase = 1;
+                    ok(
+                        "GetItemsResponse",
+                        [number(2, 1), bytes(3, track(TRACK))].concat(),
+                    )
+                }
+                "ClearSelection" if phase == 1 => {
+                    phase = 2;
+                    ok("Empty", vec![])
+                }
+                "AddToSelection" if phase == 2 => {
+                    assert_eq!(body, select);
+                    phase = 3;
+                    ok("SelectionResponse", vec![])
+                }
+                "GetSelection" if phase == 3 => ok("SelectionResponse", bytes(1, track(TRACK))),
+                _ => panic!("Unexpected command {name} in phase {phase}"),
+            }
+        },
+        |editor| {
+            let status = editor.highlight(&board(), &ext).unwrap();
+            assert_eq!(status, "Selected 1 item(s) for ALP-001.");
+        },
+    );
+}

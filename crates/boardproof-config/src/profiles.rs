@@ -289,14 +289,26 @@ pub fn mm_to_nm(mm: f64) -> i64 {
 }
 
 impl Fab {
-    /// Select the lightest supported outer copper tier that covers this stackup.
+    /// Select the lightest supported outer copper tier that covers this stackup
+    /// from the core built-in fabricator profiles.
     pub fn matching_profile(self, layers: u8, thickness_nm: i64) -> Option<String> {
-        builtin_fab_profiles()
-            .into_iter()
+        self.matching_profile_in(&builtin_fab_profiles(), layers, thickness_nm)
+    }
+
+    /// Select the lightest supported outer copper tier that covers this stackup
+    /// from the supplied fabricator profiles.
+    pub fn matching_profile_in(
+        self,
+        profiles: &[FabProfile],
+        layers: u8,
+        thickness_nm: i64,
+    ) -> Option<String> {
+        profiles
+            .iter()
             .filter(|p| p.fab == Some(self) && p.applicable_layers.contains(&layers))
             .filter_map(|p| {
                 let capacity_nm = (p.applicable_copper_oz? * 35_000.0).round() as i64;
-                (capacity_nm >= thickness_nm).then_some((capacity_nm, p.id))
+                (capacity_nm >= thickness_nm).then_some((capacity_nm, p.id.clone()))
             })
             .min()
             .map(|(_, id)| id)

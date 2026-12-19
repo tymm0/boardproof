@@ -1,6 +1,6 @@
 //! All IPC, file I/O and verification run serially off the window thread.
 use crate::{
-    Command, Event, Options,
+    Command, Event, Options, VerifyFn,
     ipc::{Editor, Snapshot},
 };
 use boardproof_cli::pipeline::{self, CheckRequest};
@@ -12,7 +12,10 @@ use std::{
     fs,
     io::Write,
     path::PathBuf,
-    sync::mpsc::{Receiver, Sender, TryRecvError},
+    sync::{
+        Arc,
+        mpsc::{Receiver, Sender, TryRecvError},
+    },
 };
 use tempfile::TempDir;
 
@@ -105,13 +108,32 @@ enum Pending {
     DiskOnly(Board),
 }
 
-#[derive(Default)]
 struct Session {
     editor: Option<Editor>,
     queued: std::collections::VecDeque<Command>,
     options: Options,
     pending: Option<Pending>,
     results: Option<Results>,
+    verify_fn: VerifyFn,
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self::with_verify(Arc::new(pipeline::verify))
+    }
+}
+
+impl Session {
+    fn with_verify(verify_fn: VerifyFn) -> Self {
+        Self {
+            editor: None,
+            queued: std::collections::VecDeque::new(),
+            options: Options::default(),
+            pending: None,
+            results: None,
+            verify_fn,
+        }
+    }
 }
 
 const CANCELLED: &str = "Check cancelled.";
@@ -240,7 +262,7 @@ impl Session {
     }
 
     fn check(&mut self, board: Board, rx: &Receiver<Command>) -> Result<Event, String> {
-        let outcome = pipeline::verify(CheckRequest {
+        let outcome = (self.verify_fn)(CheckRequest {
             board: board.path.clone(),
             fab: self.options.fab,
             fab_profile: self.options.fab_profile.clone(),
@@ -279,8 +301,13 @@ impl Session {
     }
 }
 
+#[allow(dead_code)]
 pub fn run(rx: Receiver<Command>, tx: Sender<Event>) {
-    let mut session = Session::default();
+    run_with(rx, tx, Arc::new(pipeline::verify));
+}
+
+pub fn run_with(rx: Receiver<Command>, tx: Sender<Event>, verify_fn: VerifyFn) {
+    let mut session = Session::with_verify(verify_fn);
     while let Some(command) = session.queued.pop_front().or_else(|| rx.recv().ok()) {
         let event = session.handle(command, &rx, &tx).unwrap_or_else(|message| {
             session.editor = None;
@@ -451,5 +478,96 @@ mod tests {
         assert!(session.cancelled(&rx));
         drop(tx);
         assert!(session.cancelled(&rx));
+    }
+
+    #[test]
+    fn custom_verify_callback_is_invoked_by_worker_session() {
+        use boardproof_cli::pipeline::CheckResult;
+        use boardproof_report::{
+            EngineCoverage, FailThreshold, ProjectSummary, ReportBuildOptions, ToolInfo,
+            build_report_v1_with_options,
+        };
+        use boardproof_rules::{Confidence, Location, Severity};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        with_unsaved_changes(|editor| {
+            let calls = Arc::new(AtomicUsize::new(0));
+            let calls_cb = Arc::clone(&calls);
+            let verify_fn: VerifyFn = Arc::new(move |req| {
+                calls_cb.fetch_add(1, Ordering::SeqCst);
+                let mut project: ProjectSummary = serde_json::from_value(serde_json::json!({
+                    "entry": req.board.to_string_lossy(),
+                    "variant": "default",
+                    "kicad_version_detected": "9",
+                    "copper_layers": 2,
+                    "fab_profiles": [],
+                    "stackup_inferred": false,
+                    "unfilled_zones": [],
+                    "stale_zones": [],
+                    "zone_fills_cached_unverified": false
+                }))
+                .unwrap();
+                project
+                    .engine_coverage
+                    .insert("alpha".to_owned(), EngineCoverage::Executed);
+                let diag = Diagnostic {
+                    fingerprint: "0011223344556677".into(),
+                    rule_id: "ALP-001".into(),
+                    subtype: "synthetic".into(),
+                    engine: "alpha".into(),
+                    severity: Severity::Warning,
+                    confidence: Confidence::Exact,
+                    title: "Custom callback finding".into(),
+                    message: "Produced by injected verify_fn".into(),
+                    remediation: "Review".into(),
+                    location: Location::from_nm(
+                        req.board.to_string_lossy(),
+                        Some(1),
+                        "F.Cu",
+                        Some(1_000_000),
+                        Some(2_000_000),
+                    ),
+                    related_locations: vec![],
+                    overlay_geometry: vec![],
+                    kicad_uuids: vec!["c6472e4f-8b0a-45b5-a115-5ab168118d0a".into()],
+                    metrics: Default::default(),
+                    refs: vec![],
+                    nets: vec![],
+                    waiver: None,
+                };
+                let report = build_report_v1_with_options(
+                    project,
+                    vec![diag],
+                    &ReportBuildOptions {
+                        tool: ToolInfo::default(),
+                        engine_ids: vec!["alpha".into()],
+                        fail_on: FailThreshold::Error,
+                    },
+                );
+                Ok(CheckResult {
+                    report,
+                    html: "<html>custom</html>".into(),
+                    warnings: vec!["custom notice".into()],
+                })
+            });
+
+            let mut session = Session::with_verify(verify_fn);
+            session.editor = Some(editor);
+            let (_tx, rx) = channel();
+            let (events, _) = channel();
+            assert!(matches!(
+                session.handle(Command::Check(Options::default()), &rx, &events),
+                Ok(Event::Prompt(_))
+            ));
+            let Event::Results(report, warnings) =
+                session.handle(Command::Disk, &rx, &events).unwrap()
+            else {
+                panic!("expected Event::Results from custom verify_fn");
+            };
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert_eq!(warnings, vec!["custom notice"]);
+            assert_eq!(report.diagnostics.len(), 1);
+            assert_eq!(report.diagnostics[0].rule_id, "ALP-001");
+        });
     }
 }

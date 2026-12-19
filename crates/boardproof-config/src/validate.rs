@@ -1,13 +1,22 @@
 //! Strict TOML validation with `miette` line/column diagnostics and typo suggestions.
 
+use std::collections::BTreeMap;
+use std::fmt;
 use std::ops::Range;
 
 use miette::{Diagnostic, NamedSource, SourceSpan};
+use serde::de::{self, DeserializeSeed, MapAccess, Visitor};
 use thiserror::Error;
 use toml::{Table, Value};
 
-use crate::profiles::BUILTIN_FAB_PROFILE_IDS;
-use crate::schema::{ALL_RULE_IDS, BoardProofConfig, SUPPORTED_SCHEMA_VERSION};
+use crate::registry::{
+    CORE_TOP_LEVEL_KEYS, ConfigSchemaRegistry, ExtensionValidationContext, is_valid_fab_profile_id,
+};
+use crate::schema::{
+    ALL_RULE_IDS, BoardProofConfig, ComponentConfig, DfmConfig, NetClassConfig, NetConfig,
+    ProjectConfig, ReturnPathTomlConfig, RuleOverrideConfig, SUPPORTED_SCHEMA_VERSION,
+    ThermalConfig, WaiverRule,
+};
 use crate::waiver::{IsoDate, MIN_WAIVER_REASON_LEN};
 
 /// Rich `miette`-enabled diagnostic for configuration syntax and schema errors.
@@ -113,7 +122,7 @@ pub fn byte_offset_to_line_col(source: &str, offset: usize) -> (usize, usize) {
     (line, col)
 }
 
-fn make_diag(
+pub(crate) fn make_diag(
     source_name: &str,
     source: &str,
     span: Range<usize>,
@@ -133,7 +142,7 @@ fn make_diag(
     })
 }
 
-struct ConfigSource<'a>(toml_edit::ImDocument<&'a str>);
+pub(crate) struct ConfigSource<'a>(pub(crate) toml_edit::ImDocument<&'a str>);
 
 impl std::ops::Deref for ConfigSource<'_> {
     type Target = str;
@@ -142,7 +151,7 @@ impl std::ops::Deref for ConfigSource<'_> {
     }
 }
 
-fn locate_span(
+pub(crate) fn locate_span(
     source: &ConfigSource<'_>,
     section_path: &[&str],
     array_index: Option<usize>,
@@ -162,19 +171,6 @@ fn locate_span(
         .and_then(|(k, v)| if want_value { v.span() } else { k.span() })
         .unwrap_or(0..0)
 }
-
-const TOP_LEVEL_KEYS: &[&str] = &[
-    "schema_version",
-    "project",
-    "dfm",
-    "thermal",
-    "return_path",
-    "nets",
-    "net_classes",
-    "components",
-    "rules",
-    "waivers",
-];
 
 const PROJECT_KEYS: &[&str] = &[
     "entry",
@@ -309,7 +305,7 @@ const WAIVER_KEYS: &[&str] = &[
     "expires",
 ];
 
-fn allowed_keys_for_rule(rule_id: &str) -> &'static [&'static str] {
+pub(crate) fn core_allowed_keys_for_rule(rule_id: &str) -> &'static [&'static str] {
     match rule_id {
         "EE-002" => &[
             "severity",
@@ -441,18 +437,53 @@ fn invalid_limit(section: &[&str], key: &str, raw: &Value) -> bool {
 
 fn validate_table_structure(
     root: &Table,
+    registry: &ConfigSchemaRegistry,
     source_name: &str,
     source: &ConfigSource<'_>,
 ) -> Result<(), Box<ConfigDiagnostic>> {
+    let mut top_level_allowed: Vec<&str> = CORE_TOP_LEVEL_KEYS.to_vec();
+    for section in registry.extension_sections().keys() {
+        top_level_allowed.push(section.as_str());
+    }
     check_table_keys(
         root,
-        TOP_LEVEL_KEYS,
+        &top_level_allowed,
         &[],
         None,
         "boardproof.toml",
         source_name,
         source,
     )?;
+
+    // Validate registered additive top-level extension sections with original spans.
+    for (section_name, spec) in registry.extension_sections() {
+        if let Some(raw_val) = root.get(section_name.as_str()) {
+            let Some(ext_tbl) = raw_val.as_table() else {
+                let span = locate_span(source, &[], None, section_name, true);
+                let (line, col) = byte_offset_to_line_col(source, span.start);
+                return Err(make_diag(
+                    source_name,
+                    source,
+                    span,
+                    format!(
+                        "extension section `{section_name}` must be a TOML table (line {line}, column {col})"
+                    ),
+                    "expected a TOML table",
+                    Some(format!("Declare this section as `[{section_name}]`.")),
+                ));
+            };
+            let ctx = ExtensionValidationContext::new(
+                source_name,
+                source,
+                vec![section_name.as_str()],
+                format!("[{section_name}]"),
+                ext_tbl,
+                &[],
+                Some(&spec.schema),
+            );
+            (spec.validator)(&ctx)?;
+        }
+    }
 
     if let Some(Value::Table(tbl)) = root.get("project") {
         check_table_keys(
@@ -584,12 +615,17 @@ fn validate_table_structure(
     }
 
     if let Some(Value::Table(tbl)) = root.get("rules") {
+        let selectable_ids: Vec<&str> = registry
+            .selectable_rule_ids()
+            .iter()
+            .map(String::as_str)
+            .collect();
         for (rule_key, rule_val) in tbl {
             let rule_id = rule_key.as_str();
-            if !ALL_RULE_IDS.contains(&rule_id) {
+            if !selectable_ids.contains(&rule_id) {
                 let span = locate_span(source, &["rules"], None, rule_id, false);
                 let (line, col) = byte_offset_to_line_col(source, span.start);
-                let help = suggest_closest(rule_id, ALL_RULE_IDS.as_slice())
+                let help = suggest_closest(rule_id, &selectable_ids)
                     .map(|s| format!("Did you mean \"{s}\"?"))
                     .or_else(|| {
                         Some("Run `boardproof list-rules` to inspect valid Rule IDs.".to_owned())
@@ -604,15 +640,88 @@ fn validate_table_structure(
                 ));
             }
             if let Value::Table(rule_tbl) = rule_val {
-                check_table_keys(
-                    rule_tbl,
-                    allowed_keys_for_rule(rule_id),
-                    &["rules", rule_id],
-                    None,
-                    &format!("[rules.\"{rule_id}\"]"),
-                    source_name,
-                    source,
-                )?;
+                if let Some(rule_ext) = registry.rule_extensions().get(rule_id) {
+                    let core_keys = core_allowed_keys_for_rule(rule_id);
+                    let mut allowed: Vec<&str> = core_keys.to_vec();
+                    for key in &rule_ext.allowed_keys {
+                        allowed.push(key.as_str());
+                    }
+                    let label = format!("[rules.\"{rule_id}\"]");
+                    for (key, value) in rule_tbl {
+                        let name = key.as_str();
+                        if !allowed.contains(&name) {
+                            let span = locate_span(source, &["rules", rule_id], None, name, false);
+                            let (line, col) = byte_offset_to_line_col(source, span.start);
+                            let help = if let Some(suggestion) = suggest_closest(name, &allowed) {
+                                Some(format!("Did you mean \"{suggestion}\"?"))
+                            } else {
+                                Some(format!("Allowed keys in {label}: {}", allowed.join(", ")))
+                            };
+                            return Err(make_diag(
+                                source_name,
+                                source,
+                                span,
+                                format!(
+                                    "unknown key `{name}` in {label} (line {line}, column {col})"
+                                ),
+                                "unknown configuration key",
+                                help,
+                            ));
+                        }
+                        if core_keys.contains(&name)
+                            && invalid_limit(&["rules", rule_id], name, value)
+                        {
+                            let span = locate_span(source, &["rules", rule_id], None, name, true);
+                            let (line, column) = byte_offset_to_line_col(source, span.start);
+                            return Err(make_diag(
+                                source_name,
+                                source,
+                                span,
+                                format!(
+                                    "invalid limit {name} in {label} at line {line}, column {column}"
+                                ),
+                                "outside the supported range for this limit",
+                                None,
+                            ));
+                        }
+                    }
+                    let mut extra_tbl = Table::new();
+                    for (k, v) in rule_tbl {
+                        if !core_keys.contains(&k.as_str()) {
+                            extra_tbl.insert(k.clone(), v.clone());
+                        }
+                    }
+                    let ctx = ExtensionValidationContext::new(
+                        source_name,
+                        source,
+                        vec!["rules", rule_id],
+                        label,
+                        &extra_tbl,
+                        core_keys,
+                        Some(&rule_ext.schema),
+                    );
+                    (rule_ext.validator)(&ctx)?;
+                } else if ALL_RULE_IDS.contains(&rule_id) {
+                    check_table_keys(
+                        rule_tbl,
+                        core_allowed_keys_for_rule(rule_id),
+                        &["rules", rule_id],
+                        None,
+                        &format!("[rules.\"{rule_id}\"]"),
+                        source_name,
+                        source,
+                    )?;
+                } else {
+                    check_table_keys(
+                        rule_tbl,
+                        &["severity", "enabled"],
+                        &["rules", rule_id],
+                        None,
+                        &format!("[rules.\"{rule_id}\"]"),
+                        source_name,
+                        source,
+                    )?;
+                }
             }
         }
     }
@@ -636,7 +745,7 @@ fn validate_table_structure(
     Ok(())
 }
 
-fn validate_waiver_rule_pattern(pattern: &str) -> bool {
+fn validate_waiver_rule_pattern(pattern: &str, selectable_rule_ids: &[String]) -> bool {
     if pattern.is_empty() {
         return false;
     }
@@ -644,9 +753,9 @@ fn validate_waiver_rule_pattern(pattern: &str) -> bool {
         return true;
     }
     if let Some(prefix) = pattern.strip_suffix('*') {
-        !prefix.is_empty() && ALL_RULE_IDS.iter().any(|id| id.starts_with(prefix))
+        !prefix.is_empty() && selectable_rule_ids.iter().any(|id| id.starts_with(prefix))
     } else {
-        ALL_RULE_IDS.contains(&pattern)
+        selectable_rule_ids.iter().any(|id| id == pattern)
     }
 }
 
@@ -696,6 +805,7 @@ fn check_non_negative_finite(
 
 fn validate_semantics(
     cfg: &BoardProofConfig,
+    registry: &ConfigSchemaRegistry,
     source_name: &str,
     source: &ConfigSource<'_>,
 ) -> Result<(), Box<ConfigDiagnostic>> {
@@ -717,10 +827,25 @@ fn validate_semantics(
         ));
     }
 
-    // Validate selected fab profiles exist in built-ins or custom_profiles.
-    let mut known_profiles: Vec<&str> = BUILTIN_FAB_PROFILE_IDS.to_vec();
+    // Validate selected fab profiles exist in built-ins (core + registered) or custom_profiles.
+    let builtin_ids = registry.all_builtin_fab_profile_ids();
+    let mut known_profiles: Vec<&str> = builtin_ids.iter().map(String::as_str).collect();
     for custom_id in cfg.dfm.custom_profiles.keys() {
-        if BUILTIN_FAB_PROFILE_IDS.contains(&custom_id.as_str()) {
+        if !is_valid_fab_profile_id(custom_id) {
+            let span = locate_span(source, &["dfm", "custom_profiles"], None, custom_id, false);
+            let (line, col) = byte_offset_to_line_col(source, span.start);
+            return Err(make_diag(
+                source_name,
+                source,
+                span,
+                format!(
+                    "invalid custom profile ID `{custom_id}` (line {line}, column {col}): must be non-empty without whitespace, control characters, or commas"
+                ),
+                "invalid profile ID",
+                Some("Use a canonical profile identifier such as `house-proto-2l`.".to_owned()),
+            ));
+        }
+        if registry.is_builtin_fab_profile(custom_id) {
             let span = locate_span(source, &["dfm", "custom_profiles"], None, custom_id, false);
             return Err(make_diag(
                 source_name,
@@ -756,6 +881,20 @@ fn validate_semantics(
         ));
     }
     for profile_id in selected.into_iter().flatten() {
+        if !is_valid_fab_profile_id(&profile_id) {
+            let span = locate_span(source, &["dfm"], None, "fab_profile", true);
+            let (line, col) = byte_offset_to_line_col(source, span.start);
+            return Err(make_diag(
+                source_name,
+                source,
+                span,
+                format!(
+                    "invalid fab_profile `{profile_id}` (line {line}, column {col}): profile ID must be non-empty without whitespace, control characters, or commas"
+                ),
+                "invalid fabricator profile ID",
+                Some(format!("Available profiles: {}", known_profiles.join(", "))),
+            ));
+        }
         if !known_profiles.contains(&profile_id.as_str()) {
             let span = locate_span(source, &["dfm"], None, "fab_profile", true);
             let (line, col) = byte_offset_to_line_col(source, span.start);
@@ -1030,11 +1169,16 @@ fn validate_semantics(
     }
 
     // Validate waivers.
+    let selectable_refs: Vec<&str> = registry
+        .selectable_rule_ids()
+        .iter()
+        .map(String::as_str)
+        .collect();
     for (idx, waiver) in cfg.waivers.iter().enumerate() {
-        if !validate_waiver_rule_pattern(&waiver.rule) {
+        if !validate_waiver_rule_pattern(&waiver.rule, registry.selectable_rule_ids()) {
             let span = locate_span(source, &["waivers"], Some(idx), "rule", true);
             let (line, col) = byte_offset_to_line_col(source, span.start);
-            let help = suggest_closest(&waiver.rule, ALL_RULE_IDS.as_slice())
+            let help = suggest_closest(&waiver.rule, &selectable_refs)
                 .map(|s| format!("Did you mean \"{s}\"?"))
                 .or_else(|| {
                     Some(
@@ -1109,10 +1253,21 @@ fn validate_semantics(
     Ok(())
 }
 
-/// Parse and strictly validate a `boardproof.toml` document with `miette` diagnostics.
+/// Parse and strictly validate a `boardproof.toml` document with `miette` diagnostics
+/// using the default core schema registry.
 pub fn parse_and_validate_toml(
     source_name: &str,
     source: &str,
+) -> Result<BoardProofConfig, Box<ConfigDiagnostic>> {
+    parse_and_validate_toml_with_registry(source_name, source, &ConfigSchemaRegistry::core())
+}
+
+/// Parse and strictly validate a `boardproof.toml` document with `miette` diagnostics
+/// using an explicit [`ConfigSchemaRegistry`].
+pub fn parse_and_validate_toml_with_registry(
+    source_name: &str,
+    source: &str,
+    registry: &ConfigSchemaRegistry,
 ) -> Result<BoardProofConfig, Box<ConfigDiagnostic>> {
     // 1. Parse raw TOML table to catch syntax errors with exact byte spans.
     let document = toml_edit::ImDocument::parse(source).map_err(|err| {
@@ -1145,28 +1300,228 @@ pub fn parse_and_validate_toml(
                 )
             })?;
 
-    // 2. Reject any unknown keys with typo suggestions and exact key spans.
-    validate_table_structure(&raw_table, source_name, source)?;
+    // 2. Reject any unknown keys and execute registered extension validators with original spans.
+    validate_table_structure(&raw_table, registry, source_name, source)?;
 
-    // 3. Deserialize into strongly typed BoardProofConfig (catching type/missing-field errors).
-    let parsed: BoardProofConfig = toml::from_str(source).map_err(|err| {
-        let span = err.span().unwrap_or(0..0);
-        let (line, col) = byte_offset_to_line_col(source, span.start);
-        make_diag(
-            source_name,
-            source,
-            span,
-            format!(
-                "invalid configuration value at line {line}, column {col}: {}",
-                err.message()
-            ),
-            err.message(),
-            None,
-        )
-    })?;
+    // 3. Deserialize directly from the unmodified `toml_edit` AST so every core field,
+    // `[[waivers]]` entry, and rule override retains exact original file byte spans even when
+    // additive extension sections or rule extension parameters are present.
+    let parsed: BoardProofConfig = if !registry.has_config_extensions() {
+        toml::from_str(source).map_err(|err| {
+            let span = err.span().unwrap_or(0..0);
+            let (line, col) = byte_offset_to_line_col(source, span.start);
+            make_diag(
+                source_name,
+                source,
+                span,
+                format!(
+                    "invalid configuration value at line {line}, column {col}: {}",
+                    err.message()
+                ),
+                err.message(),
+                None,
+            )
+        })?
+    } else {
+        BoardProofDocSeed { registry }
+            .deserialize(toml_edit::de::Deserializer::from(source.0.clone()))
+            .map_err(|err| {
+                let span = err.span().unwrap_or(0..0);
+                let (line, col) = byte_offset_to_line_col(source, span.start);
+                make_diag(
+                    source_name,
+                    source,
+                    span,
+                    format!(
+                        "invalid configuration value at line {line}, column {col}: {}",
+                        err.message()
+                    ),
+                    err.message(),
+                    None,
+                )
+            })?
+    };
 
     // 4. Validate semantic constraints (schema_version, profile IDs, waiver reasons/dates, ranges).
-    validate_semantics(&parsed, source_name, source)?;
+    validate_semantics(&parsed, registry, source_name, source)?;
 
     Ok(parsed)
+}
+
+// ── Span-preserving core+extension `BoardProofConfig` deserialization seeds ──────────────────────
+
+struct BoardProofDocSeed<'a> {
+    registry: &'a ConfigSchemaRegistry,
+}
+
+impl<'de> DeserializeSeed<'de> for BoardProofDocSeed<'_> {
+    type Value = BoardProofConfig;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: de::Deserializer<'de>,
+    {
+        deserializer.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for BoardProofDocSeed<'_> {
+    type Value = BoardProofConfig;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a boardproof.toml root table")
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut cfg = BoardProofConfig::default();
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "schema_version" => cfg.schema_version = map.next_value()?,
+                "project" => cfg.project = map.next_value::<ProjectConfig>()?,
+                "dfm" => cfg.dfm = map.next_value::<DfmConfig>()?,
+                "thermal" => cfg.thermal = map.next_value::<ThermalConfig>()?,
+                "return_path" => cfg.return_path = map.next_value::<ReturnPathTomlConfig>()?,
+                "nets" => cfg.nets = map.next_value::<BTreeMap<String, NetConfig>>()?,
+                "net_classes" => {
+                    cfg.net_classes = map.next_value::<BTreeMap<String, NetClassConfig>>()?;
+                }
+                "components" => {
+                    cfg.components = map.next_value::<BTreeMap<String, ComponentConfig>>()?;
+                }
+                "rules" => {
+                    cfg.rules = map.next_value_seed(RulesMapSeed {
+                        registry: self.registry,
+                    })?;
+                }
+                "waivers" => cfg.waivers = map.next_value::<Vec<WaiverRule>>()?,
+                ext if self.registry.extension_sections().contains_key(ext) => {
+                    let val = map.next_value::<Value>()?;
+                    cfg.extensions.insert(key, val);
+                }
+                unknown => {
+                    return Err(de::Error::unknown_field(unknown, &CORE_TOP_LEVEL_KEYS));
+                }
+            }
+        }
+        Ok(cfg)
+    }
+}
+
+struct RulesMapSeed<'a> {
+    registry: &'a ConfigSchemaRegistry,
+}
+
+impl<'de> DeserializeSeed<'de> for RulesMapSeed<'_> {
+    type Value = BTreeMap<String, RuleOverrideConfig>;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: de::Deserializer<'de>,
+    {
+        deserializer.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for RulesMapSeed<'_> {
+    type Value = BTreeMap<String, RuleOverrideConfig>;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a [rules] table")
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut out = BTreeMap::new();
+        while let Some(rule_id) = map.next_key::<String>()? {
+            let entry = if let Some(ext) = self.registry.rule_extensions().get(&rule_id) {
+                map.next_value_seed(SplitRuleOverrideSeed {
+                    extra_keys: &ext.allowed_keys,
+                })?
+            } else {
+                map.next_value::<RuleOverrideConfig>()?
+            };
+            out.insert(rule_id, entry);
+        }
+        Ok(out)
+    }
+}
+
+struct SplitRuleOverrideSeed<'a> {
+    extra_keys: &'a [String],
+}
+
+impl<'de> DeserializeSeed<'de> for SplitRuleOverrideSeed<'_> {
+    type Value = RuleOverrideConfig;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: de::Deserializer<'de>,
+    {
+        deserializer.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for SplitRuleOverrideSeed<'_> {
+    type Value = RuleOverrideConfig;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a [rules.<ID>] override table")
+    }
+
+    fn visit_map<A>(self, map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut extra = BTreeMap::new();
+        let split = SplitRuleMapAccess {
+            inner: map,
+            extra_keys: self.extra_keys,
+            extra: &mut extra,
+        };
+        let mut cfg: RuleOverrideConfig =
+            serde::Deserialize::deserialize(de::value::MapAccessDeserializer::new(split))?;
+        cfg.extra = extra;
+        Ok(cfg)
+    }
+}
+
+struct SplitRuleMapAccess<'a, A> {
+    inner: A,
+    extra_keys: &'a [String],
+    extra: &'a mut BTreeMap<String, Value>,
+}
+
+impl<'de, A: MapAccess<'de>> MapAccess<'de> for SplitRuleMapAccess<'_, A> {
+    type Error = A::Error;
+
+    fn next_key_seed<K>(&mut self, seed: K) -> Result<Option<K::Value>, Self::Error>
+    where
+        K: DeserializeSeed<'de>,
+    {
+        loop {
+            let Some(key) = self.inner.next_key::<String>()? else {
+                return Ok(None);
+            };
+            if self.extra_keys.iter().any(|allowed| allowed == &key) {
+                let value = self.inner.next_value::<Value>()?;
+                self.extra.insert(key, value);
+                continue;
+            }
+            return seed
+                .deserialize(de::value::StringDeserializer::<Self::Error>::new(key))
+                .map(Some);
+        }
+    }
+
+    fn next_value_seed<V>(&mut self, seed: V) -> Result<V::Value, Self::Error>
+    where
+        V: DeserializeSeed<'de>,
+    {
+        self.inner.next_value_seed(seed)
+    }
 }

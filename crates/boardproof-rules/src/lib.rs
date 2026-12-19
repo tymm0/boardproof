@@ -11,6 +11,7 @@ pub use thermal::ThermalEngine;
 mod dfm;
 pub mod diagnostic;
 pub use dfm::DfmEngine;
+pub mod registry;
 mod return_path;
 pub use return_path::ReturnPathEngine;
 
@@ -31,6 +32,9 @@ pub use diagnostic::{
     AppliedWaiver, Confidence, Diagnostic, FingerprintInput, Location, MetricValue,
     OverlayPrimitive, OverlayStyle, RelatedLocation, Severity, WaiverSource, cmp_diagnostics,
     compute_fingerprint, quantize_to_0_1mm, sort_diagnostics,
+};
+pub use registry::{
+    EngineContractError, EngineRegistry, EngineRunOutput, RegistryError, RuleSkip, RuleSkipKind,
 };
 
 pub use boardproof_config::catalog::RuleDescriptor;
@@ -69,6 +73,21 @@ pub trait VerificationEngine: Send + Sync {
 
     /// Metadata descriptors for every rule implemented by this engine.
     fn rule_descriptors(&self) -> &[RuleDescriptor];
+
+    /// Optional rich catalog metadata for `list-rules`, `explain`, and HTML rule matrices.
+    ///
+    /// Lightweight mocks calling [`run_engines`] directly may rely on this default empty slice;
+    /// host registration via [`EngineRegistry::try_register`] enforces 1:1 coverage with
+    /// [`Self::rule_descriptors`].
+    fn catalog_entries(&self) -> &[RuleCatalogEntry] {
+        &[]
+    }
+
+    /// Optional per-rule full-skip or partial-evaluation statuses computed deterministically
+    /// from the immutable [`AnalysisContext`].
+    fn skipped_rules(&self, _ctx: &AnalysisContext<'_>) -> BTreeMap<String, RuleSkip> {
+        BTreeMap::new()
+    }
 
     /// Execute enabled rules deterministically against the immutable Design IR.
     fn run(&self, ctx: &AnalysisContext<'_>) -> Vec<Diagnostic>;

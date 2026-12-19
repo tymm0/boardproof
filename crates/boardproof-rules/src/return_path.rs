@@ -5,8 +5,17 @@ use crate::*;
 use boardproof_ir::{Feature, FillState, PointNm as P, geometry::*, nm_to_mm};
 use connectivity::References;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 
 pub struct ReturnPathEngine;
+
+static CATALOG: LazyLock<Vec<RuleCatalogEntry>> = LazyLock::new(|| {
+    all_rule_catalog()
+        .iter()
+        .copied()
+        .filter(|r| r.engine == "rp")
+        .collect()
+});
 
 static RULES: [RuleDescriptor; 4] = [
     RuleDescriptor {
@@ -747,6 +756,34 @@ impl VerificationEngine for ReturnPathEngine {
     }
     fn rule_descriptors(&self) -> &[RuleDescriptor] {
         &RULES
+    }
+    fn catalog_entries(&self) -> &[RuleCatalogEntry] {
+        &CATALOG
+    }
+    fn skipped_rules(&self, ctx: &AnalysisContext<'_>) -> BTreeMap<String, RuleSkip> {
+        let mut skipped = BTreeMap::new();
+        let layers = ctx.graph.metadata.copper_layers;
+        let has_outer_pair = ["F.Cu", "B.Cu"]
+            .iter()
+            .all(|l| ctx.graph.stackup.copper.contains_key(*l));
+        if layers == 0 {
+            for rule in CATALOG.iter() {
+                skipped.insert(rule.id.to_owned(), RuleSkip::full("missing pcb"));
+            }
+        } else if layers != 2 {
+            let reason =
+                format!("Two-layer return-path analysis skipped on a {layers}-copper-layer board.");
+            for rule in CATALOG.iter() {
+                skipped.insert(rule.id.to_owned(), RuleSkip::full(reason.clone()));
+            }
+        } else if !has_outer_pair {
+            let reason =
+                "Two-layer return-path analysis requires both F.Cu and B.Cu copper layers.";
+            for rule in CATALOG.iter() {
+                skipped.insert(rule.id.to_owned(), RuleSkip::full(reason));
+            }
+        }
+        skipped
     }
     fn run(&self, ctx: &AnalysisContext<'_>) -> Vec<Diagnostic> {
         if ctx.graph.metadata.copper_layers != 2

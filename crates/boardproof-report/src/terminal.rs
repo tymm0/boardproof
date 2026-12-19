@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 
 use boardproof_rules::{Diagnostic, Severity};
 
-use crate::{BoardStats, ReportV1};
+use crate::{BoardStats, ReportV1, display_name_for_tool};
 
 /// Rendering options for [`render_terminal`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -20,6 +20,8 @@ pub struct TerminalOptions {
     pub stats: Option<BoardStats>,
     /// Optional copper weight label (e.g. `"1oz"`, `"2oz"`).
     pub copper_oz: Option<String>,
+    /// Optional display title override (defaults to [`display_name_for_tool`]).
+    pub display_name: Option<String>,
 }
 
 struct Ansi {
@@ -84,10 +86,15 @@ pub fn render_terminal(report: &ReportV1, opts: &TerminalOptions) -> String {
             meta_parts.push(format!("Variant: {}", report.project.variant));
         }
 
+        let brand = opts
+            .display_name
+            .as_deref()
+            .unwrap_or_else(|| display_name_for_tool(&report.tool));
         let _ = writeln!(
             out,
-            "{}BoardProof v{}{} — {} ({})",
+            "{}{} v{}{} — {} ({})",
             ansi.bold,
+            brand,
             report.tool.version,
             ansi.reset,
             report.project.entry,

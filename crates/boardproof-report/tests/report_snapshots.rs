@@ -301,6 +301,7 @@ fn report_formats_match_golden_snapshots_and_are_byte_identical() {
                 zones: 2,
             }),
             copper_oz: Some("1oz".to_owned()),
+            ..Default::default()
         },
     );
     assert_eq!(
@@ -317,6 +318,7 @@ fn report_formats_match_golden_snapshots_and_are_byte_identical() {
                     zones: 2,
                 }),
                 copper_oz: Some("1oz".to_owned()),
+                ..Default::default()
             },
         )
     );

@@ -124,6 +124,9 @@ pub struct BoardProofConfig {
     /// Auditable rule suppression waivers (`[[waivers]]`).
     #[serde(default)]
     pub waivers: Vec<WaiverRule>,
+    /// Validated additive top-level extension sections populated when loading with a [`crate::ConfigSchemaRegistry`].
+    #[serde(skip)]
+    pub extensions: BTreeMap<String, toml::Value>,
 }
 
 impl Default for BoardProofConfig {
@@ -139,6 +142,7 @@ impl Default for BoardProofConfig {
             components: BTreeMap::new(),
             rules: BTreeMap::new(),
             waivers: Vec::new(),
+            extensions: BTreeMap::new(),
         }
     }
 }
@@ -673,8 +677,19 @@ pub struct RuleOverrideConfig {
     pub via_cluster_radius_mm: Option<f64>,
     /// Minimum routed net length in mm evaluated by `RP-003` (default `10.0`).
     pub min_net_length_mm: Option<f64>,
+    /// Validated additive parameters for externally registered rules.
+    #[serde(skip)]
+    pub extra: BTreeMap<String, toml::Value>,
 }
 impl RuleOverrideConfig {
+    /// Decode validated extra parameters for this rule into a typed struct `T`.
+    pub fn extra_as<T: serde::de::DeserializeOwned>(&self) -> Result<T, toml::de::Error> {
+        let mut table = toml::Table::new();
+        for (k, v) in &self.extra {
+            table.insert(k.clone(), v.clone());
+        }
+        toml::Value::Table(table).try_into()
+    }
     /// Effective pull-up resistance limits, in ohms.
     pub fn pullup_range(&self) -> (f64, f64) {
         (

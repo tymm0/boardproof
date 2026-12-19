@@ -9,10 +9,16 @@ use geometry::Gap;
 use std::sync::LazyLock;
 
 pub struct DfmEngine;
-static RULES: LazyLock<Vec<RuleDescriptor>> = LazyLock::new(|| {
+static CATALOG: LazyLock<Vec<RuleCatalogEntry>> = LazyLock::new(|| {
     all_rule_catalog()
         .iter()
+        .copied()
         .filter(|r| r.engine == "dfm")
+        .collect()
+});
+static RULES: LazyLock<Vec<RuleDescriptor>> = LazyLock::new(|| {
+    CATALOG
+        .iter()
         .map(RuleCatalogEntry::as_descriptor)
         .collect()
 });
@@ -247,6 +253,22 @@ impl VerificationEngine for DfmEngine {
     }
     fn rule_descriptors(&self) -> &[RuleDescriptor] {
         &RULES
+    }
+    fn catalog_entries(&self) -> &[RuleCatalogEntry] {
+        &CATALOG
+    }
+    fn skipped_rules(&self, ctx: &AnalysisContext<'_>) -> BTreeMap<String, RuleSkip> {
+        let mut skipped = BTreeMap::new();
+        if ctx.graph.metadata.copper_layers == 0 {
+            for rule in CATALOG.iter().filter(|r| !r.is_meta()) {
+                skipped.insert(rule.id.to_owned(), RuleSkip::full("missing pcb"));
+            }
+        } else {
+            for id in Self::skipped_profile_rules(ctx) {
+                skipped.insert(id.to_owned(), RuleSkip::full("no applicable fab profile"));
+            }
+        }
+        skipped
     }
     fn run(&self, ctx: &AnalysisContext<'_>) -> Vec<Diagnostic> {
         let layers = ctx.graph.metadata.copper_layers;
