@@ -1,11 +1,9 @@
 //! Presentation state. Row numbers always index the worker's original report.
 use super::{Command, Event, Options};
 use boardproof_config::{Fab, Silkscreen, WaiverRule};
-use boardproof_report::ReportV1;
+use boardproof_report::{ReportV1, filterable_engines};
 use boardproof_rules::{Diagnostic, Severity};
 use std::path::PathBuf;
-
-pub(super) const ENGINES: [&str; 4] = ["ee", "dfm", "thm", "rp"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Level {
@@ -34,14 +32,14 @@ impl Level {
 
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct Filters {
-    pub engine: Option<&'static str>,
+    pub engine: Option<String>,
     pub level: Option<Level>,
     pub query: String,
 }
 
 impl Filters {
     fn matches(&self, d: &Diagnostic, needle: &str) -> bool {
-        if self.engine.is_some_and(|e| e != d.engine)
+        if self.engine.as_deref().is_some_and(|e| e != d.engine)
             || self.level.is_some_and(|s| s != Level::of(d))
         {
             return false;
@@ -104,11 +102,24 @@ pub(super) struct Findings {
 }
 
 impl Findings {
+    pub fn available_engines(&self) -> Vec<String> {
+        self.report
+            .as_deref()
+            .map(|report| filterable_engines(report, &[]))
+            .unwrap_or_default()
+    }
+
     pub fn rebuild(&mut self) {
         self.rows.clear();
         if let Some(report) = &self.report {
+            let engines = filterable_engines(report, &[]);
+            if let Some(selected_engine) = self.filters.engine.as_deref() {
+                if !engines.iter().any(|e| e == selected_engine) {
+                    self.filters.engine = None;
+                }
+            }
             let needle = self.filters.query.trim().to_lowercase();
-            let mut grouped: [Vec<usize>; 5] = Default::default();
+            let mut grouped: Vec<Vec<usize>> = vec![Vec::new(); engines.len() + 1];
             for (index, d) in report
                 .diagnostics
                 .iter()
@@ -116,7 +127,10 @@ impl Findings {
                 .enumerate()
             {
                 if self.filters.matches(d, &needle) {
-                    let group = ENGINES.iter().position(|e| *e == d.engine).unwrap_or(4);
+                    let group = engines
+                        .iter()
+                        .position(|e| e == &d.engine)
+                        .unwrap_or(engines.len());
                     grouped[group].push(index);
                 }
             }

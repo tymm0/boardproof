@@ -1,10 +1,20 @@
 //! Deterministic GitHub-Flavored Markdown (GFM) summary report renderer.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use boardproof_rules::{Severity, WaiverSource};
 
-use crate::{ReportV1, RunStatus};
+use crate::{ReportV1, RunStatus, display_name_for_tool};
+
+/// Options customizing Markdown report rendering.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MarkdownOptions {
+    /// Optional display title override (defaults to [`display_name_for_tool`]).
+    pub display_name: Option<String>,
+    /// Optional map of engine ID -> human-readable engine display name for additional engines.
+    pub engine_names: BTreeMap<String, String>,
+}
 
 fn escape_md_cell(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
@@ -51,29 +61,45 @@ fn severity_badge(severity: Severity) -> &'static str {
     }
 }
 
-fn engine_display_name(id: &str) -> String {
+fn engine_display_name(id: &str, engine_names: &BTreeMap<String, String>) -> String {
     match id {
-        "ee" => "Semantic EE (`ee`)",
-        "dfm" => "Multi-Fab DFM (`dfm`)",
-        "thm" => "Thermal (`thm`)",
-        "rp" => "2L Return Path (`rp`)",
-        "config" => "Waiver Audit (`config`)",
-        other => return escape_md_cell(other),
+        "ee" => "Semantic EE (`ee`)".to_owned(),
+        "dfm" => "Multi-Fab DFM (`dfm`)".to_owned(),
+        "thm" => "Thermal (`thm`)".to_owned(),
+        "rp" => "2L Return Path (`rp`)".to_owned(),
+        "config" => "Waiver Audit (`config`)".to_owned(),
+        other => match engine_names.get(other) {
+            Some(display) => format!("{} ({})", escape_md_cell(display), code_span(other)),
+            None => escape_md_cell(other),
+        },
     }
-    .to_owned()
 }
 
-/// Render a [`ReportV1`] as deterministic GitHub-Flavored Markdown.
+/// Render a [`ReportV1`] as deterministic GitHub-Flavored Markdown with default options.
 #[must_use]
 pub fn render_markdown(report: &ReportV1) -> String {
+    render_markdown_with_options(report, &MarkdownOptions::default())
+}
+
+/// Render a [`ReportV1`] as deterministic GitHub-Flavored Markdown using explicit [`MarkdownOptions`].
+#[must_use]
+pub fn render_markdown_with_options(report: &ReportV1, options: &MarkdownOptions) -> String {
     let mut out = String::new();
+    let brand = options
+        .display_name
+        .as_deref()
+        .unwrap_or_else(|| display_name_for_tool(&report.tool));
+    let brand_cell = escape_md_cell(brand);
 
     let status_text = match report.summary.status {
         RunStatus::Pass => "PASS",
         RunStatus::Fail => "FAIL",
     };
 
-    let _ = writeln!(out, "## BoardProof Verification Report — **{status_text}**");
+    let _ = writeln!(
+        out,
+        "## {brand_cell} Verification Report — **{status_text}**"
+    );
     let _ = writeln!(out);
 
     let fabs = if report.project.fab_profiles.is_empty() {
@@ -119,7 +145,7 @@ pub fn render_markdown(report: &ReportV1) -> String {
     }
     let _ = writeln!(
         out,
-        "| **BoardProof** | {} ({}) |",
+        "| **{brand_cell}** | {} ({}) |",
         code_span(&format!("v{}", report.tool.version)),
         code_span(&report.tool.license)
     );
@@ -149,7 +175,7 @@ pub fn render_markdown(report: &ReportV1) -> String {
         let _ = writeln!(
             out,
             "| {} | {} | {} | {} |",
-            engine_display_name(engine_id),
+            engine_display_name(engine_id, &options.engine_names),
             counts.errors,
             counts.warnings,
             counts.info

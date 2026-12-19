@@ -3,6 +3,7 @@
 pub mod catalog;
 pub mod discover;
 pub mod profiles;
+pub mod registry;
 pub mod schema;
 pub mod validate;
 pub mod waiver;
@@ -12,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use miette::Diagnostic;
 use schemars::r#gen::SchemaSettings;
-use schemars::schema::RootSchema;
+use schemars::schema::{RootSchema, Schema};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -22,6 +23,12 @@ pub use discover::{
 pub use profiles::{
     BUILTIN_FAB_PROFILE_IDS, FabProfile, builtin_fab_profiles, find_builtin_profile, mm_to_nm,
 };
+pub use registry::{
+    CORE_TOP_LEVEL_KEYS, ConfigRegistryError, ConfigSchemaRegistry, ExtensionSectionSpec,
+    ExtensionValidationContext, ExtensionValidator, PathStep, RESERVED_ENGINE_IDS,
+    RESERVED_RULE_EXTENSION_KEYS, RuleExtensionSpec, is_reserved_engine_id, is_valid_engine_id,
+    is_valid_fab_profile_id, is_valid_rule_id, is_valid_section_name,
+};
 pub use schema::{
     ALL_ENGINE_IDS, ALL_RULE_IDS, BoardProofConfig, ComponentConfig, CustomFabProfile, DfmConfig,
     DfmOverrides, DiffPairConfig, Fab, FabProfileSelection, NetClassConfig, NetConfig,
@@ -30,7 +37,7 @@ pub use schema::{
 };
 pub use validate::{
     ConfigDiagnostic, byte_offset_to_line_col, edit_distance, parse_and_validate_toml,
-    suggest_closest,
+    parse_and_validate_toml_with_registry, suggest_closest,
 };
 pub use waiver::{
     ExpiredWaiverInfo, IsoDate, MIN_WAIVER_REASON_LEN, MatchedWaiver, UnusedWaiverInfo,
@@ -208,6 +215,9 @@ pub struct EffectiveConfig {
     pub force_enabled_rules: BTreeSet<String>,
     /// Rule IDs explicitly disabled via `--disable-rule`.
     pub force_disabled_rules: BTreeSet<String>,
+    /// Validated additive top-level extension sections forwarded from `boardproof.toml`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extensions: BTreeMap<String, toml::Value>,
 }
 
 impl Default for EffectiveConfig {
@@ -241,21 +251,49 @@ impl EffectiveConfig {
             enabled_engines: ALL_ENGINE_IDS.iter().map(|s| (*s).to_owned()).collect(),
             force_enabled_rules: BTreeSet::new(),
             force_disabled_rules: BTreeSet::new(),
+            extensions: BTreeMap::new(),
         }
     }
 
-    /// Resolve without a PCB. Use [`Self::resolve_for_board`] for board verification.
+    /// Resolve without a PCB using the default core schema registry.
     pub fn resolve(raw: &BoardProofConfig, cli: &CliOverrides) -> Result<Self, ConfigError> {
         Self::resolve_for_board(raw, cli, 0, None)
     }
 
-    /// Resolve manufacturer profiles after KiCad ingestion. Only explicit outer copper
-    /// thickness participates in matching. Absent stackup data uses the 1 oz tier.
+    /// Resolve without a PCB using an explicit [`ConfigSchemaRegistry`].
+    pub fn resolve_with_registry(
+        raw: &BoardProofConfig,
+        cli: &CliOverrides,
+        registry: &ConfigSchemaRegistry,
+    ) -> Result<Self, ConfigError> {
+        Self::resolve_for_board_with_registry(raw, cli, 0, None, registry)
+    }
+
+    /// Resolve manufacturer profiles after KiCad ingestion using the default core schema registry.
+    /// Only explicit outer copper thickness participates in matching. Absent stackup data uses the 1 oz tier.
     pub fn resolve_for_board(
         raw: &BoardProofConfig,
         cli: &CliOverrides,
         layers: u8,
         outer_nm: Option<i64>,
+    ) -> Result<Self, ConfigError> {
+        Self::resolve_for_board_with_registry(
+            raw,
+            cli,
+            layers,
+            outer_nm,
+            &ConfigSchemaRegistry::core(),
+        )
+    }
+
+    /// Resolve manufacturer profiles and overrides after KiCad ingestion using an explicit
+    /// [`ConfigSchemaRegistry`].
+    pub fn resolve_for_board_with_registry(
+        raw: &BoardProofConfig,
+        cli: &CliOverrides,
+        layers: u8,
+        outer_nm: Option<i64>,
+        registry: &ConfigSchemaRegistry,
     ) -> Result<Self, ConfigError> {
         let invalid = |msg: &str| ConfigError::InvalidOverride {
             message: msg.to_owned(),
@@ -279,11 +317,12 @@ impl EffectiveConfig {
             })
             .filter(|_| fab.is_none());
         let silkscreen = cli.silkscreen.unwrap_or(raw.dfm.silkscreen);
+        let all_builtin_profiles = registry.all_builtin_fab_profiles();
         let mut fab_note = None;
         let selected_profile_ids = if let Some(ids) = pinned {
-            if ids.is_empty() || ids.iter().any(|id| id.trim().is_empty()) {
+            if ids.is_empty() || ids.iter().any(|id| !is_valid_fab_profile_id(id)) {
                 return Err(invalid(
-                    "fab_profile requires at least one profile and each ID must be nonblank",
+                    "fab_profile requires at least one canonical profile ID (non-empty, without whitespace, control characters, or commas)",
                 ));
             }
             ids
@@ -294,7 +333,8 @@ impl EffectiveConfig {
                 ));
             }
             let thickness = outer_nm.unwrap_or(35_000);
-            let matched = manufacturer.matching_profile(layers, thickness);
+            let matched =
+                manufacturer.matching_profile_in(&all_builtin_profiles, layers, thickness);
             if layers > 0 {
                 if matched.is_none() {
                     fab_note = Some(format!(
@@ -322,8 +362,26 @@ impl EffectiveConfig {
             vec![]
         };
 
-        let mut known_profiles: Vec<&str> = BUILTIN_FAB_PROFILE_IDS.to_vec();
+        let builtin_ids = registry.all_builtin_fab_profile_ids();
+        let mut known_profiles: Vec<&str> = builtin_ids.iter().map(String::as_str).collect();
         for custom_id in raw.dfm.custom_profiles.keys() {
+            if !is_valid_fab_profile_id(custom_id) {
+                return Err(ConfigError::InvalidOverride {
+                    message: format!("invalid custom profile ID `{custom_id}`"),
+                    help: Some(
+                        "Use a non-empty profile ID without whitespace, control characters, or commas."
+                            .to_owned(),
+                    ),
+                });
+            }
+            if registry.is_builtin_fab_profile(custom_id) {
+                return Err(ConfigError::InvalidOverride {
+                    message: format!(
+                        "custom profile `{custom_id}` conflicts with a built-in profile"
+                    ),
+                    help: Some("Choose a distinct custom profile ID.".to_owned()),
+                });
+            }
             known_profiles.push(custom_id.as_str());
         }
 
@@ -331,20 +389,19 @@ impl EffectiveConfig {
         let mut dedup_ids = Vec::with_capacity(selected_profile_ids.len());
         let mut seen = BTreeSet::new();
         for id in selected_profile_ids {
-            let trimmed = id.trim();
-            if !seen.insert(trimmed.to_owned()) {
+            if !seen.insert(id.clone()) {
                 continue;
             }
-            let mut base = if let Some(builtin) = find_builtin_profile(trimmed) {
+            let mut base = if let Some(builtin) = registry.find_builtin_fab_profile(&id) {
                 builtin
-            } else if let Some(custom) = raw.dfm.custom_profiles.get(trimmed) {
-                FabProfile::from_custom(trimmed.to_owned(), custom)
+            } else if let Some(custom) = raw.dfm.custom_profiles.get(&id) {
+                FabProfile::from_custom(id.clone(), custom)
             } else {
-                let help = suggest_closest(trimmed, &known_profiles)
+                let help = suggest_closest(&id, &known_profiles)
                     .map(|s| format!("Did you mean \"{s}\"?"))
                     .or_else(|| Some(format!("Available profiles: {}", known_profiles.join(", "))));
                 return Err(ConfigError::InvalidOverride {
-                    message: format!("unknown fabricator profile `{trimmed}`"),
+                    message: format!("unknown fabricator profile `{id}`"),
                     help,
                 });
             };
@@ -362,25 +419,26 @@ impl EffectiveConfig {
             if let Some(field) = profile.inverted_recommendation() {
                 return Err(ConfigError::InvalidOverride {
                     message: format!(
-                        "profile `{trimmed}` requires recommended_{field}_mm >= min_{field}_mm"
+                        "profile `{id}` requires recommended_{field}_mm >= min_{field}_mm"
                     ),
                     help: Some("Check the selected profile and [dfm.overrides].".to_owned()),
                 });
             }
             resolved_fab_profiles.push(profile);
-            dedup_ids.push(trimmed.to_owned());
+            dedup_ids.push(id);
         }
 
+        let engine_id_refs: Vec<&str> = registry.engine_ids().iter().map(String::as_str).collect();
         let enabled_engines: BTreeSet<String> = match &cli.engines {
             Some(engines) if !engines.is_empty() => {
                 let mut set = BTreeSet::new();
                 for eng in engines {
                     let lower = eng.trim().to_ascii_lowercase();
-                    if !ALL_ENGINE_IDS.contains(&lower.as_str()) {
-                        let help = suggest_closest(&lower, &ALL_ENGINE_IDS)
+                    if !engine_id_refs.contains(&lower.as_str()) {
+                        let help = suggest_closest(&lower, &engine_id_refs)
                             .map(|s| format!("Did you mean \"{s}\"?"))
                             .or_else(|| {
-                                Some(format!("Valid engines: {}", ALL_ENGINE_IDS.join(", ")))
+                                Some(format!("Valid engines: {}", engine_id_refs.join(", ")))
                             });
                         return Err(ConfigError::InvalidOverride {
                             message: format!("unknown verification engine `{eng}`"),
@@ -391,18 +449,18 @@ impl EffectiveConfig {
                 }
                 set
             }
-            _ => ALL_ENGINE_IDS.iter().map(|s| (*s).to_owned()).collect(),
+            _ => registry.engine_ids().iter().cloned().collect(),
         };
 
         let mut force_enabled_rules = BTreeSet::new();
         for rule_id in &cli.enable_rules {
-            let canonical = canonicalize_rule_id(rule_id)?;
+            let canonical = canonicalize_rule_id_with_registry(rule_id, registry)?;
             force_enabled_rules.insert(canonical);
         }
 
         let mut force_disabled_rules = BTreeSet::new();
         for rule_id in &cli.disable_rules {
-            let canonical = canonicalize_rule_id(rule_id)?;
+            let canonical = canonicalize_rule_id_with_registry(rule_id, registry)?;
             force_disabled_rules.insert(canonical);
         }
 
@@ -429,7 +487,19 @@ impl EffectiveConfig {
             enabled_engines,
             force_enabled_rules,
             force_disabled_rules,
+            extensions: raw.extensions.clone(),
         })
+    }
+
+    /// Decode a validated extension section into a typed Rust struct `T`, if present.
+    pub fn extension_as<T: serde::de::DeserializeOwned>(
+        &self,
+        section: &str,
+    ) -> Result<Option<T>, toml::de::Error> {
+        match self.extensions.get(section) {
+            Some(value) => value.clone().try_into().map(Some),
+            None => Ok(None),
+        }
     }
 
     /// Returns whether a given engine ID is enabled for execution.
@@ -477,15 +547,24 @@ impl EffectiveConfig {
     }
 }
 
-fn canonicalize_rule_id(raw: &str) -> Result<String, ConfigError> {
+fn canonicalize_rule_id_with_registry(
+    raw: &str,
+    registry: &ConfigSchemaRegistry,
+) -> Result<String, ConfigError> {
     let trimmed = raw.trim();
-    if let Some(&canonical) = ALL_RULE_IDS
+    if let Some(canonical) = registry
+        .selectable_rule_ids()
         .iter()
-        .find(|&&id| id.eq_ignore_ascii_case(trimmed))
+        .find(|id| id.eq_ignore_ascii_case(trimmed))
     {
-        return Ok(canonical.to_owned());
+        return Ok(canonical.clone());
     }
-    let help = suggest_closest(trimmed, ALL_RULE_IDS.as_slice())
+    let candidates: Vec<&str> = registry
+        .selectable_rule_ids()
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let help = suggest_closest(trimmed, &candidates)
         .map(|s| format!("Did you mean \"{s}\"?"))
         .or_else(|| Some("Run `boardproof list-rules` to see all valid Rule IDs.".to_owned()));
     Err(ConfigError::InvalidOverride {
@@ -515,16 +594,34 @@ impl LoadedConfig {
     }
 }
 
-/// Parse and strictly validate a `boardproof.toml` string.
+/// Parse and strictly validate a `boardproof.toml` string using the core schema registry.
 pub fn load_config_from_str(
     source_name: &str,
     content: &str,
 ) -> Result<BoardProofConfig, ConfigError> {
-    parse_and_validate_toml(source_name, content).map_err(ConfigError::Validation)
+    load_config_from_str_with_registry(source_name, content, &ConfigSchemaRegistry::core())
 }
 
-/// Load and strictly validate a `boardproof.toml` file from disk.
+/// Parse and strictly validate a `boardproof.toml` string using an explicit [`ConfigSchemaRegistry`].
+pub fn load_config_from_str_with_registry(
+    source_name: &str,
+    content: &str,
+    registry: &ConfigSchemaRegistry,
+) -> Result<BoardProofConfig, ConfigError> {
+    parse_and_validate_toml_with_registry(source_name, content, registry)
+        .map_err(ConfigError::Validation)
+}
+
+/// Load and strictly validate a `boardproof.toml` file from disk using the core schema registry.
 pub fn load_config_file(path: &Path) -> Result<BoardProofConfig, ConfigError> {
+    load_config_file_with_registry(path, &ConfigSchemaRegistry::core())
+}
+
+/// Load and strictly validate a `boardproof.toml` file from disk using an explicit [`ConfigSchemaRegistry`].
+pub fn load_config_file_with_registry(
+    path: &Path,
+    registry: &ConfigSchemaRegistry,
+) -> Result<BoardProofConfig, ConfigError> {
     if !path.is_file() {
         return Err(ConfigError::NotFound {
             path: path.to_path_buf(),
@@ -535,25 +632,41 @@ pub fn load_config_file(path: &Path) -> Result<BoardProofConfig, ConfigError> {
         source,
     })?;
     let name = path.to_string_lossy().replace('\\', "/");
-    load_config_from_str(&name, &content)
+    load_config_from_str_with_registry(&name, &content, registry)
 }
 
-/// Discover and load `boardproof.toml` using canonical precedence rules.
+/// Discover and load `boardproof.toml` using canonical precedence rules and the core schema registry.
 pub fn discover_and_load(
     explicit_config: Option<&Path>,
     target: &Path,
 ) -> Result<LoadedConfig, ConfigError> {
+    discover_and_load_with_registry(explicit_config, target, &ConfigSchemaRegistry::core())
+}
+
+/// Discover and load `boardproof.toml` using canonical precedence rules and an explicit [`ConfigSchemaRegistry`].
+pub fn discover_and_load_with_registry(
+    explicit_config: Option<&Path>,
+    target: &Path,
+    registry: &ConfigSchemaRegistry,
+) -> Result<LoadedConfig, ConfigError> {
     let source = discover_config_path(explicit_config, target);
     let config = match source.path() {
-        Some(path) => load_config_file(path)?,
+        Some(path) => load_config_file_with_registry(path, registry)?,
         None => BoardProofConfig::default(),
     };
     Ok(LoadedConfig { source, config })
 }
 
-/// Generate a JSON Schema (Draft 2020-12) for [`BoardProofConfig`].
+/// Generate a JSON Schema (Draft 2020-12) for [`BoardProofConfig`] with core settings only.
 #[must_use]
 pub fn export_json_schema() -> RootSchema {
+    export_json_schema_with_registry(&ConfigSchemaRegistry::core())
+}
+
+/// Generate a JSON Schema (Draft 2020-12) for [`BoardProofConfig`] including any additive
+/// extension sections and rule parameter schemas registered in `registry`.
+#[must_use]
+pub fn export_json_schema_with_registry(registry: &ConfigSchemaRegistry) -> RootSchema {
     let mut settings = SchemaSettings::draft2019_09();
     settings.meta_schema = Some("https://json-schema.org/draft/2020-12/schema".to_owned());
     let mut schema = settings
@@ -564,12 +677,50 @@ pub fn export_json_schema() -> RootSchema {
         "Configuration schema for BoardProof deterministic KiCad 8/9/10 verification (schema_version = 1)."
             .to_owned(),
     );
+
+    if registry.has_config_extensions() {
+        for (name, spec) in registry.extension_sections() {
+            let prefix = registry::section_schema_prefix(name);
+            let namespaced = registry::merge_namespaced_schema(&mut schema, &prefix, &spec.schema);
+            schema
+                .schema
+                .object()
+                .properties
+                .insert(name.clone(), Schema::Object(namespaced));
+        }
+
+        if !registry.rule_extensions().is_empty() {
+            let mut merged_rules = BTreeMap::new();
+            for (rule_id, spec) in registry.rule_extensions() {
+                let rule_schema = registry::merge_rule_extension_schema(&mut schema, spec);
+                merged_rules.insert(rule_id.clone(), rule_schema);
+            }
+            if let Some(Schema::Object(rules_prop)) =
+                schema.schema.object().properties.get_mut("rules")
+            {
+                let rules_obj = rules_prop.object();
+                for (rule_id, rule_schema) in merged_rules {
+                    rules_obj.properties.insert(rule_id, rule_schema);
+                }
+            }
+        }
+    }
+
+    registry::normalize_draft2020_12_root_schema(&mut schema);
     schema
 }
 
 /// Render the JSON Schema (Draft 2020-12) for `boardproof.toml` as deterministic pretty-printed JSON.
 pub fn export_json_schema_string() -> Result<String, serde_json::Error> {
-    let schema = export_json_schema();
+    export_json_schema_string_with_registry(&ConfigSchemaRegistry::core())
+}
+
+/// Render the JSON Schema (Draft 2020-12) for `boardproof.toml` with registered extensions as
+/// deterministic pretty-printed JSON.
+pub fn export_json_schema_string_with_registry(
+    registry: &ConfigSchemaRegistry,
+) -> Result<String, serde_json::Error> {
+    let schema = export_json_schema_with_registry(registry);
     let mut out = serde_json::to_string_pretty(&schema)?;
     out.push('\n');
     Ok(out)

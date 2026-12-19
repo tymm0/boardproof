@@ -12,12 +12,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use boardproof_ir::{DesignGraph, SpatialIndex};
-use boardproof_rules::{Diagnostic, MetricValue, RuleDescriptor, Severity, WaiverSource};
+use boardproof_rules::{
+    Diagnostic, MetricValue, RuleCatalogEntry, RuleDescriptor, Severity, WaiverSource,
+};
 
 use crate::svg::{
     DiagFocus, SvgBoard, format_f64_mm, render_board_svg, render_board_svg_with_index,
 };
-use crate::{BoardStats, ReportV1, RunStatus};
+use crate::{BoardStats, ReportV1, RunStatus, display_name_for_tool, filterable_engines};
 
 /// Embedded vanilla JavaScript driving pan/zoom, layer toggles, sidebar
 /// filtering, and finding-to-SVG selection. Kept strictly under 15 KB unminified.
@@ -338,8 +340,14 @@ pub struct HtmlReportOptions {
     pub stats: Option<BoardStats>,
     /// Copper weight summary label (e.g., `"1oz"`, `"2oz"`).
     pub copper_oz: Option<String>,
-    /// Rules executed during this verification run (used for the rule pass/fail matrix).
+    /// Enabled rule descriptors for this run (used for rule pass/fail matrix disabled vs skipped state).
     pub executed_rules: Vec<RuleDescriptor>,
+    /// Optional rule catalog driving the rule pass/fail matrix and tooltips (defaults to core catalog when empty).
+    pub catalog: Vec<RuleCatalogEntry>,
+    /// Optional ordered filterable engine IDs for sidebar filter buttons (defaults to registered engines in report).
+    pub filter_engines: Vec<String>,
+    /// Optional display brand override (defaults to [`display_name_for_tool`]).
+    pub display_name: Option<String>,
 }
 
 fn escape_html(raw: &str) -> String {
@@ -431,7 +439,11 @@ fn build_viewer_data_json(view_box: [f64; 4], focus: &[DiagFocus]) -> String {
     escape_json_for_script(&out)
 }
 
-fn render_rule_matrix(report: &ReportV1, executed: &[RuleDescriptor]) -> String {
+fn render_rule_matrix(
+    report: &ReportV1,
+    executed: &[RuleDescriptor],
+    catalog: &[RuleCatalogEntry],
+) -> (String, usize) {
     let executed_ids: BTreeSet<&str> = executed.iter().map(|r| r.id).collect();
     let mut active_counts: BTreeMap<&str, (usize, usize, usize)> = BTreeMap::new();
     for d in &report.diagnostics {
@@ -447,11 +459,19 @@ fn render_rule_matrix(report: &ReportV1, executed: &[RuleDescriptor]) -> String 
         *waived_counts.entry(d.rule_id.as_str()).or_default() += 1;
     }
 
+    let analysis_rules: Vec<&RuleCatalogEntry> =
+        catalog.iter().filter(|rule| !rule.is_meta()).collect();
+    let core_analysis_count = boardproof_rules::all_rule_catalog()
+        .iter()
+        .filter(|rule| !rule.is_meta())
+        .count();
+    let is_core_only = analysis_rules.len() == core_analysis_count
+        && analysis_rules
+            .iter()
+            .all(|r| boardproof_rules::find_rule_catalog(r.id).is_some());
+
     let mut rows = String::new();
-    for rule in boardproof_rules::all_rule_catalog() {
-        if matches!(rule.id, "WAIVER-EXPIRED" | "WAIVER-UNUSED" | "DFM-PROFILE") {
-            continue;
-        }
+    for rule in &analysis_rules {
         let (badge_cls, status_text) =
             if let Some(&(errs, warns, infos)) = active_counts.get(rule.id) {
                 if errs > 0 {
@@ -482,13 +502,22 @@ fn render_rule_matrix(report: &ReportV1, executed: &[RuleDescriptor]) -> String 
         );
     }
 
-    format!(
+    let heading = if is_core_only {
+        format!(
+            "Rule Pass/Fail Matrix ({} Core Rules)",
+            analysis_rules.len()
+        )
+    } else {
+        format!("Rule Pass/Fail Matrix ({} Rules)", analysis_rules.len())
+    };
+    let html = format!(
         "<div class=\"panel-scroll\">\n\
-<h2 class=\"panel-title\">Rule Pass/Fail Matrix (33 Core Rules)</h2>\n\
+<h2 class=\"panel-title\">{heading}</h2>\n\
 <table class=\"audit-table\"><thead><tr><th>Rule</th><th>Engine</th><th>Title</th><th>Status</th></tr></thead><tbody>\n\
 {rows}</tbody></table>\n\
 </div>\n"
-    )
+    );
+    (html, analysis_rules.len())
 }
 
 fn render_waived_drawer(report: &ReportV1) -> String {
@@ -776,8 +805,29 @@ fn render_viewer(report: &ReportV1, board: SvgBoard, options: &HtmlReportOptions
         "<div class=\"sch-only-banner\">Schematic-only verification run (no PCB geometry present). Inspect findings in the sidebar.</div>\n".to_owned()
     };
 
+    let active_catalog: &[RuleCatalogEntry] = if options.catalog.is_empty() {
+        boardproof_rules::all_rule_catalog()
+    } else {
+        &options.catalog
+    };
+    let brand = options
+        .display_name
+        .as_deref()
+        .unwrap_or_else(|| display_name_for_tool(&report.tool));
+    let engines = filterable_engines(report, &options.filter_engines);
+    let mut engine_filter_buttons = String::new();
+    for engine_id in &engines {
+        let _ = write!(
+            engine_filter_buttons,
+            "\n<button type=\"button\" data-filter-engine=\"{}\">{}</button>",
+            escape_html(engine_id),
+            escape_html(&engine_id.to_ascii_uppercase()),
+        );
+    }
+
     let cards_html = render_diagnostic_cards(report);
-    let matrix_html = render_rule_matrix(report, &options.executed_rules);
+    let (matrix_html, rule_count) =
+        render_rule_matrix(report, &options.executed_rules, active_catalog);
     let waived_html = render_waived_drawer(report);
 
     format!(
@@ -787,7 +837,7 @@ fn render_viewer(report: &ReportV1, board: SvgBoard, options: &HtmlReportOptions
 <meta charset=\"utf-8\">\n\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
 <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'\">\n\
-<title>BoardProof Report — {entry}</title>\n\
+<title>{brand} Report — {entry}</title>\n\
 <style>\n\
 :root{{--bg:#0d1117;--panel:#161b22;--panel2:#1c2128;--border:#30363d;--text:#e6edf3;--muted:#8b949e;--err:#ef4444;--warn:#f59e0b;--info:#38bdf8;--pass:#22c55e;--waived:#94a3b8;}}\n\
 *{{box-sizing:border-box;}}\n\
@@ -872,7 +922,7 @@ footer{{flex:0 0 auto;padding:0.38rem 0.9rem;font-size:0.72rem;color:var(--muted
 </head>\n\
 <body>\n\
 <header>\n\
-  <div class=\"brand\"><h1>BoardProof v{version}</h1><span class=\"pill {status_class}\">{status_label}</span></div>\n\
+  <div class=\"brand\"><h1>{brand} v{version}</h1><span class=\"pill {status_class}\">{status_label}</span></div>\n\
   <div class=\"meta-bar\">\n\
     <span><strong>Project:</strong> <code>{entry}</code></span>\n\
     <span><strong>KiCad:</strong> {kicad}</span>\n\
@@ -904,18 +954,14 @@ footer{{flex:0 0 auto;padding:0.38rem 0.9rem;font-size:0.72rem;color:var(--muted
   <aside class=\"sidebar\" aria-label=\"Inspector\">\n\
     <div class=\"sidebar-tabs\" role=\"tablist\">\n\
       <button type=\"button\" role=\"tab\" class=\"active\" data-tab=\"findings\" aria-selected=\"true\">Findings ({total_all})</button>\n\
-      <button type=\"button\" role=\"tab\" data-tab=\"matrix\" aria-selected=\"false\">Rules (33)</button>\n\
+      <button type=\"button\" role=\"tab\" data-tab=\"matrix\" aria-selected=\"false\">Rules ({rule_count})</button>\n\
       <button type=\"button\" role=\"tab\" data-tab=\"waived\" aria-selected=\"false\">Waived ({waived})</button>\n\
     </div>\n\
     <div class=\"tab-panel active\" data-tab-panel=\"findings\">\n\
       <div class=\"filters\">\n\
         <input id=\"bp-search\" type=\"search\" placeholder=\"Search rule, net, RefDes, or message...\" aria-label=\"Filter findings\">\n\
         <div class=\"filter-row\">\n\
-          <button type=\"button\" class=\"active\" data-filter-engine=\"all\">All</button>\n\
-          <button type=\"button\" data-filter-engine=\"ee\">EE</button>\n\
-          <button type=\"button\" data-filter-engine=\"dfm\">DFM</button>\n\
-          <button type=\"button\" data-filter-engine=\"thm\">THM</button>\n\
-          <button type=\"button\" data-filter-engine=\"rp\">RP</button>\n\
+          <button type=\"button\" class=\"active\" data-filter-engine=\"all\">All</button>{engine_filter_buttons}\n\
         </div>\n\
         <div class=\"filter-row\">\n\
           <button type=\"button\" class=\"active\" data-filter-sev=\"all\">All ({total_all})</button>\n\
@@ -943,6 +989,7 @@ footer{{flex:0 0 auto;padding:0.38rem 0.9rem;font-size:0.72rem;color:var(--muted
 <script>{viewer_js}</script>\n\
 </body>\n\
 </html>\n",
+        brand = escape_html(brand),
         entry = escape_html(&report.project.entry),
         version = escape_html(&report.tool.version),
         status_class = status_class,
@@ -958,6 +1005,8 @@ footer{{flex:0 0 auto;padding:0.38rem 0.9rem;font-size:0.72rem;color:var(--muted
         viewport_banner = viewport_banner,
         svg_markup = board.markup,
         total_all = report.diagnostics.len() + report.waived_diagnostics.len(),
+        rule_count = rule_count,
+        engine_filter_buttons = engine_filter_buttons,
         errors = report.summary.errors,
         warnings = report.summary.warnings,
         info = report.summary.info,
@@ -1032,6 +1081,7 @@ pub fn render_html_stub(report: &ReportV1) -> String {
         waived_section.push_str("</tbody></table>");
     }
 
+    let brand = display_name_for_tool(&report.tool);
     format!(
         "<!DOCTYPE html>\n\
 <html lang=\"en\">\n\
@@ -1039,7 +1089,7 @@ pub fn render_html_stub(report: &ReportV1) -> String {
 <meta charset=\"utf-8\">\n\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
 <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n\
-<title>BoardProof Report — {entry}</title>\n\
+<title>{brand} Report — {entry}</title>\n\
 <style>\n\
 body{{font-family:system-ui,-apple-system,sans-serif;margin:2rem;color:#111827;background:#f9fafb;}}\n\
 header{{display:flex;align-items:center;gap:1rem;margin-bottom:1.5rem;}}\n\
@@ -1053,7 +1103,7 @@ footer{{margin-top:2rem;font-size:0.85rem;color:#4b5563;}}\n\
 </style>\n\
 </head>\n\
 <body>\n\
-<header><h1>BoardProof v{version}</h1><span class=\"badge {status_class}\">{status_label}</span></header>\n\
+<header><h1>{brand} v{version}</h1><span class=\"badge {status_class}\">{status_label}</span></header>\n\
 <p><strong>Project:</strong> <code>{entry}</code> | <strong>KiCad:</strong> {kicad} | <strong>Layers:</strong> {layers} | <strong>Variant:</strong> {variant} | <strong>Fabs:</strong> {fabs}</p>\n\
 <p><strong>Summary:</strong> {errors} errors, {warnings} warnings, {info} info ({waived} waived)</p>\n\
 <h2>Findings</h2>\n\
@@ -1063,6 +1113,7 @@ footer{{margin-top:2rem;font-size:0.85rem;color:#4b5563;}}\n\
 <footer>{disclaimer}</footer>\n\
 </body>\n\
 </html>\n",
+        brand = escape_html(brand),
         entry = escape_html(&report.project.entry),
         version = escape_html(&report.tool.version),
         status_class = status_class,

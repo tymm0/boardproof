@@ -89,7 +89,7 @@ fn filters_keep_stable_ipc_indexes_and_schematic_selection_stays_local() {
         session.command_for_row(0),
         Some(Command::Highlight(0))
     ));
-    session.findings.filters.engine = Some("rp");
+    session.findings.filters.engine = Some("rp".to_owned());
     session.findings.rebuild();
     assert!(session.findings.navigate(false).is_none());
 }
@@ -135,12 +135,15 @@ fn switching_manufacturers_removes_incompatible_overrides() {
 
 fn window() -> (Window, Receiver<Command>) {
     let (tx, commands) = mpsc::channel();
+    let defaults = NativeAppConfig::default();
     let mut app = Window {
         tx,
         rx: mpsc::channel().1,
         options: Options::default(),
         clipboard: None,
         state: Session::default(),
+        brand_name: defaults.brand_name,
+        fab_profile_ids: defaults.fab_profile_ids,
     };
     app.state.accept(Event::Results(report(), vec![]));
     (app, commands)
@@ -303,5 +306,104 @@ fn keyboard_navigation_is_gated_and_row_names_reach_accesskit() {
     assert!(matches!(
         commands.try_recv(),
         Err(TryRecvError::Disconnected)
+    ));
+}
+
+#[test]
+fn data_driven_engine_filters_expose_external_engines_and_exclude_config_bucket() {
+    use boardproof_report::{
+        EngineCoverage, ReportBuildOptions, ToolInfo, build_report_v1_with_options,
+    };
+
+    let mut project: ProjectSummary = serde_json::from_value(serde_json::json!({
+        "entry": "Board test/Plant1337.kicad_pcb",
+        "variant": "default",
+        "kicad_version_detected": "9",
+        "copper_layers": 4,
+        "fab_profiles": ["jlcpcb-4l-1oz"],
+        "silkscreen": "standard",
+        "stackup_inferred": false,
+        "unfilled_zones": [],
+        "stale_zones": [],
+        "zone_fills_cached_unverified": false
+    }))
+    .unwrap();
+    for id in ["dfm", "ee", "rp", "thm", "alpha"] {
+        project
+            .engine_coverage
+            .insert(id.to_owned(), EngineCoverage::Executed);
+    }
+
+    let ext_diag = Diagnostic {
+        fingerprint: "abcdef0123456789".into(),
+        rule_id: "ALP-001".into(),
+        subtype: "synthetic".into(),
+        engine: "alpha".into(),
+        severity: Severity::Warning,
+        confidence: Confidence::Exact,
+        title: "External engine finding".into(),
+        message: "Synthetic finding".into(),
+        remediation: "Review geometry".into(),
+        location: Location::from_nm("board.kicad_pcb", Some(1), "F.Cu", Some(1000), Some(2000)),
+        related_locations: vec![],
+        overlay_geometry: vec![],
+        kicad_uuids: vec!["uuid-ext-1".into()],
+        metrics: Default::default(),
+        refs: vec![],
+        nets: vec![],
+        waiver: None,
+    };
+    let waiver_audit = Diagnostic {
+        fingerprint: "fedcba9876543210".into(),
+        rule_id: "WAIVER-EXPIRED".into(),
+        subtype: "expired_waiver".into(),
+        engine: "config".into(),
+        severity: Severity::Warning,
+        confidence: Confidence::Exact,
+        title: "Expired waiver".into(),
+        message: "Waiver expired".into(),
+        remediation: "Update waiver".into(),
+        location: Location::from_nm("boardproof.toml", None, "waivers", None, None),
+        related_locations: vec![],
+        overlay_geometry: vec![],
+        kicad_uuids: vec![],
+        metrics: Default::default(),
+        refs: vec![],
+        nets: vec![],
+        waiver: None,
+    };
+
+    let built = Box::new(build_report_v1_with_options(
+        project,
+        vec![ext_diag, waiver_audit],
+        &ReportBuildOptions {
+            tool: ToolInfo::default(),
+            engine_ids: vec![
+                "alpha".into(),
+                "dfm".into(),
+                "ee".into(),
+                "rp".into(),
+                "thm".into(),
+            ],
+            fail_on: FailThreshold::Error,
+        },
+    ));
+    assert!(built.summary.by_engine.contains_key("config"));
+
+    let mut session = Session::default();
+    session.accept(Event::Results(built, vec![]));
+    assert_eq!(
+        session.findings.available_engines(),
+        vec!["ee", "dfm", "thm", "rp", "alpha"]
+    );
+
+    session.findings.filters.engine = Some("alpha".to_owned());
+    session.findings.rebuild();
+    assert_eq!(session.findings.rows.len(), 1);
+    let idx = session.findings.rows[0];
+    assert_eq!(session.findings.at(idx).rule_id, "ALP-001");
+    assert!(matches!(
+        session.command_for_row(idx),
+        Some(Command::Highlight(i)) if i == idx
     ));
 }

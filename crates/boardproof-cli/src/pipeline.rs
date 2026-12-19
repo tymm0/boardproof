@@ -4,24 +4,26 @@
 //! and standalone HTML as the CLI. No CLI process, output file or JSON bridge
 //! is involved. Only the CLI adapter may request report destinations.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use boardproof_config::{
-    CliOverrides, ConfigError, EffectiveConfig, Fab, IsoDate, Silkscreen, discover_and_load,
+    CliOverrides, ConfigError, EffectiveConfig, Fab, IsoDate, Silkscreen,
+    discover_and_load_with_registry,
 };
 use boardproof_kicad::{DesignGraph, KicadLoadError, LoadMode, load_design, normalize_posix_path};
 use boardproof_report::{
-    BoardStats, FailThreshold, HtmlReportOptions, ProjectSummary, ReportV1, build_report_v1,
-    render_html_with_index,
+    BoardStats, FailThreshold, HtmlReportOptions, ProjectSummary, ReportV1,
+    build_report_v1_with_options, render_html_with_index,
 };
 use boardproof_rules::{
-    AnalysisContext, DfmEngine, ReturnPathEngine, RuleDescriptor, RunMetadata, SemanticEngine,
-    SpatialIndex, ThermalEngine, VerificationEngine, run_engines_with_config,
+    AnalysisContext, EngineContractError, RuleDescriptor, RuleSkip, RuleSkipKind, RunMetadata,
+    SpatialIndex,
 };
 
+use crate::host::HostConfig;
 use crate::safety::{
     self, OutputRequest, PathSafetyError, collect_protected_inputs, validate_output_paths,
 };
@@ -61,14 +63,24 @@ pub enum CheckError {
     Geometry { path: PathBuf, reason: &'static str },
     #[error("choose either a manufacturer or an explicit fabricator profile")]
     ConflictingFab,
+    #[error(transparent)]
+    EngineContract(#[from] EngineContractError),
 }
 
-/// Evaluate a saved design and its linked schematic, without writing any files.
+/// Evaluate a saved design and its linked schematic using the default core host, without writing any files.
 pub fn verify(request: CheckRequest) -> Result<CheckResult, CheckError> {
+    verify_with_host(request, &HostConfig::core())
+}
+
+/// Evaluate a saved design and its linked schematic using an explicit [`HostConfig`], without writing any files.
+pub fn verify_with_host(
+    request: CheckRequest,
+    host: &HostConfig,
+) -> Result<CheckResult, CheckError> {
     if request.fab.is_some() && request.fab_profile.is_some() {
         return Err(CheckError::ConflictingFab);
     }
-    let analysis = analyze(
+    let analysis = analyze_with_host(
         AnalysisRequest {
             target: Some(&request.board),
             config: None,
@@ -88,6 +100,7 @@ pub fn verify(request: CheckRequest) -> Result<CheckResult, CheckError> {
             output_requests: &[],
             verbose: false,
         },
+        host,
         &mut std::io::sink(),
     )?;
     Ok(CheckResult {
@@ -98,7 +111,7 @@ pub fn verify(request: CheckRequest) -> Result<CheckResult, CheckError> {
 }
 
 /// Common analysis inputs after CLI or editor-specific option handling.
-pub(super) struct AnalysisRequest<'a> {
+pub struct AnalysisRequest<'a> {
     pub target: Option<&'a Path>,
     pub config: Option<&'a Path>,
     pub report_root: Option<&'a Path>,
@@ -111,18 +124,93 @@ pub(super) struct AnalysisRequest<'a> {
     pub verbose: bool,
 }
 
-/// Keep the existing geometry index available for lazy HTML rendering.
-pub(super) struct Analysis {
+/// Completed read-only verification analysis exposing the report, parsed design IR,
+/// spatial index, resolved config, and distinct rule evaluation statuses.
+pub struct Analysis {
     pub report: ReportV1,
     pub options: HtmlReportOptions,
     pub destinations: BTreeMap<&'static str, PathBuf>,
     graph: DesignGraph,
     spatial: SpatialIndex,
+    config: EffectiveConfig,
+    rule_skips: BTreeMap<String, RuleSkip>,
+    meta_rule_ids: BTreeSet<String>,
 }
 
 impl Analysis {
+    /// Render the self-contained offline HTML/SVG report reusing the parsed design IR and spatial index.
+    #[must_use]
     pub fn html(&self) -> String {
         render_html_with_index(&self.report, &self.graph, &self.spatial, &self.options)
+    }
+
+    /// Read-only access to the unified cross-domain [`DesignGraph`].
+    #[must_use]
+    pub fn graph(&self) -> &DesignGraph {
+        &self.graph
+    }
+
+    /// Read-only access to the pre-built [`SpatialIndex`].
+    #[must_use]
+    pub fn spatial(&self) -> &SpatialIndex {
+        &self.spatial
+    }
+
+    /// Read-only access to the resolved [`EffectiveConfig`] (including validated extension sections).
+    #[must_use]
+    pub fn config(&self) -> &EffectiveConfig {
+        &self.config
+    }
+
+    /// Descriptors of all enabled rules (analysis rules plus enabled selectable meta rules)
+    /// after configuration and CLI filtering, prior to input-availability skipping.
+    #[must_use]
+    pub fn enabled_rules(&self) -> &[RuleDescriptor] {
+        &self.options.executed_rules
+    }
+
+    /// Serialized compatibility map of skipped and partially evaluated rule IDs to reasons
+    /// (identical to `report.project.skipped_rules`).
+    #[must_use]
+    pub fn skipped_rules(&self) -> &BTreeMap<String, String> {
+        &self.report.project.skipped_rules
+    }
+
+    /// Typed map distinguishing [`RuleSkipKind::Full`] from [`RuleSkipKind::Partial`] skips.
+    #[must_use]
+    pub fn rule_skips(&self) -> &BTreeMap<String, RuleSkip> {
+        &self.rule_skips
+    }
+
+    /// Enabled analysis rules that were partially evaluated ([`RuleSkipKind::Partial`])
+    /// due to incomplete inputs (for example, `EE-004` during a schematic-only run).
+    #[must_use]
+    pub fn partially_evaluated_rules(&self) -> Vec<RuleDescriptor> {
+        self.options
+            .executed_rules
+            .iter()
+            .filter(|desc| {
+                !self.meta_rule_ids.contains(desc.id)
+                    && self
+                        .rule_skips
+                        .get(desc.id)
+                        .is_some_and(|skip| skip.kind == RuleSkipKind::Partial)
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Strictly completely executed analysis rules: `(enabled_rules ∩ analysis_rules) \ (full_skips ∪ partial_skips)`.
+    #[must_use]
+    pub fn executed_rules(&self) -> Vec<RuleDescriptor> {
+        self.options
+            .executed_rules
+            .iter()
+            .filter(|desc| {
+                !self.meta_rule_ids.contains(desc.id) && !self.rule_skips.contains_key(desc.id)
+            })
+            .cloned()
+            .collect()
     }
 }
 
@@ -166,13 +254,21 @@ fn infer_copper_oz_label(graph: &boardproof_kicad::DesignGraph) -> Option<String
     }
 }
 
-pub(super) fn analyze(
+/// Execute the full read-only verification pipeline using the default core [`HostConfig`].
+pub fn analyze(args: AnalysisRequest<'_>, stderr: &mut impl Write) -> Result<Analysis, CheckError> {
+    analyze_with_host(args, &HostConfig::core(), stderr)
+}
+
+/// Execute the full read-only verification pipeline against an explicit [`HostConfig`].
+pub fn analyze_with_host(
     args: AnalysisRequest<'_>,
+    host: &HostConfig,
     stderr: &mut impl Write,
 ) -> Result<Analysis, CheckError> {
     // Load the project configuration before resolving an ambiguous directory.
     let raw_target = args.target.unwrap_or_else(|| Path::new("."));
-    let loaded_cfg = discover_and_load(args.config, raw_target)?;
+    let loaded_cfg =
+        discover_and_load_with_registry(args.config, raw_target, host.config_registry())?;
 
     if args.verbose {
         match loaded_cfg.source.path() {
@@ -219,6 +315,23 @@ pub(super) fn analyze(
         None => raw_target.to_path_buf(),
     };
 
+    // Validate engine overrides against the host registry before KiCad ingestion so direct
+    // library callers (as well as CLI invocations) fail fast with Exit Code 2 / CheckError::Config
+    // rather than loading malformed design files.
+    if let Some(engines) = args.overrides.engines.as_deref() {
+        let valid_engines = host.engines().engine_ids();
+        for raw_engine in engines {
+            if let Err((message, help)) =
+                crate::validate_engine_selector(raw_engine, &valid_engines)
+            {
+                return Err(CheckError::Config(ConfigError::InvalidOverride {
+                    message,
+                    help: Some(help),
+                }));
+            }
+        }
+    }
+
     // Validate destinations both before ingestion and after discovering all sheets.
     let protected_inputs = collect_protected_inputs(&effective_target, loaded_cfg.source.path());
     validate_output_paths(args.output_requests, &protected_inputs)?;
@@ -239,11 +352,12 @@ pub(super) fn analyze(
         .filter(|(layer, cu)| matches!(layer.as_str(), "F.Cu" | "B.Cu") && !cu.inferred)
         .map(|(_, cu)| cu.thickness_nm)
         .max();
-    let config = EffectiveConfig::resolve_for_board(
+    let config = EffectiveConfig::resolve_for_board_with_registry(
         &loaded_cfg.config,
         &args.overrides,
         graph.metadata.copper_layers,
         outer_nm,
+        host.config_registry(),
     )?;
 
     for warning in &graph.warnings {
@@ -359,27 +473,9 @@ pub(super) fn analyze(
         run: &run,
     };
 
-    // Run enabled verification engines + rule filtering + waiver application.
+    // Run enabled verification engines + contract checks + rule filtering + waiver application.
     let rules_start = args.verbose.then(Instant::now);
-    let engines: [&dyn VerificationEngine; 4] = [
-        &SemanticEngine,
-        &DfmEngine,
-        &ReturnPathEngine,
-        &ThermalEngine,
-    ];
-    let executed_descriptors: Vec<RuleDescriptor> = engines
-        .iter()
-        .filter(|e| {
-            config.is_engine_enabled(e.id())
-                || e.rule_descriptors()
-                    .iter()
-                    .any(|d| config.force_enabled_rules.contains(d.id))
-        })
-        .flat_map(|e| e.rule_descriptors().iter().cloned())
-        .filter(|d| config.is_rule_enabled(d.id, d.engine))
-        .collect();
-
-    let diagnostics = run_engines_with_config(&engines, &ctx);
+    let run_output = host.engines().run_checked(&ctx)?;
 
     if let Some(start) = rules_start {
         let _ = writeln!(
@@ -396,46 +492,39 @@ pub(super) fn analyze(
     if !config.fab_profiles.is_empty() || config.fab.is_some() {
         project.silkscreen = Some(config.silkscreen.as_str().to_owned());
     }
-    for rule in boardproof_rules::all_rule_catalog()
-        .iter()
-        .filter(|r| !r.is_meta())
-    {
-        let reason = if graph.schematic_files.is_empty()
-            && matches!(rule.domain.as_str(), "schematic" | "cross-domain")
-        {
-            Some("missing schematic")
-        } else if graph.metadata.copper_layers == 0
-            && (rule.domain.as_str() == "pcb" || matches!(rule.id, "EE-002" | "EE-004" | "EE-012"))
-        {
-            Some("missing pcb")
-        } else if rule.engine == "rp" {
-            project.return_path_skip_reason.as_deref()
-        } else {
-            None
-        };
-        if let Some(reason) = reason {
+    for (rule_id, skip) in &run_output.rule_skips {
+        if skip.report_in_summary {
             project
                 .skipped_rules
-                .insert(rule.id.to_owned(), reason.into());
+                .insert(rule_id.clone(), skip.reason.clone());
         }
     }
-    if graph.metadata.copper_layers > 0 {
-        for id in DfmEngine::skipped_profile_rules(&ctx) {
-            project
-                .skipped_rules
-                .insert(id.into(), "no applicable fab profile".into());
-        }
-    }
-    project.record_engine_coverage(&executed_descriptors);
+    let engine_ids = host.engines().engine_ids();
+    let engine_id_refs: Vec<&str> = engine_ids.iter().map(String::as_str).collect();
+    let meta_rule_ids = host.engines().meta_rule_ids();
+    let meta_id_refs: BTreeSet<&str> = meta_rule_ids.iter().map(String::as_str).collect();
+    project.record_engine_coverage_for(&engine_id_refs, &run_output.enabled_rules, &meta_id_refs);
+
+    let report = build_report_v1_with_options(
+        project,
+        run_output.diagnostics,
+        &host.report_build_options(args.fail_on),
+    );
     Ok(Analysis {
-        report: build_report_v1(project, diagnostics, args.fail_on),
+        report,
         options: HtmlReportOptions {
             stats: Some(BoardStats::from_graph(&graph)),
             copper_oz: infer_copper_oz_label(&graph),
-            executed_rules: executed_descriptors,
+            executed_rules: run_output.enabled_rules,
+            catalog: host.engines().all_rule_catalog(),
+            filter_engines: host.engines().filter_engine_ids(),
+            display_name: Some(host.display_name().to_owned()),
         },
         graph,
         spatial,
+        config,
+        rule_skips: run_output.rule_skips,
+        meta_rule_ids,
         destinations,
     })
 }

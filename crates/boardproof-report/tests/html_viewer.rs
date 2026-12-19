@@ -304,6 +304,7 @@ fn interactive_html_and_svg_render_all_layers_overlays_and_are_deterministic() {
             find_rule_descriptor("RP-002").unwrap(),
             find_rule_descriptor("DFM-011").unwrap(),
         ],
+        ..Default::default()
     };
 
     let html_a = render_html(&report, &graph, &opts);
