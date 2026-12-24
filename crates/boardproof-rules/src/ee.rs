@@ -12,10 +12,16 @@ use std::{
 };
 
 pub struct SemanticEngine;
-static RULES: LazyLock<Vec<RuleDescriptor>> = LazyLock::new(|| {
+static CATALOG: LazyLock<Vec<RuleCatalogEntry>> = LazyLock::new(|| {
     all_rule_catalog()
         .iter()
+        .copied()
         .filter(|r| r.engine == "ee")
+        .collect()
+});
+static RULES: LazyLock<Vec<RuleDescriptor>> = LazyLock::new(|| {
+    CATALOG
+        .iter()
         .map(RuleCatalogEntry::as_descriptor)
         .collect()
 });
@@ -387,6 +393,26 @@ impl VerificationEngine for SemanticEngine {
     }
     fn rule_descriptors(&self) -> &[RuleDescriptor] {
         &RULES
+    }
+    fn catalog_entries(&self) -> &[RuleCatalogEntry] {
+        &CATALOG
+    }
+    fn skipped_rules(&self, ctx: &AnalysisContext<'_>) -> BTreeMap<String, RuleSkip> {
+        let mut skipped = BTreeMap::new();
+        if ctx.graph.schematic_files.is_empty() {
+            for rule in CATALOG.iter() {
+                skipped.insert(rule.id.to_owned(), RuleSkip::full("missing schematic"));
+            }
+        } else if ctx.graph.metadata.copper_layers == 0 {
+            skipped.insert("EE-002".to_owned(), RuleSkip::full("missing pcb"));
+            skipped.insert("EE-004".to_owned(), RuleSkip::partial("missing pcb"));
+            skipped.insert(
+                "EE-008".to_owned(),
+                RuleSkip::partial_audit_only("missing pcb"),
+            );
+            skipped.insert("EE-012".to_owned(), RuleSkip::full("missing pcb"));
+        }
+        skipped
     }
     fn run(&self, ctx: &AnalysisContext<'_>) -> Vec<Diagnostic> {
         if ctx.graph.schematic_files.is_empty() {

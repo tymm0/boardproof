@@ -12,11 +12,36 @@ use serde_sarif::sarif::{
     Result as SarifResult, ResultLevel, Run, Sarif, Suppression, Tool, ToolComponent,
 };
 
-use crate::{ReportError, ReportV1};
+use crate::{ReportError, ReportV1, display_name_for_tool};
 
 const SARIF_SCHEMA_URI: &str = "https://json.schemastore.org/sarif-2.1.0.json";
 const SARIF_VERSION: &str = "2.1.0";
 const TOOL_INFO_URI: &str = "https://github.com/tymm0/boardproof";
+const RULE_HELP_URI_BASE: &str = "https://boardproof.dev/rules";
+
+/// Options customizing SARIF `2.1.0` driver metadata and rule help links.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SarifOptions {
+    /// Optional driver display name override (defaults to [`display_name_for_tool`]).
+    pub tool_name: Option<String>,
+    /// Driver `informationUri`.
+    pub information_uri: String,
+    /// Base URL prefix for per-rule `helpUri` (`"{rule_help_uri_base}/{rule_id}"`).
+    pub rule_help_uri_base: String,
+    /// Additional rule descriptors available when resolving diagnostic IDs outside `enabled_rules`.
+    pub fallback_descriptors: Vec<RuleDescriptor>,
+}
+
+impl Default for SarifOptions {
+    fn default() -> Self {
+        Self {
+            tool_name: None,
+            information_uri: TOOL_INFO_URI.to_owned(),
+            rule_help_uri_base: RULE_HELP_URI_BASE.to_owned(),
+            fallback_descriptors: Vec::new(),
+        }
+    }
+}
 
 fn severity_to_sarif_level(severity: Severity) -> ResultLevel {
     match severity {
@@ -44,7 +69,8 @@ fn metric_to_json(val: &MetricValue) -> Value {
     }
 }
 
-fn build_reporting_descriptor(desc: &RuleDescriptor) -> ReportingDescriptor {
+fn build_reporting_descriptor(desc: &RuleDescriptor, help_uri_base: &str) -> ReportingDescriptor {
+    let base = help_uri_base.trim_end_matches('/');
     ReportingDescriptor::builder()
         .id(desc.id.to_owned())
         .short_description(
@@ -57,7 +83,7 @@ fn build_reporting_descriptor(desc: &RuleDescriptor) -> ReportingDescriptor {
                 .text(desc.description.to_owned())
                 .build(),
         )
-        .help_uri(format!("https://boardproof.dev/rules/{}", desc.id))
+        .help_uri(format!("{base}/{}", desc.id))
         .default_configuration(
             ReportingConfiguration::builder()
                 .level(severity_to_config_level(desc.default_severity))
@@ -195,17 +221,26 @@ fn build_sarif_result(diag: &Diagnostic, rule_index: i64) -> SarifResult {
     result
 }
 
-/// Render a [`ReportV1`] as a deterministic OASIS SARIF `2.1.0` JSON document.
+/// Render a [`ReportV1`] as a deterministic OASIS SARIF `2.1.0` JSON document with default options.
 ///
-/// `executed_rules` lists the rule descriptors executed in this run; any additional rule IDs
+/// `executed_rules` lists the enabled rule descriptors for this run; any additional rule IDs
 /// present in emitted diagnostics (such as `WAIVER-EXPIRED` or `WAIVER-UNUSED`) are also included
 /// deterministically in `runs[0].tool.driver.rules`.
 pub fn render_sarif(
     report: &ReportV1,
     executed_rules: &[RuleDescriptor],
 ) -> Result<String, ReportError> {
+    render_sarif_with_options(report, executed_rules, &SarifOptions::default())
+}
+
+/// Render a [`ReportV1`] as a deterministic OASIS SARIF `2.1.0` JSON document with explicit [`SarifOptions`].
+pub fn render_sarif_with_options(
+    report: &ReportV1,
+    enabled_rules: &[RuleDescriptor],
+    options: &SarifOptions,
+) -> Result<String, ReportError> {
     let mut rules_by_id: BTreeMap<String, RuleDescriptor> = BTreeMap::new();
-    for desc in executed_rules {
+    for desc in enabled_rules {
         rules_by_id.insert(desc.id.to_owned(), desc.clone());
     }
     for diag in report
@@ -214,7 +249,13 @@ pub fn render_sarif(
         .chain(report.waived_diagnostics.iter())
     {
         if !rules_by_id.contains_key(&diag.rule_id) {
-            if let Some(desc) = find_rule_descriptor(&diag.rule_id) {
+            if let Some(desc) = options
+                .fallback_descriptors
+                .iter()
+                .find(|d| d.id == diag.rule_id)
+                .cloned()
+                .or_else(|| find_rule_descriptor(&diag.rule_id))
+            {
                 rules_by_id.insert(desc.id.to_owned(), desc);
             }
         }
@@ -228,13 +269,18 @@ pub fn render_sarif(
 
     let rules: Vec<ReportingDescriptor> = rules_by_id
         .values()
-        .map(build_reporting_descriptor)
+        .map(|desc| build_reporting_descriptor(desc, &options.rule_help_uri_base))
         .collect();
 
+    let driver_name = options
+        .tool_name
+        .as_deref()
+        .unwrap_or_else(|| display_name_for_tool(&report.tool))
+        .to_owned();
     let driver = ToolComponent::builder()
-        .name("BoardProof".to_owned())
+        .name(driver_name)
         .semantic_version(report.tool.version.clone())
-        .information_uri(TOOL_INFO_URI.to_owned())
+        .information_uri(options.information_uri.clone())
         .rules(rules)
         .build();
 

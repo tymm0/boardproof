@@ -9,7 +9,7 @@ pub mod sarif;
 pub mod svg;
 pub mod terminal;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use boardproof_ir::{DesignGraph, ProjectMetadata};
 use boardproof_rules::{Diagnostic, RuleDescriptor, Severity, find_rule_catalog, sort_diagnostics};
@@ -19,8 +19,8 @@ use thiserror::Error;
 pub use html::{
     HtmlReportOptions, VIEWER_JS, render_html, render_html_stub, render_html_with_index,
 };
-pub use markdown::render_markdown;
-pub use sarif::render_sarif;
+pub use markdown::{MarkdownOptions, render_markdown, render_markdown_with_options};
+pub use sarif::{SarifOptions, render_sarif, render_sarif_with_options};
 pub use svg::{DiagFocus, LayerToggle, SvgBoard, render_board_svg};
 pub use terminal::{TerminalOptions, render_terminal};
 
@@ -32,6 +32,68 @@ pub const ENGINEERING_DISCLAIMER: &str = "BoardProof is a deterministic engineer
 
 /// Core engine identifiers tracked in [`SummaryCounts::by_engine`].
 pub const CORE_ENGINE_IDS: [&str; 4] = ["dfm", "ee", "rp", "thm"];
+
+/// Core engine identifiers in canonical UI filter order.
+pub const CORE_FILTER_ENGINE_ORDER: [&str; 4] = ["ee", "dfm", "thm", "rp"];
+
+/// Resolve a human-facing display title for a [`ToolInfo`] record, preserving `"BoardProof"`
+/// casing for the default `"boardproof"` binary name.
+#[must_use]
+pub fn display_name_for_tool(tool: &ToolInfo) -> &str {
+    if tool.name == "boardproof" {
+        "BoardProof"
+    } else {
+        tool.name.as_str()
+    }
+}
+
+/// Derive the deterministic, ordered list of filterable engine IDs for UI controls
+/// (HTML sidebar and native editor), strictly excluding reserved `"all"` and `"config"` buckets.
+#[must_use]
+pub fn filterable_engines(report: &ReportV1, preferred_order: &[String]) -> Vec<String> {
+    let is_filterable = |id: &str| !matches!(id, "all" | "config");
+    if !preferred_order.is_empty() {
+        let mut seen = BTreeSet::new();
+        let mut out = Vec::with_capacity(preferred_order.len());
+        for id in preferred_order {
+            if is_filterable(id) && seen.insert(id.as_str()) {
+                out.push(id.clone());
+            }
+        }
+        return out;
+    }
+
+    let source_ids: BTreeSet<&str> = if !report.project.engine_coverage.is_empty() {
+        report
+            .project
+            .engine_coverage
+            .keys()
+            .map(String::as_str)
+            .filter(|id| is_filterable(id))
+            .collect()
+    } else {
+        report
+            .summary
+            .by_engine
+            .keys()
+            .map(String::as_str)
+            .filter(|id| is_filterable(id))
+            .collect()
+    };
+
+    let mut out = Vec::with_capacity(source_ids.len());
+    for core_id in CORE_FILTER_ENGINE_ORDER {
+        if source_ids.contains(core_id) {
+            out.push(core_id.to_owned());
+        }
+    }
+    for id in source_ids {
+        if !CORE_FILTER_ENGINE_ORDER.contains(&id) {
+            out.push(id.to_owned());
+        }
+    }
+    out
+}
 
 /// Parsed board item counts displayed in human-readable terminal summaries.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -155,11 +217,26 @@ pub struct ProjectSummary {
 impl ProjectSummary {
     /// Call after recording rules skipped for missing inputs or unsupported profiles.
     pub fn record_engine_coverage(&mut self, enabled: &[RuleDescriptor]) {
-        for engine in CORE_ENGINE_IDS {
+        let meta: BTreeSet<&str> = enabled
+            .iter()
+            .filter(|rule| find_rule_catalog(rule.id).is_some_and(|entry| entry.is_meta()))
+            .map(|rule| rule.id)
+            .collect();
+        self.record_engine_coverage_for(&CORE_ENGINE_IDS, enabled, &meta);
+    }
+
+    /// Compute per-engine coverage across an arbitrary list of registered engine IDs.
+    pub fn record_engine_coverage_for(
+        &mut self,
+        engine_ids: &[&str],
+        enabled: &[RuleDescriptor],
+        meta_rule_ids: &BTreeSet<&str>,
+    ) {
+        for &engine in engine_ids {
             let mut executed = false;
             let mut skipped = false;
             for rule in enabled.iter().filter(|rule| rule.engine == engine) {
-                if find_rule_catalog(rule.id).is_some_and(|entry| entry.is_meta()) {
+                if meta_rule_ids.contains(rule.id) {
                     continue;
                 }
                 if self.skipped_rules.contains_key(rule.id) {
@@ -293,20 +370,63 @@ impl FailThreshold {
     }
 }
 
-/// Construct a deterministic [`ReportV1`] from raw diagnostics and project metadata.
+/// Options controlling tool metadata, seeded engine buckets, and pass/fail threshold
+/// when constructing a [`ReportV1`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportBuildOptions {
+    /// Tool identity metadata serialized in `report.tool`.
+    pub tool: ToolInfo,
+    /// Registered engine IDs pre-seeded with zero counts in `summary.by_engine`.
+    pub engine_ids: Vec<String>,
+    /// Minimum severity triggering [`RunStatus::Fail`].
+    pub fail_on: FailThreshold,
+}
+
+impl Default for ReportBuildOptions {
+    fn default() -> Self {
+        Self::core(FailThreshold::Error)
+    }
+}
+
+impl ReportBuildOptions {
+    /// Construct default v1.0 core report build options for the supplied threshold.
+    #[must_use]
+    pub fn core(fail_on: FailThreshold) -> Self {
+        Self {
+            tool: ToolInfo::default(),
+            engine_ids: CORE_ENGINE_IDS.iter().map(|id| (*id).to_owned()).collect(),
+            fail_on,
+        }
+    }
+}
+
+/// Construct a deterministic [`ReportV1`] from raw diagnostics and project metadata
+/// using default core tool info and engine buckets.
 #[must_use]
 pub fn build_report_v1(
     project: ProjectSummary,
-    mut all_diagnostics: Vec<Diagnostic>,
+    all_diagnostics: Vec<Diagnostic>,
     fail_on: FailThreshold,
+) -> ReportV1 {
+    build_report_v1_with_options(project, all_diagnostics, &ReportBuildOptions::core(fail_on))
+}
+
+/// Construct a deterministic [`ReportV1`] from raw diagnostics, project metadata, and
+/// explicit [`ReportBuildOptions`].
+#[must_use]
+pub fn build_report_v1_with_options(
+    project: ProjectSummary,
+    mut all_diagnostics: Vec<Diagnostic>,
+    options: &ReportBuildOptions,
 ) -> ReportV1 {
     sort_diagnostics(&mut all_diagnostics);
 
     let mut diagnostics = Vec::new();
     let mut waived_diagnostics = Vec::new();
-    let mut by_engine: BTreeMap<String, EngineCounts> = CORE_ENGINE_IDS
+    let mut by_engine: BTreeMap<String, EngineCounts> = options
+        .engine_ids
         .iter()
-        .map(|id| ((*id).to_owned(), EngineCounts::default()))
+        .map(|id| (id.clone(), EngineCounts::default()))
         .collect();
 
     let mut errors = 0usize;
@@ -320,7 +440,7 @@ pub fn build_report_v1(
             continue;
         }
 
-        if fail_on.matches(diag.severity) {
+        if options.fail_on.matches(diag.severity) {
             failed = true;
         }
 
@@ -358,7 +478,7 @@ pub fn build_report_v1(
 
     ReportV1 {
         schema: REPORT_SCHEMA_V1.to_owned(),
-        tool: ToolInfo::default(),
+        tool: options.tool.clone(),
         project,
         summary,
         diagnostics,
@@ -529,6 +649,7 @@ mod tests {
                     zones: 2,
                 }),
                 copper_oz: Some("1oz".to_owned()),
+                ..Default::default()
             },
         );
         assert!(term.contains("error[RP-001]"));

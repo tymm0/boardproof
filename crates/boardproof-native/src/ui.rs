@@ -4,8 +4,8 @@ mod results;
 #[cfg(test)]
 mod tests;
 
-use crate::{Command, Event, Options};
-use boardproof_config::{BUILTIN_FAB_PROFILE_IDS, Fab, Silkscreen};
+use crate::{Command, Event, NativeAppConfig, Options};
+use boardproof_config::{Fab, Silkscreen};
 use eframe::egui::{
     self, Align, Button, Color32, ComboBox, FontId, Frame, Key, Layout, Margin, Modifiers,
     RichText, TextStyle, Ui, vec2,
@@ -24,15 +24,27 @@ const RED: Color32 = Color32::from_rgb(255, 144, 142);
 const AMBER: Color32 = Color32::from_rgb(255, 201, 107);
 const BLUE: Color32 = Color32::from_rgb(133, 192, 255);
 
+#[allow(dead_code)]
 pub fn run(tx: Sender<Command>, rx: Receiver<Event>, initial: Options) -> eframe::Result {
+    run_with_config(tx, rx, initial, &NativeAppConfig::default())
+}
+
+pub fn run_with_config(
+    tx: Sender<Command>,
+    rx: Receiver<Event>,
+    initial: Options,
+    config: &NativeAppConfig,
+) -> eframe::Result {
     let native = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1152., 760.])
             .with_min_inner_size([830., 540.]),
         ..Default::default()
     };
+    let brand_name = config.brand_name.clone();
+    let fab_profile_ids = config.fab_profile_ids.clone();
     eframe::run_native(
-        "BoardProof — KiCad verification",
+        &config.window_title,
         native,
         Box::new(move |cc| {
             theme(&cc.egui_ctx);
@@ -42,6 +54,8 @@ pub fn run(tx: Sender<Command>, rx: Receiver<Event>, initial: Options) -> eframe
                 clipboard: None,
                 options: initial,
                 state: Session::default(),
+                brand_name,
+                fab_profile_ids,
             };
             app.send(Command::Check(app.options.clone()));
             Ok(Box::new(app))
@@ -81,6 +95,8 @@ struct Window {
     clipboard: Option<arboard::Clipboard>,
     options: Options,
     state: Session,
+    brand_name: String,
+    fab_profile_ids: Vec<String>,
 }
 
 impl Window {
@@ -90,10 +106,10 @@ impl Window {
 
     fn disconnected(&mut self) {
         self.state.disconnected = true;
-        self.state.accept(Event::Stale(
-            "Verification stopped. Close this window and launch BoardProof again from KiCad."
-                .into(),
-        ));
+        self.state.accept(Event::Stale(format!(
+            "Verification stopped. Close this window and launch {} again from KiCad.",
+            self.brand_name
+        )));
     }
 
     fn send(&mut self, cmd: Command) {
@@ -124,7 +140,12 @@ impl Window {
 
     fn controls(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("BoardProof").strong().size(22.).color(MINT));
+            ui.label(
+                RichText::new(&self.brand_name)
+                    .strong()
+                    .size(22.)
+                    .color(MINT),
+            );
             if let Some(report) = &self.state.findings.report {
                 ui.separator();
                 let entry = &report.project.entry;
@@ -139,7 +160,7 @@ impl Window {
         });
         ui.horizontal_wrapped(|ui| {
             ui.add_enabled_ui(self.state.ready(), |ui| {
-                manufacturer(ui, &mut self.options);
+                manufacturer(ui, &mut self.options, &self.fab_profile_ids);
                 silkscreen(ui, &mut self.options);
                 if ui
                     .add(primary("Re-run check"))
@@ -242,8 +263,11 @@ impl Window {
                         });
                         ui.label(&self.state.status);
                         if self.state.reconnect {
-                            ui.label("Open a saved board and enable the KiCad API under Preferences → Plugins. \
-                                      If the editor restarted, launch BoardProof again from its toolbar.");
+                            ui.label(format!(
+                                "Open a saved board and enable the KiCad API under Preferences → Plugins. \
+                                 If the editor restarted, launch {} again from its toolbar.",
+                                self.brand_name
+                            ));
                             if ui.add(primary("Reconnect to KiCad")).clicked() {
                                 self.reconnect();
                             }
@@ -253,7 +277,7 @@ impl Window {
             });
         }
         if let Some(prompt) = &self.state.prompt {
-            if let Some(choice) = save_prompt(ctx, prompt) {
+            if let Some(choice) = save_prompt(ctx, prompt, &self.brand_name) {
                 self.send(choice);
             }
         }
@@ -296,13 +320,13 @@ fn primary(label: &str) -> Button<'_> {
     Button::new(RichText::new(label).strong().color(BASE)).fill(MINT)
 }
 
-fn save_prompt(ctx: &egui::Context, prompt: &SavePrompt) -> Option<Command> {
+fn save_prompt(ctx: &egui::Context, prompt: &SavePrompt, brand_name: &str) -> Option<Command> {
     let frame = Frame::popup(&ctx.style()).inner_margin(18);
     let modal = egui::Modal::new("save-prompt".into()).frame(frame).show(ctx, |ui| {
         ui.set_width(480.);
         let path = match prompt {
             SavePrompt::Unsaved(path) => {
-                ui.heading("Save board before running BoardProof?");
+                ui.heading(format!("Save board before running {brand_name}?"));
                 ui.label("KiCad may have unsaved edits or may have converted the board to a newer file format.");
                 path
             }
@@ -310,8 +334,10 @@ fn save_prompt(ctx: &egui::Context, prompt: &SavePrompt) -> Option<Command> {
                 ui.heading("Could not confirm the save");
                 ui.colored_label(
                     AMBER,
-                    "BoardProof could not verify that KiCad saved the latest edits. \
-                     Cancel to check the file in KiCad, or run on the saved file even if it is out of date.",
+                    format!(
+                        "{brand_name} could not verify that KiCad saved the latest edits. \
+                         Cancel to check the file in KiCad, or run on the saved file even if it is out of date."
+                    ),
                 );
                 path
             }
@@ -330,7 +356,7 @@ fn save_prompt(ctx: &egui::Context, prompt: &SavePrompt) -> Option<Command> {
         if matches!(prompt, SavePrompt::Unsaved(_)) {
             ui.label("Run on the saved file to leave edits untouched, or ask KiCad to save the board first.");
         }
-        ui.label("BoardProof always reads schematics from disk.");
+        ui.label(format!("{brand_name} always reads schematics from disk."));
         ui.add_space(5.);
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             if ui.button("Cancel").clicked() {
@@ -361,7 +387,7 @@ const FABS: [(Fab, &str); 4] = [
     (Fab::Eurocircuits, "Eurocircuits"),
 ];
 
-fn manufacturer(ui: &mut Ui, options: &mut Options) {
+fn manufacturer(ui: &mut Ui, options: &mut Options, fab_profile_ids: &[String]) {
     let label = ui.colored_label(MUTED, "Manufacturer");
     let current = options
         .fab_profile
@@ -396,12 +422,12 @@ fn manufacturer(ui: &mut Ui, options: &mut Options) {
             }
             ui.separator();
             ui.weak("Explicit profiles");
-            for id in BUILTIN_FAB_PROFILE_IDS {
+            for id in fab_profile_ids {
                 if ui
-                    .selectable_label(options.fab_profile.as_deref() == Some(id), id)
+                    .selectable_label(options.fab_profile.as_deref() == Some(id.as_str()), id)
                     .clicked()
                 {
-                    select_manufacturer(options, None, Some(id.to_owned()));
+                    select_manufacturer(options, None, Some(id.clone()));
                 }
             }
         })

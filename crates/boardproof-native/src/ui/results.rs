@@ -1,5 +1,5 @@
 //! Filtered report and live cross-probing.
-use super::model::{ENGINES, Filters, Findings, Level, Session, schematic};
+use super::model::{Filters, Findings, Level, Session, schematic};
 use super::{AMBER, BASE, BLUE, Command, MINT, MUTED, PANEL, RAISED, RED, TEXT};
 use boardproof_report::{EngineCoverage, ReportV1, RunStatus};
 use boardproof_rules::{Diagnostic, Location, MetricValue, Severity};
@@ -80,6 +80,7 @@ pub(super) fn summary(ui: &mut Ui, report: &ReportV1) {
 }
 
 fn filters(ui: &mut Ui, findings: &mut Findings) {
+    let available_engines = findings.available_engines();
     let filter = &mut findings.filters;
     let before = filter.clone();
     ui.horizontal(|ui| {
@@ -103,12 +104,13 @@ fn filters(ui: &mut Ui, findings: &mut Findings) {
             .selected_text(
                 filter
                     .engine
+                    .as_deref()
                     .map_or_else(|| "All engines".into(), str::to_uppercase),
             )
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut filter.engine, None, "All engines");
-                for eng in ENGINES {
-                    ui.selectable_value(&mut filter.engine, Some(eng), eng.to_uppercase());
+                for eng in &available_engines {
+                    ui.selectable_value(&mut filter.engine, Some(eng.clone()), eng.to_uppercase());
                 }
             })
             .response

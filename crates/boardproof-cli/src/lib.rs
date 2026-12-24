@@ -1,6 +1,7 @@
 //! Full CLI entrypoint, subcommands, configuration resolution, and read-only path safety for `boardproof`.
 
 pub mod commands;
+pub mod host;
 pub mod pipeline;
 pub mod safety;
 
@@ -9,15 +10,17 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use boardproof_config::{CliOverrides, ConfigError, Fab, IsoDate, Silkscreen};
+use boardproof_config::{CliOverrides, ConfigError, Fab, IsoDate, Silkscreen, suggest_closest};
 use boardproof_kicad::{KicadLoadError, LoadMode};
 use boardproof_report::{
-    FailThreshold, RunStatus, TerminalOptions, render_json, render_markdown, render_sarif,
-    render_terminal,
+    FailThreshold, RunStatus, TerminalOptions, render_json, render_markdown_with_options,
+    render_sarif_with_options, render_terminal,
 };
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::builder::{PossibleValue, PossibleValuesParser};
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use miette::{GraphicalReportHandler, GraphicalTheme};
 
+pub use crate::host::{HostConfig, HostConfigBuilder, HostConfigError};
 use crate::pipeline::{AnalysisRequest, CheckError};
 use crate::safety::OutputRequest;
 
@@ -166,7 +169,7 @@ pub struct CheckArgs {
 
     /// Subset of verification engines to run: ee,dfm,thm,rp (default: all).
     #[arg(long = "engines", value_name = "LIST", value_delimiter = ',')]
-    pub engines: Vec<EngineArg>,
+    pub engines: Vec<String>,
 
     /// Force-enable specific Rule IDs (comma-separated).
     #[arg(long = "enable-rule", value_name = "IDS", value_delimiter = ',')]
@@ -261,8 +264,8 @@ pub enum Command {
         #[arg(long = "json")]
         json: bool,
         /// Filter rules by engine (`ee`, `dfm`, `thm`, `rp`).
-        #[arg(long = "engine", value_enum)]
-        engine: Option<EngineArg>,
+        #[arg(long = "engine")]
+        engine: Option<String>,
     },
 
     /// Print full engineering rationale, equations, thresholds, and remediation for a rule.
@@ -290,14 +293,31 @@ where
     WOut: Write,
     WErr: Write,
 {
-    run_from_with_tty(args, stdout, stderr, false)
+    run_from_with_tty_and_host(args, stdout, stderr, false, &HostConfig::core())
+}
+
+/// Run the CLI from an explicit argument iterator against an explicit [`HostConfig`] assuming
+/// non-TTY stdout (for downstream CLIs and deterministic tests).
+pub fn run_from_with_host<I, T, WOut, WErr>(
+    args: I,
+    stdout: WOut,
+    stderr: WErr,
+    host: &HostConfig,
+) -> ExitCode
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+    WOut: Write,
+    WErr: Write,
+{
+    run_from_with_tty_and_host(args, stdout, stderr, false, host)
 }
 
 /// Run the CLI from an explicit argument iterator with caller-provided TTY detection.
 pub fn run_from_with_tty<I, T, WOut, WErr>(
     args: I,
-    mut stdout: WOut,
-    mut stderr: WErr,
+    stdout: WOut,
+    stderr: WErr,
     stdout_is_tty: bool,
 ) -> ExitCode
 where
@@ -306,7 +326,76 @@ where
     WOut: Write,
     WErr: Write,
 {
-    let cli = match Cli::try_parse_from(args) {
+    run_from_with_tty_and_host(args, stdout, stderr, stdout_is_tty, &HostConfig::core())
+}
+
+fn engine_possible_values(host: &HostConfig) -> Vec<PossibleValue> {
+    let engines = host.engines().engines();
+    host.engines()
+        .filter_engine_ids()
+        .into_iter()
+        .filter_map(|id| match id.as_str() {
+            "ee" => EngineArg::Ee.to_possible_value(),
+            "dfm" => EngineArg::Dfm.to_possible_value(),
+            "thm" => EngineArg::Thm.to_possible_value(),
+            "rp" => EngineArg::Rp.to_possible_value(),
+            _ => engines
+                .iter()
+                .find(|engine| engine.id() == id)
+                .map(|engine| PossibleValue::new(engine.id()).help(engine.display_name())),
+        })
+        .collect()
+}
+
+fn build_cli_command(host: &HostConfig) -> clap::Command {
+    let values = engine_possible_values(host);
+    let check_parser = PossibleValuesParser::new(values.clone());
+    let list_parser = PossibleValuesParser::new(values);
+    Cli::command()
+        .mut_subcommand("check", |sub| {
+            sub.mut_arg("engines", |arg| arg.value_parser(check_parser))
+        })
+        .mut_subcommand("list-rules", |sub| {
+            sub.mut_arg("engine", |arg| arg.value_parser(list_parser))
+        })
+}
+
+/// Validate and canonicalize an engine selector against registered engine IDs before design ingestion.
+pub(crate) fn validate_engine_selector(
+    raw: &str,
+    valid_engines: &[String],
+) -> Result<String, (String, String)> {
+    let lower = raw.trim().to_ascii_lowercase();
+    let valid_refs: Vec<&str> = valid_engines.iter().map(String::as_str).collect();
+    if valid_refs.contains(&lower.as_str()) {
+        return Ok(lower);
+    }
+    let message = format!("unknown verification engine `{raw}`");
+    let help = suggest_closest(&lower, &valid_refs)
+        .map(|s| format!("Did you mean \"{s}\"?"))
+        .unwrap_or_else(|| format!("Valid engines: {}", valid_refs.join(", ")));
+    Err((message, help))
+}
+
+/// Run the CLI from an explicit argument iterator with caller-provided TTY detection and
+/// an explicit [`HostConfig`].
+pub fn run_from_with_tty_and_host<I, T, WOut, WErr>(
+    args: I,
+    mut stdout: WOut,
+    mut stderr: WErr,
+    stdout_is_tty: bool,
+    host: &HostConfig,
+) -> ExitCode
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+    WOut: Write,
+    WErr: Write,
+{
+    let cli = match build_cli_command(host)
+        .try_get_matches_from(args)
+        .and_then(|matches| Cli::from_arg_matches(&matches))
+    {
         Ok(parsed) => parsed,
         Err(err) => {
             if err.exit_code() == 0 {
@@ -319,22 +408,29 @@ where
     };
 
     match cli.command {
-        Command::Check(args) => run_check(&args, stdout_is_tty, &mut stdout, &mut stderr),
+        Command::Check(args) => {
+            run_check_with_host(&args, stdout_is_tty, host, &mut stdout, &mut stderr)
+        }
         Command::Init {
             target,
             force,
             fab,
             silkscreen,
         } => commands::run_init(&target, force, fab, silkscreen, &mut stdout, &mut stderr),
-        Command::ListRules { json, engine } => commands::run_list_rules(
+        Command::ListRules { json, engine } => commands::run_list_rules_with_host(
             json,
-            engine.map(EngineArg::as_str),
+            engine.as_deref(),
+            host,
             &mut stdout,
             &mut stderr,
         ),
-        Command::Explain { rule_id } => commands::run_explain(&rule_id, &mut stdout, &mut stderr),
-        Command::FabProfiles { json } => commands::run_fab_profiles(json, &mut stdout, &mut stderr),
-        Command::Schema => commands::run_schema(&mut stdout, &mut stderr),
+        Command::Explain { rule_id } => {
+            commands::run_explain_with_host(&rule_id, host, &mut stdout, &mut stderr)
+        }
+        Command::FabProfiles { json } => {
+            commands::run_fab_profiles_with_host(json, host, &mut stdout, &mut stderr)
+        }
+        Command::Schema => commands::run_schema_with_host(host, &mut stdout, &mut stderr),
     }
 }
 
@@ -411,9 +507,11 @@ fn write_output_file(path: &Path, content: &str) -> Result<(), std::io::Error> {
     Ok(())
 }
 
-fn run_check<WOut: Write, WErr: Write>(
+/// Execute `check` against an explicit [`HostConfig`], writing requested output files and primary stdout report.
+pub fn run_check_with_host<WOut: Write, WErr: Write>(
     args: &CheckArgs,
     stdout_is_tty: bool,
+    host: &HostConfig,
     stdout: &mut WOut,
     stderr: &mut WErr,
 ) -> ExitCode {
@@ -431,13 +529,27 @@ fn run_check<WOut: Write, WErr: Write>(
         None => None,
     };
 
+    // Validate `--engines` against registered host engines before touching KiCad inputs
+    // so invalid CLI usage always returns Exit Code 2 even if the target design is malformed.
+    let valid_engines = host.engines().engine_ids();
+    let mut canonical_engines = Vec::with_capacity(args.engines.len());
+    for raw_engine in &args.engines {
+        match validate_engine_selector(raw_engine, &valid_engines) {
+            Ok(canonical) => canonical_engines.push(canonical),
+            Err((message, help)) => {
+                let _ = writeln!(stderr, "error: {message}");
+                let _ = writeln!(stderr, "help: {help}");
+                return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
+            }
+        }
+    }
+
     let overrides = CliOverrides {
         fab: args.fab,
         silkscreen: args.silkscreen,
         fab_profiles: (!args.fab_profile.is_empty()).then(|| args.fab_profile.clone()),
         force_fab_profile: args.force_fab_profile,
-        engines: (!args.engines.is_empty())
-            .then(|| args.engines.iter().map(|e| e.as_str().to_owned()).collect()),
+        engines: (!canonical_engines.is_empty()).then_some(canonical_engines),
         enable_rules: args.enable_rule.clone(),
         disable_rules: args.disable_rule.clone(),
         variant: args.variant.clone(),
@@ -488,7 +600,7 @@ fn run_check<WOut: Write, WErr: Write>(
         output_requests: &output_requests,
         verbose: args.verbose,
     };
-    let analysis = match pipeline::analyze(request, stderr) {
+    let analysis = match pipeline::analyze_with_host(request, host, stderr) {
         Ok(analysis) => analysis,
         Err(error) => {
             if let CheckError::Config(config) = &error {
@@ -504,14 +616,17 @@ fn run_check<WOut: Write, WErr: Write>(
                 ) => exit_code::USAGE_OR_CONFIG,
                 CheckError::Config(ConfigError::Io { .. })
                 | CheckError::Design(_)
-                | CheckError::Geometry { .. } => exit_code::IO_OR_PARSE,
+                | CheckError::Geometry { .. }
+                | CheckError::EngineContract(_) => exit_code::IO_OR_PARSE,
                 _ => exit_code::USAGE_OR_CONFIG,
             });
         }
     };
     let report = &analysis.report;
-    let executed_descriptors = &analysis.options.executed_rules;
+    let enabled_descriptors = analysis.enabled_rules();
     let destinations = &analysis.destinations;
+    let sarif_options = host.sarif_options();
+    let md_options = host.markdown_options();
 
     // Write any requested `--*-out` report files.
     if let Some(json_path) = destinations.get("--json-out") {
@@ -533,7 +648,7 @@ fn run_check<WOut: Write, WErr: Write>(
     }
 
     if let Some(sarif_path) = destinations.get("--sarif-out") {
-        let text = match render_sarif(report, executed_descriptors) {
+        let text = match render_sarif_with_options(report, enabled_descriptors, &sarif_options) {
             Ok(s) => s,
             Err(err) => {
                 let _ = writeln!(stderr, "error: {err}");
@@ -563,7 +678,7 @@ fn run_check<WOut: Write, WErr: Write>(
     }
 
     if let Some(md_path) = destinations.get("--markdown-out") {
-        let text = render_markdown(report);
+        let text = render_markdown_with_options(report, &md_options);
         if let Err(err) = write_output_file(md_path, &text) {
             let _ = writeln!(
                 stderr,
@@ -583,6 +698,7 @@ fn run_check<WOut: Write, WErr: Write>(
                 quiet: args.quiet,
                 stats: analysis.options.stats,
                 copper_oz: analysis.options.copper_oz,
+                display_name: Some(host.display_name().to_owned()),
             },
         ),
         OutputFormat::Json => match render_json(report) {
@@ -592,14 +708,16 @@ fn run_check<WOut: Write, WErr: Write>(
                 return exit_code::as_exit_code(exit_code::IO_OR_PARSE);
             }
         },
-        OutputFormat::Sarif => match render_sarif(report, executed_descriptors) {
-            Ok(sarif) => sarif,
-            Err(err) => {
-                let _ = writeln!(stderr, "error: {err}");
-                return exit_code::as_exit_code(exit_code::IO_OR_PARSE);
+        OutputFormat::Sarif => {
+            match render_sarif_with_options(report, enabled_descriptors, &sarif_options) {
+                Ok(sarif) => sarif,
+                Err(err) => {
+                    let _ = writeln!(stderr, "error: {err}");
+                    return exit_code::as_exit_code(exit_code::IO_OR_PARSE);
+                }
             }
-        },
-        OutputFormat::Markdown => render_markdown(report),
+        }
+        OutputFormat::Markdown => render_markdown_with_options(report, &md_options),
     };
 
     if let Err(err) = stdout.write_all(rendered.as_bytes()) {

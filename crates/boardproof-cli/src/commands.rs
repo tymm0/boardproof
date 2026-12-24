@@ -5,13 +5,12 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use boardproof_config::{
-    Fab, FabProfile, Silkscreen, builtin_fab_profiles, export_json_schema_string,
-};
+use boardproof_config::{Fab, FabProfile, Silkscreen, export_json_schema_string_with_registry};
 use boardproof_kicad::load_target;
-use boardproof_rules::{all_rule_catalog, find_rule_catalog, suggest_rule_id};
 
 use crate::exit_code;
+use crate::host::HostConfig;
+use crate::validate_engine_selector;
 
 fn format_mm(nm: i64) -> String {
     let mm = (nm as f64) / 1_000_000.0;
@@ -29,16 +28,41 @@ fn format_min_rec(min_nm: i64, rec_nm: Option<i64>) -> String {
     }
 }
 
-/// Execute `boardproof list-rules [--json] [--engine <id>]`.
+/// Execute `boardproof list-rules [--json] [--engine <id>]` using the default core host.
 pub fn run_list_rules<WOut: Write, WErr: Write>(
     json: bool,
     engine_filter: Option<&str>,
     stdout: &mut WOut,
     stderr: &mut WErr,
 ) -> ExitCode {
-    let rules: Vec<_> = all_rule_catalog()
+    run_list_rules_with_host(json, engine_filter, &HostConfig::core(), stdout, stderr)
+}
+
+/// Execute `boardproof list-rules [--json] [--engine <id>]` against an explicit [`HostConfig`].
+pub fn run_list_rules_with_host<WOut: Write, WErr: Write>(
+    json: bool,
+    engine_filter: Option<&str>,
+    host: &HostConfig,
+    stdout: &mut WOut,
+    stderr: &mut WErr,
+) -> ExitCode {
+    let valid_engines = host.engines().engine_ids();
+    let canonical_filter = match engine_filter {
+        Some(eng) => match validate_engine_selector(eng, &valid_engines) {
+            Ok(canonical) => Some(canonical),
+            Err((message, help)) => {
+                let _ = writeln!(stderr, "error: {message}");
+                let _ = writeln!(stderr, "help: {help}");
+                return exit_code::as_exit_code(exit_code::USAGE_OR_CONFIG);
+            }
+        },
+        None => None,
+    };
+
+    let catalog = host.engines().all_rule_catalog();
+    let rules: Vec<_> = catalog
         .iter()
-        .filter(|r| match engine_filter {
+        .filter(|r| match canonical_filter.as_deref() {
             Some(eng) => r.engine.eq_ignore_ascii_case(eng),
             None => true,
         })
@@ -107,15 +131,25 @@ pub fn run_list_rules<WOut: Write, WErr: Write>(
     exit_code::as_exit_code(exit_code::PASS)
 }
 
-/// Execute `boardproof explain <RULE_ID>`.
+/// Execute `boardproof explain <RULE_ID>` using the default core host.
 pub fn run_explain<WOut: Write, WErr: Write>(
     rule_id: &str,
     stdout: &mut WOut,
     stderr: &mut WErr,
 ) -> ExitCode {
-    let Some(entry) = find_rule_catalog(rule_id) else {
+    run_explain_with_host(rule_id, &HostConfig::core(), stdout, stderr)
+}
+
+/// Execute `boardproof explain <RULE_ID>` against an explicit [`HostConfig`].
+pub fn run_explain_with_host<WOut: Write, WErr: Write>(
+    rule_id: &str,
+    host: &HostConfig,
+    stdout: &mut WOut,
+    stderr: &mut WErr,
+) -> ExitCode {
+    let Some(entry) = host.engines().find_rule_catalog(rule_id) else {
         let _ = writeln!(stderr, "error: unknown rule ID `{rule_id}`");
-        if let Some(suggestion) = suggest_rule_id(rule_id) {
+        if let Some(suggestion) = host.engines().suggest_rule_id(rule_id) {
             let _ = writeln!(stderr, "help: Did you mean \"{suggestion}\"?");
         } else {
             let _ = writeln!(
@@ -180,13 +214,23 @@ pub fn run_explain<WOut: Write, WErr: Write>(
     exit_code::as_exit_code(exit_code::PASS)
 }
 
-/// Execute `boardproof fab-profiles [--json]`.
+/// Execute `boardproof fab-profiles [--json]` using the default core host.
 pub fn run_fab_profiles<WOut: Write, WErr: Write>(
     json: bool,
     stdout: &mut WOut,
     stderr: &mut WErr,
 ) -> ExitCode {
-    let profiles = builtin_fab_profiles();
+    run_fab_profiles_with_host(json, &HostConfig::core(), stdout, stderr)
+}
+
+/// Execute `boardproof fab-profiles [--json]` against an explicit [`HostConfig`].
+pub fn run_fab_profiles_with_host<WOut: Write, WErr: Write>(
+    json: bool,
+    host: &HostConfig,
+    stdout: &mut WOut,
+    stderr: &mut WErr,
+) -> ExitCode {
+    let profiles = host.all_builtin_fab_profiles();
 
     if json {
         match serde_json::to_string_pretty(&profiles) {
@@ -303,9 +347,18 @@ fn write_profile_row(out: &mut String, p: &FabProfile) {
     );
 }
 
-/// Execute `boardproof schema`.
+/// Execute `boardproof schema` using the default core host.
 pub fn run_schema<WOut: Write, WErr: Write>(stdout: &mut WOut, stderr: &mut WErr) -> ExitCode {
-    match export_json_schema_string() {
+    run_schema_with_host(&HostConfig::core(), stdout, stderr)
+}
+
+/// Execute `boardproof schema` against an explicit [`HostConfig`].
+pub fn run_schema_with_host<WOut: Write, WErr: Write>(
+    host: &HostConfig,
+    stdout: &mut WOut,
+    stderr: &mut WErr,
+) -> ExitCode {
+    match export_json_schema_string_with_registry(host.config_registry()) {
         Ok(schema) => {
             if let Err(err) = stdout.write_all(schema.as_bytes()) {
                 let _ = writeln!(stderr, "error: failed to write schema: {err}");
