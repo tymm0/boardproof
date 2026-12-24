@@ -21,13 +21,6 @@
     "sha256": "e04a6de9f369e28121f53f19515a4a89f871f5d059c9588b25326e394727c159"
   },
   {
-    "repository": "ImSeanConroy/custom-rp2040",
-    "revision": "66a463ac3cb90f6a7badd808511d4b5ba45aee5f",
-    "license": "MIT",
-    "entry": "PCB/custom-rp2040.kicad_pro",
-    "sha256": "b6896463c1bcbc04c3e39a228e298042af72d6d72da96b1f2ba56f90c1a59de3"
-  },
-  {
     "repository": "akita11/RS485M_Unit",
     "revision": "c31bf9768429169b3aebd869ab8ea9ee52b31c32",
     "license": "MIT",
@@ -62,6 +55,9 @@
   },
   {
     "repository": "electroLAB-Belgium/Simon-electroLAB"
+  },
+  {
+    "repository": "EPSILON0-dev/RP2040-Breakout-Board"
   },
   {
     "repository": "Haru-511/PCB_TT"

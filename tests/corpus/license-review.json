@@ -773,19 +773,6 @@
       }
     },
     {
-      "repository": "ImSeanConroy/custom-rp2040",
-      "revision": "66a463ac3cb90f6a7badd808511d4b5ba45aee5f",
-      "entry": "PCB/custom-rp2040.kicad_pro",
-      "sha256": "b6896463c1bcbc04c3e39a228e298042af72d6d72da96b1f2ba56f90c1a59de3",
-      "repository_license": "MIT",
-      "hardware_license": "MIT",
-      "grant": "LICENSE",
-      "files": {
-        "LICENSE": "48bee088ad434ef027d4981f35baf6d6e01ca35072af436983693b9d2c07b948",
-        "README.md": "4e64edf142f297baf3c8632cdc76a024c6ef9d2ea937cb02297f72e2c0927d02"
-      }
-    },
-    {
       "repository": "ImSeanConroy/macro-keyboard",
       "revision": "b5c48697fbc311cdcc52b414a0e8049d9ac4fa69",
       "entry": "PCB/3x3/3x3.kicad_pro",

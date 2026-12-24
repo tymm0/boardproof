@@ -78,8 +78,8 @@ cargo test --locked -p boardproof-cli --test semantic -- --ignored
 ```
 
 The comparison includes 36 hierarchical projects, 28 [additional projects](../parity/corpus.json)
-and 11 compatibility fixtures. The additional set reuses 21 primary pins and
-has seven independent pins. No project is counted in both parity groups.
+and 11 compatibility fixtures. The additional set reuses 22 primary pins and
+has six independent pins. No project is counted in both parity groups.
 It compares pin groups and explicit names. Use `--exact-names` to also compare
 KiCad-generated labels. The exporter runs on disposable copies. Add `--offline`
 to require already verified snapshots for both sets.
