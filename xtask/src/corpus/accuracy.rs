@@ -268,7 +268,7 @@ fn evidence(path: &Path, rows: &[Pin]) -> Result<Value> {
 }
 
 fn ratio(a: usize, b: usize) -> Option<f64> {
-    (b != 0).then(|| a as f64 / b as f64)
+    (b != 0).then_some(a as f64 / b as f64)
 }
 
 fn included(d: &Value) -> bool {
